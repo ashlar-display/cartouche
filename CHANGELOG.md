@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `doc_cfg` badge, enabled only in docs.rs builds.
 
 ### Changed
-
+- **display-types 0.6 accepted**: the requirement is >=0.4.3, <0.7…
 - **The README's Ashlar block links the stack's crate list** instead of naming every crate,
   so it no longer goes stale on crates.io when a crate is added.
 
