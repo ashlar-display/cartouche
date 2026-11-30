@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "cartouche"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "display-types",
  "serde",
@@ -22,9 +22,9 @@ dependencies = [
 
 [[package]]
 name = "display-types"
-version = "0.4.3"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b7b3c2dedb89bb093a6022e7bf2eb2e3d9f626f407212a487b74aacf8b9e584"
+checksum = "12c013a8c3b1c5f04e67fbfdd292844ffaf7904335942a173bd333cb9843c620"
 dependencies = [
  "bitflags",
  "serde",
