@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "cartouche"
-version = "0.3.0"
+version = "0.3.2"
 dependencies = [
  "display-types",
  "serde",
@@ -22,9 +22,9 @@ dependencies = [
 
 [[package]]
 name = "display-types"
-version = "0.4.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d6919200dd82c0da4ca8d6fad6ea7f2421fdcc6a17a7b510582d6f25ecce1a9"
+checksum = "12c013a8c3b1c5f04e67fbfdd292844ffaf7904335942a173bd333cb9843c620"
 dependencies = [
  "bitflags",
  "serde",
@@ -92,9 +92,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

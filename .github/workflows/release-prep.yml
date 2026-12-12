@@ -1,0 +1,31 @@
+name: Release Prep
+
+# Prepares a release from develop: picks the version bump (cargo semver-checks, and the
+# breaking changes it cannot see, such as a public dependency moved to an incompatible
+# release), bumps Cargo.toml, stamps CHANGELOG.md, refreshes the lock files and opens the
+# release PR. The steps are shared by the crates in ashlar-display/.github.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump type (auto = let cargo semver-checks decide)'
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions: {}
+
+jobs:
+  prepare:
+    permissions:
+      contents: write # the release branch
+      pull-requests: write # the release PR
+    uses: ashlar-display/.github/.github/workflows/release-prep.yml@d8b24fbd26cdc4a9966ff9b94c7b7eab24e0ec02 # v1.0.0
+    with:
+      bump: ${{ inputs.bump }}

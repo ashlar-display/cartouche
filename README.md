@@ -1,11 +1,16 @@
 # cartouche
 
-[![CI](https://github.com/DracoWhitefire/cartouche/actions/workflows/ci.yml/badge.svg)](https://github.com/DracoWhitefire/cartouche/actions/workflows/ci.yml)
+[![CI](https://github.com/ashlar-display/cartouche/actions/workflows/ci.yml/badge.svg)](https://github.com/ashlar-display/cartouche/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/cartouche.svg)](https://crates.io/crates/cartouche)
 [![docs.rs](https://docs.rs/cartouche/badge.svg)](https://docs.rs/cartouche)
-[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/DracoWhitefire/cartouche/blob/main/LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/ashlar-display/cartouche/blob/main/LICENSE)
 [![Rust 1.85+](https://img.shields.io/badge/rustc-1.85+-orange.svg)](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html)
 [![SLSA Level 2](https://slsa.dev/images/gh-badge-level2.svg)](https://slsa.dev)
+[![trusted publishing only](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcrates.io%2Fapi%2Fv1%2Fcrates%2Fcartouche&query=%24.crate.trustpub_only&label=trusted%20publishing%20only)](#verifying-releases)
+
+> **Part of [Ashlar](https://ashlar-display.org)** — a display connection stack in Rust,
+> HDMI 2.1 first: from EDID parsing through mode negotiation to FRL link training.
+> See [all crates](https://ashlar-display.org/crates.html).
 
 Encoding and decoding for HDMI InfoFrames.
 
@@ -19,7 +24,12 @@ HDMI signal. The AVI InfoFrame signals color space and colorimetry; the HDR Info
 carry mastering metadata and dynamic tone mapping parameters; the HDMI Forum VSI signals
 ALLM, VRR, and DSC state.
 
+## Usage
+
 ```rust
+# fn main() -> Result<(), cartouche::error::DecodeError> {
+# fn transmit(_packet: &[u8; 31]) {}
+# let mut last = [0u8; 31];
 use cartouche::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType,
     NonUniformScaling, PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
@@ -55,20 +65,32 @@ for warning in encoded.iter_warnings() {
 }
 for packet in encoded.value {
     transmit(&packet);  // your integration layer
+#   last = packet;
 }
 
 // Decode
+# let packet = last;
 let decoded = AviInfoFrame::decode(&packet)?;
-let frame = decoded.value;
 for warning in decoded.iter_warnings() {
     eprintln!("decode warning: {:?}", warning);
 }
+# assert_eq!(decoded.iter_warnings().count(), 0);
+let frame = decoded.value;
+# assert_eq!(frame.vic, 16);
+# Ok(())
+# }
 ```
 
 The top-level `decode` function dispatches on the type code and returns an `InfoFramePacket`:
 
 ```rust
+# fn main() -> Result<(), cartouche::error::DecodeError> {
+# // An AVI InfoFrame packet with no payload set, checksum included.
+# let mut packet = [0u8; 31];
+# packet[..3].copy_from_slice(&[0x82, 0x02, 0x0D]);
+# packet[3] = 0u8.wrapping_sub(packet.iter().fold(0u8, |a, &b| a.wrapping_add(b)));
 use cartouche::decode;
+use cartouche::frame::InfoFramePacket;
 
 match decode(&packet)?.value {
     InfoFramePacket::Avi(f)          => { /* f: AviInfoFrame */ }
@@ -77,7 +99,11 @@ match decode(&packet)?.value {
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
     InfoFramePacket::DynamicHdrFragment(frag) => { /* accumulate sequence */ }
     InfoFramePacket::Unknown { type_code, .. } => { /* unrecognised type */ }
+    _ => { /* InfoFramePacket is #[non_exhaustive]: types added in later releases */ }
 }
+# assert!(matches!(decode(&packet)?.value, InfoFramePacket::Avi(_)));
+# Ok(())
+# }
 ```
 
 ```mermaid
@@ -103,7 +129,7 @@ truncated. Raw bytes appear only in `Unknown` variants, where they are preserved
 because the type is not understood.
 
 **Warnings without data loss.** Anomalous values (bad checksum, reserved field,
-out-of-spec value) produce a warning, not an error. On decode the warning is attached to
+out-of-range value) produce a warning, not an error. On decode the warning is attached to
 the returned frame; on encode it is attached to the returned `Decoded`. The caller
 receives the data and the warning; nothing is silently discarded. Truncation is the
 only hard error.
@@ -113,11 +139,15 @@ designed for both single-packet and multi-packet (Dynamic HDR) frame types from 
 start. For the four traditional types the transmission loop is already uniform:
 
 ```rust
+# use cartouche::encode::IntoPackets;
+# fn transmit(_packet: &[u8; 31]) {}
+# fn send(frame: cartouche::avi::AviInfoFrame) {
 let encoded = frame.into_packets();
 // check encoded.iter_warnings()
 for packet in encoded.value {
     transmit(&packet);
 }
+# }
 ```
 
 Dynamic HDR is fully supported: fragment decode, sequence assembly into typed
@@ -158,35 +188,34 @@ identical across build tiers.
 ## Stack position
 
 cartouche is the InfoFrame encoding layer. concordance produces the negotiated
-configuration that cartouche encodes; the integration layer transmits and receives the
-resulting packets.
+configuration; a planned crate will turn it into InfoFrames (and validate frames against
+it), which cartouche encodes; the integration layer transmits and receives the resulting
+packets.
 
 ```mermaid
 flowchart LR
     piaf["piaf\n(EDID parser)"]
     conc["concordance\n(mode negotiation)"]
     cart["cartouche\n(InfoFrame encode/decode)"]
+    build["config → InfoFrames\n(planned)"]
     integ["integration layer"]
 
     piaf -->|"DisplayCapabilities"| conc
     conc -->|"NegotiatedConfig"| integ
     integ -->|"constructs InfoFrames"| cart
+    integ -.->|"configuration"| build
+    build -.->|"InfoFrames"| cart
     cart -->|"[u8; 31] packets"| integ
 ```
 
-## Verifying releases
+## Out of scope
 
-Releases from v0.2.0 onwards are built on GitHub Actions and attested with
-[SLSA Build Level 2](https://slsa.dev) provenance. To verify a release
-`.crate` against its signed provenance, install the
-[GitHub CLI](https://cli.github.com/) and run:
-
-```sh
-gh attestation verify cartouche-X.Y.Z.crate --repo DracoWhitefire/cartouche
-```
-
-The attested `.crate` is attached to each
-[GitHub release](https://github.com/DracoWhitefire/cartouche/releases).
+- **Building InfoFrames from a configuration, and validating them against it** — a
+  separate crate's job; cartouche stays a codec that receiver-side code and capture
+  decoders use without any configuration.
+- **Transmission and reception** — cartouche produces and consumes bytes; the integration
+  layer writes them into data island periods and reads them back.
+- **CEC and SCDC** — other crates' protocols.
 
 ## Documentation
 
@@ -196,3 +225,46 @@ Extended documentation lives under [`doc/`](doc/).
 - [`doc/setup.md`](doc/setup.md) — build, test, and fuzzing commands
 - [`doc/testing.md`](doc/testing.md) — testing strategy and fuzz targets
 - [`doc/roadmap.md`](doc/roadmap.md) — planned features and future work
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute, and how releases reach the
+  crates that depend on cartouche
+
+## Verifying releases
+
+Releases from v0.2.0 onwards are built on GitHub Actions and attested with
+[SLSA Build Level 2](https://slsa.dev) provenance. To verify a release
+`.crate` against its signed provenance, install the
+[GitHub CLI](https://cli.github.com/) and run:
+
+```sh
+gh attestation verify cartouche-X.Y.Z.crate --repo ashlar-display/cartouche
+```
+
+Releases from before the repository moved to the `ashlar-display` organization (0.2.0 and
+0.3.0) were attested under its previous owner, and verify against it:
+
+```sh
+gh attestation verify cartouche-X.Y.Z.crate --owner DracoWhitefire \
+  --signer-repo DracoWhitefire/cartouche
+```
+
+The attested `.crate` is attached to each
+[GitHub release](https://github.com/ashlar-display/cartouche/releases).
+
+Releases after 0.2.0 are also uploaded through crates.io
+[trusted publishing](https://rust-lang.github.io/rfcs/3691-trusted-publishing-cratesio.html): the publish
+workflow obtains a short-lived token via OpenID Connect instead of using a stored
+API token. crates.io can also reject uploads made with an API token for this crate;
+the badge above shows whether that setting is on. Each version's publishing details,
+including the workflow run and commit, are available from the crates.io API:
+
+```sh
+curl -A "your-tool (contact)" https://crates.io/api/v1/crates/cartouche/X.Y.Z
+# see .version.trustpub_data
+```
+
+0.1.0 and 0.2.0 were uploaded with an API token (0.1.0 by hand, 0.2.0 from CI); 0.1.0
+carries no provenance and has no GitHub release.
+
+## License
+
+Licensed under the [Mozilla Public License 2.0](LICENSE).

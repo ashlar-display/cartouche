@@ -7,7 +7,146 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-05-23
+### Internal
+
+- **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),
+  which the crates keep in one place. Besides `cargo semver-checks`, it finds breaking changes
+  that the check cannot see: a public dependency whose requirement no longer accepts a release
+  the last one accepted, and a `### Breaking changes` heading under `[Unreleased]`; either one
+  makes the release at least minor. A requested minor bump is no longer refused for a breaking
+  change, and the checkout keeps no git credentials while the crate builds.
+
+## [0.3.2] - 2026-11-30
+
+### Added
+
+- **docs.rs marks the items that need a feature** (`alloc`, `std`, `serde`) with the
+  `doc_cfg` badge, enabled only in docs.rs builds.
+
+### Changed
+
+- **Accepts display-types 0.6** (the requirement is `>=0.4.3, <0.7`), so cartouche builds
+  alongside piaf 0.8 and concordance 0.4. It uses none of the display-types types that
+  changed in 0.6.
+- **The README's Ashlar block links the stack's crate list** instead of naming every crate,
+  so it no longer goes stale on crates.io when a crate is added.
+
+### Fixed
+
+- **The `roundtrip` example runs again**: its Dynamic HDR part decoded format identifier
+  0x04 and expected an `Unknown` frame, but since 0.2.0 that identifier decodes as HDR10+,
+  so the example panicked with `MalformedPayload`. It now uses an identifier cartouche
+  does not type. CI only built the example, so the panic went unnoticed.
+- **The README's examples compile against the current API.** The encode/decode example
+  took `decoded.value` before reading `decoded`'s warnings, so it did not compile; the
+  `decode` dispatch example did not import `InfoFramePacket` and had no `_` arm, which a
+  `#[non_exhaustive]` enum needs.
+
+### Internal
+
+- **The tests build without `alloc`** and pass `clippy --all-targets`: the tests and
+  imports that need `alloc` are gated on it, the audio checksum test searches the warnings
+  without collecting them, and the `roundtrip` example declares `required-features =
+  ["alloc"]`, so `cargo test --no-default-features` runs the 98 library tests that need no
+  allocator. A test that writes bit fields keeps its grouped binary literal under
+  `#[expect]` with the reason, and a table test uses struct update syntax.
+- **A test that an oversized Dynamic HDR sequence stays within the payload buffer**: 2300
+  bytes of chunks decode without panicking, and the kept payload is within the 2200-byte
+  buffer.
+- **The coverage baseline is 99.01%, measured with Rust 1.100**: Rust 1.100 counts the
+  same code's lines differently from 1.99 (1517 lines instead of 1550, from a clean
+  `target/`), which measures 98.95% where 1.99 measured 99.16%. The lines left uncovered
+  are unreachable match arms, a fallback for future `ColorFormat` variants, and two paths
+  whose behaviour is to be redesigned rather than pinned by tests.
+- **The README's Rust examples run as doctests** (`ReadmeDoctests` in `lib.rs`, compiled
+  only for `cargo test`): the encode/decode example round-trips its frame and asserts the
+  result, the dispatch example decodes a packet, and the transmission loop compiles inside
+  a hidden function. That is how the errors above were found.
+- **The published `.crate` holds only what the crate needs**: `include` in `Cargo.toml`
+  limits it to the sources, `doc/`, the README, changelog and license; it also shipped the
+  CI workflows, Dependabot configuration, coverage baseline, `.gitignore`,
+  `CONTRIBUTING.md` and the example.
+- **The documentation is built as docs.rs builds it, weekly**: `docs.yml` runs
+  `cargo doc --all-features` with nightly and `--cfg docsrs` (and `-D warnings`), so a
+  nightly change to the `doc_cfg` feature badges shows up before it breaks a docs.rs build.
+- **CI runs with a read-only token by default**: `ci.yml` sets `permissions: contents: read`;
+  the coverage job keeps the write permissions it needs to open its ratchet PR. The test job
+  ran with the repository's default token permissions.
+- **CI's test job does not keep the checkout's git credentials** (`persist-credentials:
+  false`); it never pushes. The coverage job keeps them to push its ratchet branch.
+- **CI fails on a `[patch]` section in `Cargo.toml`**, on `main` and in the publish
+  workflow's `verify` job: `cargo package` drops it, so a release built with one would not
+  build from crates.io.
+- **Clippy lints the tests and the example too, in every feature set**: `--all-targets`,
+  once each with the default features, none, `alloc` only and `serde`, in CI and in the
+  publish workflow's `verify` job; it linted only the library with the default features.
+- **rustdoc runs with every feature and `-D warnings`**, as docs.rs builds, in CI and in
+  the publish workflow's `verify` job: `-D missing_docs` alone let broken intra-doc links
+  through, and the `serde` items were not checked.
+- **The tests run in every feature set**, also with `alloc` only and with no default
+  features, and **the `roundtrip` example runs**, in CI and in the publish workflow's
+  `verify` job; those builds and the example were only compiled, which is how the
+  example's panic went unnoticed.
+- **The `no_std` builds target a bare-metal target** (`thumbv7em-none-eabi`), in CI and in
+  the publish workflow's `verify` job; on the host, `std` was still there for a dependency
+  that pulls it in, so the builds did not show that the crate needs none.
+- **The MSRV is checked**: an `MSRV` job in CI and in the publish workflow (which waits for
+  it) runs the tests in every feature set and the bare-metal builds on the `rust-version`
+  from `Cargo.toml` (1.85) with `cargo msrv verify`; the crate declared it, and nothing
+  checked it.
+- **The coverage job's cache is keyed on the Rust version** as well as `Cargo.lock`, so a
+  `target/` built by an older Rust is not restored: `cargo llvm-cov clean --workspace`
+  leaves its instrumented binaries behind, and the report would count their lines as
+  uncovered (it did so in other Ashlar crates after the update to Rust 1.100).
+- **The fuzz workflow runs with a read-only token by default**, and its fuzz job without
+  the checkout's git credentials; the corpus job keeps both, to push its PR.
+  `fuzz/.gitignore` also covers the fuzzer's coverage output.
+- **`doc/setup.md` lists the checks CI runs**: clippy and the tests in every feature set,
+  rustdoc with every feature, the example, the bare-metal `no_std` builds and the MSRV
+  check; it says which feature sets coverage measures, and its tolerance in percentage
+  points.
+- **`doc/testing.md` describes the builds** CI runs the tests in, the example run and the
+  README doctests.
+- **`CONTRIBUTING.md` matches the CI checks** (clippy over all targets in every feature set,
+  rustdoc with `-D warnings`, the example, the bare-metal builds, the MSRV, a tolerance of
+  0.1 percentage points), states the provenance rule for claims about HDMI behaviour, and
+  has a publishing section.
+- **The README has Out of scope and License sections**, and its documentation list links
+  `CONTRIBUTING.md`.
+- **HDR10+ decoding iterates over the windows and anchors** instead of indexing them, as
+  Rust 1.100's clippy requires (`needless_range_loop`); the bounds checks before the loops
+  are unchanged.
+- **The docs say how coverage is measured**: `doc/testing.md` has a coverage section, and
+  `doc/setup.md` says to measure the baseline with the Rust version CI uses, since versions
+  count lines differently. The README's examples sit under a Usage heading, Documentation
+  comes before Verifying releases, and the dispatch example asserts it takes the AVI arm.
+
+## [0.3.1] - 2026-11-02
+
+### Changed
+
+- **`display-types` requirement widened to `>=0.4.3, <0.6`**, so both 0.4.3 and 0.5 are
+  accepted, as in hdmi-hal. The display-types items cartouche uses are the same in both, so this
+  is not a breaking change: an existing dependency on display-types 0.4 keeps resolving, and
+  one on 0.5 now lines up with cartouche's.
+- **Part of Ashlar** — the README now opens with a block naming the
+  [Ashlar](https://ashlar-display.org) stack and linking the other crates in it. Keywords
+  are aligned across the stack, with `ashlar` and `hdmi` on every crate; `ashlar` and `hdr`
+  are added, `display` and `hardware` are dropped. Categories: `parser-implementations` is
+  replaced by `no-std` and `no-std::no-alloc` (`encoding` already covers both directions).
+  The crate's `homepage` is now the Ashlar website.
+
+- `doc/roadmap.md` drops its "Shipped" section, a stale copy of what this changelog
+  records; the roadmap lists only what is planned.
+- **Moved to the `ashlar-display` organization** — the repository is now
+  `ashlar-display/cartouche` (the old URLs redirect), and `repository` points there.
+  Releases are attested and published from the new repository; 0.2.0 and 0.3.0, attested
+  before the move, verify with `--owner DracoWhitefire --signer-repo
+  DracoWhitefire/cartouche` (see "Verifying releases" in the README). The code of conduct
+  is now the organization's, shared by every Ashlar repository; the repository's own copy
+  is removed.
+
+## [0.3.0] - 2026-10-18
 
 ### Changed
 
@@ -20,6 +159,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Arr127` (internal `serde` deserialization helper in `slhdr.rs`) — dropped its unused length
   field; the count was already sourced from the sibling `count` field on `SlHdrTable127`, so
   this was genuine dead code, not just an unused-but-needed value.
+
+### Internal
+
+- **CI builds with `--locked`** — every cargo command in CI and the publish workflow uses
+  `Cargo.lock` as committed, so a lock file that no longer matches the manifests fails the
+  build instead of being re-resolved silently. `fuzz/Cargo.lock` still recorded cartouche
+  0.1.0 and display-types 0.3.1 and is refreshed.
+- **Publishing uses crates.io trusted publishing** — `publish.yml` obtains a short-lived
+  token through OIDC (`rust-lang/crates-io-auth-action`, revoked at the end of the job, and
+  short-lived regardless) instead of the long-lived `CARGO_REGISTRY_TOKEN` secret. The
+  upload job runs in the `release` environment, which only `v*` tags can deploy to and
+  which requires a maintainer's approval. Quality gates moved to a separate `verify` job,
+  so no dependency build scripts run and no cache is restored where publishing credentials
+  exist. The attested `.crate` is kept as a separate copy; after upload the job fails if
+  crates.io's checksum differs from it, and that same copy is attached to the GitHub
+  release. Re-running a partially failed publish reuses an existing GitHub release.
+  `publish.yml` refuses tags that do not match the `Cargo.toml` version, and gains a
+  `workflow_dispatch` trigger for `release-tag` (tags pushed with `GITHUB_TOKEN` start no
+  push-triggered workflows); dispatches against a non-tag ref are skipped.
+- **Release summary before approval** — `publish.yml` gains a `summary` job that shows the
+  crate, version and commit, changes since the previous published release (ignoring
+  pre-release or malformed tags, and flagging a baseline that is not on crates.io), changes
+  to workflow, toolchain and build configuration, manifest changes, the changelog section,
+  and the `.crate` sha256 with a command to reproduce it, on the run page while the publish
+  job waits for approval. The publish job refuses to attest a package whose sha256 differs
+  from the reviewed one.
+- **Release workflows** — `release-prep` picks the version bump with `cargo-semver-checks`
+  (`auto`, or checks an explicit bump), stamps the changelog, refreshes `Cargo.lock` and
+  `fuzz/Cargo.lock` (cartouche's own entry only) and opens a `Release vX.Y.Z` PR.
+  `release-tag` checks that CI and the fuzz smoke run passed on `develop` (and says so when
+  a run has not finished yet), promotes `develop` to `main` through a `release-promote/v*`
+  branch and PR, fails if that merge fails, tags only when `main` holds exactly the
+  promoted tree, and dispatches `publish.yml` for the tag; it also accepts a squash-merged
+  release commit (`Release vX.Y.Z (#N)`). Both fail when started from a branch other than
+  `develop`. Releases were previously tagged by hand. The version bumped on `develop`
+  ahead of a release (0.3.0) is back at the published 0.2.0, so release-prep stamps it.
+- **No CI or fuzz run on promotion PRs** — CI and the fuzz workflow no longer run on pull
+  requests into `main`. The only ones are `release-tag`'s `release-promote/*` PRs, whose
+  content already passed both on `develop`; opened by `github-actions[bot]`, their runs
+  would be held for approval and listed as `action_required` or failed.
+- **Supply-chain hardening for CI** — every third-party action is pinned to a commit SHA
+  of a release tag, with `dependabot.yml` keeping the pins (and both `Cargo.lock`s, the
+  crate's and the fuzz crate's) current. The Rust toolchains themselves still follow
+  `stable` and `nightly`. `cargo-semver-checks` and `cargo-llvm-cov` are installed as
+  checksum-verified prebuilt binaries by the pinned `install-action`; `cargo-fuzz` is
+  installed from crates.io at a fixed version, with its lock file, instead of the latest.
+  The security audit also runs weekly.
+- **README documents release provenance** — a badge shows whether crates.io requires trusted
+  publishing for this crate, and "Verifying releases" now states that 0.1.0 and 0.2.0 were
+  uploaded with an API token (0.1.0 by hand, without provenance), that later releases use
+  trusted publishing, and how to look up a version's publishing details on crates.io.
 
 ## [0.2.0] - 2026-04-11
 
