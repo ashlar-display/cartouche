@@ -134,7 +134,7 @@ pub struct AudioInfoFrame {
     pub coding_ext: u8,
     /// Channel/speaker allocation code (CA, PB4).
     ///
-    /// Selects the speaker layout. See CEA-861 Table 20 for defined values.
+    /// Selects the speaker layout.
     /// `0x00` is stereo (FL/FR); `0x01` adds LFE; `0x02` adds FC; etc.
     pub channel_allocation: u8,
     /// LFE playback level relative to the other channels (LSV, PB5 bits 6–3).
