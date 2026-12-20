@@ -402,7 +402,7 @@ fields similarly have `ReferToStream` variants.
 ### HDR Static Metadata InfoFrame
 
 Carries the EOTF (Electro-Optical Transfer Function) and the HDR static metadata as
-defined in CTA-861-G. The static metadata includes display mastering luminance, primaries,
+defined in CTA-861. The static metadata includes display mastering luminance, primaries,
 white point, and content light level (MaxCLL / MaxFALL). Required for HDR10 and HLG
 content.
 

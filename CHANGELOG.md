@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the last one accepted, and a `### Breaking changes` heading under `[Unreleased]`; either one
   makes the release at least minor. A requested minor bump is no longer refused for a breaking
   change, and the checkout keeps no git credentials while the crate builds.
+- **The documentation is cleaned up.** The doc comments and the architecture document no longer
+  suggest they were derived from non-public standards.
 
 ## [0.3.2] - 2026-11-30
 
