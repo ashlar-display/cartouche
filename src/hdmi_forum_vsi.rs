@@ -17,7 +17,7 @@ pub(crate) const HDMI_FORUM_OUI: [u8; 3] = [0xD8, 0x5D, 0xC4];
 /// Identified on the wire by the HDMI Forum OUI (0xD8, 0x5D, 0xC4) in
 /// PB1–PB3.
 ///
-/// # Bit layout reference (HDMI 2.1)
+/// # Bit layout
 ///
 /// - PB4: `allm`\[7\], `frl_rate`\[6:4\], `fapa_start_location`\[3\], `fva`\[2\]
 /// - PB5: `vrr_en`\[7\], `m_const`\[6\], `qms_en`\[5\], `neg_mvrr`\[4\], `m_vrr`\[11:8\] in \[3:0\]

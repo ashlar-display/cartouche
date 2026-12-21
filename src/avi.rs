@@ -82,7 +82,7 @@ pub enum ExtendedColorimetry {
     Bt2020YCC,
     /// Additional Colorimetry Extension present (EC = 7).
     ///
-    /// Defined in CTA-861-H for AVI InfoFrame version 3 and later.
+    /// Defined for AVI InfoFrame version 3 and later.
     /// Version 2 (HDMI 2.1) sinks may not recognise this value.
     AdditionalColorimetryExtension,
 }
@@ -168,7 +168,7 @@ pub enum ItContentType {
 /// active format, VIC, pixel repetition count, and optional bar data.
 /// Required for the sink to configure its display pipeline correctly.
 ///
-/// # Bit layout reference (CTA-861-H §6.4)
+/// # Bit layout
 ///
 /// - PB1: `color_format`\[7:5\], `active_format_present`\[4\], `bar_info`\[3:2\], `scan_info`\[1:0\]
 /// - PB2: `colorimetry`\[7:6\], `picture_aspect_ratio`\[5:4\], `active_format_aspect_ratio`\[3:0\]
@@ -200,7 +200,7 @@ pub struct AviInfoFrame {
     pub extended_colorimetry: ExtendedColorimetry,
     /// Coded picture aspect ratio.
     pub picture_aspect_ratio: PictureAspectRatio,
-    /// Active Format Description (AFD) code, R\[3:0\]. See CTA-861 §6.4.
+    /// Active Format Description (AFD) code, R\[3:0\].
     ///
     /// Only meaningful when [`active_format_present`](Self::active_format_present) is `true`.
     pub active_format_aspect_ratio: u8,
@@ -446,7 +446,7 @@ impl IntoPackets for AviInfoFrame {
             ColorFormat::YCbCr444 => 2,
             ColorFormat::YCbCr420 => 3,
             // ColorFormat is #[non_exhaustive] from display-types; unknown future
-            // variants fall back to Rgb444 (Y=0), the safest default per CTA-861.
+            // variants fall back to Rgb444 (Y=0): this crate's choice.
             _ => 0,
         };
         let b_raw: u8 = match self.bar_info {
