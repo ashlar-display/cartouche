@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
+  replaced by one field, `tone_mapping: Option<ToneMapping>`.
+
+### Fixed
+
+- HDR10+ encoding of a window with the tone-mapping flag set and no knee point wrote a
+  bitstream that decoded wrongly. That state can no longer be expressed.
+
 ### Internal
 
 - Fuzzing runs the shared workflow in `ashlar-display/.github`: the corpus commit is signed,

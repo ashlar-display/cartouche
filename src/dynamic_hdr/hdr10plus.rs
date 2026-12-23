@@ -87,13 +87,19 @@ pub struct Hdr10PlusWindow {
     pub distribution_maxrgb: DistributionMaxrgb,
     /// Fraction of bright pixels (10 bits).
     pub fraction_bright_pixels: u16,
-    /// Whether tone-mapping parameters are present (1 bit).
-    pub tone_mapping_flag: bool,
-    /// Knee point for the tone-mapping curve.
-    /// `None` when `tone_mapping_flag` is `false`.
-    pub knee_point: Option<KneePoint>,
-    /// Bezier curve anchors for the tone-mapping curve.
-    /// Only populated when `tone_mapping_flag` is `true`.
+    /// Tone-mapping parameters. `Some` when the window's `tone_mapping_flag`
+    /// bit is set.
+    pub tone_mapping: Option<ToneMapping>,
+}
+
+/// The tone-mapping parameters of one window: the data that follows a set
+/// `tone_mapping_flag`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToneMapping {
+    /// Knee point of the tone-mapping curve.
+    pub knee_point: KneePoint,
+    /// Bezier curve anchors of the tone-mapping curve.
     pub bezier_curve_anchors: BezierAnchors,
 }
 
@@ -222,25 +228,24 @@ impl Hdr10PlusMetadata {
 
         // Tone-mapping data is read in a second pass over the windows.
         for window in windows.windows.iter_mut().take(num_windows as usize) {
-            let tone_mapping_flag = r.read_bool()?;
-            window.tone_mapping_flag = tone_mapping_flag;
-            if tone_mapping_flag {
+            if r.read_bool()? {
                 let x = r.read_u16(12)?;
                 let y = r.read_u16(12)?;
-                window.knee_point = Some(KneePoint { x, y });
                 let num_anchors = r.read_u8(4)?;
                 if num_anchors > 9 {
                     return Err(DecodeError::MalformedPayload);
                 }
-                window.bezier_curve_anchors.count = num_anchors;
-                for anchor in window
-                    .bezier_curve_anchors
-                    .anchors
-                    .iter_mut()
-                    .take(num_anchors as usize)
-                {
+                let mut anchors = BezierAnchors {
+                    count: num_anchors,
+                    ..Default::default()
+                };
+                for anchor in anchors.anchors.iter_mut().take(num_anchors as usize) {
                     *anchor = r.read_u16(10)?;
                 }
+                window.tone_mapping = Some(ToneMapping {
+                    knee_point: KneePoint { x, y },
+                    bezier_curve_anchors: anchors,
+                });
             }
         }
 
@@ -319,17 +324,13 @@ impl Hdr10PlusMetadata {
 
         // Tone-mapping second pass.
         for win in self.windows.windows[..self.windows.count as usize].iter() {
-            w.write_bool(win.tone_mapping_flag);
-            if win.tone_mapping_flag {
-                if let Some(ref kp) = win.knee_point {
-                    w.write_u16(kp.x, 12);
-                    w.write_u16(kp.y, 12);
-                }
-                w.write_u8(win.bezier_curve_anchors.count, 4);
-                for &anchor in win.bezier_curve_anchors.anchors
-                    [..win.bezier_curve_anchors.count as usize]
-                    .iter()
-                {
+            w.write_bool(win.tone_mapping.is_some());
+            if let Some(ref tm) = win.tone_mapping {
+                w.write_u16(tm.knee_point.x, 12);
+                w.write_u16(tm.knee_point.y, 12);
+                let anchors = &tm.bezier_curve_anchors;
+                w.write_u8(anchors.count, 4);
+                for &anchor in &anchors.anchors[..anchors.count as usize] {
                     w.write_u16(anchor, 10);
                 }
             }
@@ -420,10 +421,8 @@ impl Hdr10PlusMetadata {
             average_maxrgb,
             distribution_maxrgb,
             fraction_bright_pixels,
-            // tone_mapping fields are filled in the second pass in decode()
-            tone_mapping_flag: false,
-            knee_point: None,
-            bezier_curve_anchors: BezierAnchors::default(),
+            // filled in the second pass in decode()
+            tone_mapping: None,
         })
     }
 }

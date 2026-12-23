@@ -2,7 +2,7 @@ use super::*;
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::hdr10plus::{
     ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, Hdr10PlusWindow, Hdr10PlusWindows,
-    KneePoint,
+    KneePoint, ToneMapping,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::slhdr::SlHdrExtension;
@@ -614,9 +614,10 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
                     average_maxrgb: 500,
                     distribution_maxrgb: dist,
                     fraction_bright_pixels: 512,
-                    tone_mapping_flag: true,
-                    knee_point: Some(KneePoint { x: 100, y: 200 }),
-                    bezier_curve_anchors: bezier,
+                    tone_mapping: Some(ToneMapping {
+                        knee_point: KneePoint { x: 100, y: 200 },
+                        bezier_curve_anchors: bezier,
+                    }),
                 },
                 Hdr10PlusWindow::default(),
                 Hdr10PlusWindow::default(),
@@ -1449,12 +1450,13 @@ fn hdr10plus_max_size_encode_no_panic() {
             percentages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
             percentiles: [0xFFFF; 15],
         },
-        tone_mapping_flag: true,
-        knee_point: Some(KneePoint { x: 0xFFF, y: 0xFFF }),
-        bezier_curve_anchors: BezierAnchors {
-            count: 9,
-            anchors: [0x3FF; 9],
-        },
+        tone_mapping: Some(ToneMapping {
+            knee_point: KneePoint { x: 0xFFF, y: 0xFFF },
+            bezier_curve_anchors: BezierAnchors {
+                count: 9,
+                anchors: [0x3FF; 9],
+            },
+        }),
         maxscl: [0x1FFFF; 3],
         average_maxrgb: 0x1FFFF,
         fraction_bright_pixels: 0x3FF,

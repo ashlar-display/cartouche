@@ -133,9 +133,14 @@ Each `Hdr10PlusWindow`:
 | `average_maxrgb`                   | 17   |                                                  |
 | `distribution_maxrgb`              | —    | See `DistributionMaxrgb`                         |
 | `fraction_bright_pixels`           | 10   |                                                  |
-| `tone_mapping_flag`                | 1    |                                                  |
-| `knee_point`                       | —    | `None` when `tone_mapping_flag` is `false`; see `KneePoint` |
-| `bezier_curve_anchors`             | —    | Empty when `tone_mapping_flag` is `false`; see `BezierAnchors` |
+| `tone_mapping`                     | —    | `Some` when the `tone_mapping_flag` bit is set; see `ToneMapping` |
+
+### `ToneMapping`
+
+| Field                  | Notes               |
+|------------------------|---------------------|
+| `knee_point`           | See `KneePoint`     |
+| `bezier_curve_anchors` | See `BezierAnchors` |
 
 ### `DistributionMaxrgb`
 
