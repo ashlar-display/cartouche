@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `decode` returned `Ok(Unknown)` for every type-0x83 packet and every Vendor-Specific
+  InfoFrame with the HDMI OUI. It now returns their own variants (see Added), and an error
+  for one of another version or too short for its content.
 - `InfoFrame::Unknown` and `InfoFramePacket::Unknown` hold the whole 31-byte `packet` in
   place of `type_code`, `version` and `payload`, which dropped the length and checksum
   bytes. Encoding sends it unchanged and no longer computes a length or checksum.
