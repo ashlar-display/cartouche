@@ -133,23 +133,14 @@ pub enum HdmiForumVsiWarning {
     },
 }
 
-/// Warnings produced while decoding a Dynamic HDR InfoFrame.
-///
-/// See [`AviWarning`] for variant documentation of the first three variants.
+/// Warnings produced while decoding HDR10+ or SL-HDR metadata.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DynamicHdrWarning {
-    /// The packet checksum did not verify.
-    ChecksumMismatch {
-        /// The checksum value that would have verified correctly.
-        expected: u8,
-        /// The checksum value found in the packet.
-        found: u8,
-    },
     /// A reserved field was set to a non-zero value.
     ReservedFieldNonZero {
-        /// Zero-indexed byte position within the packet.
+        /// Zero-indexed byte position within the metadata.
         byte: u8,
         /// Zero-indexed bit position within the byte.
         bit: u8,
@@ -161,64 +152,10 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
-    /// The chunks of a sequence add up to less than its `total_bytes`, and
-    /// [`ShortSequence::Accept`](crate::dynamic_hdr::ShortSequence::Accept) decoded what
-    /// arrived.
-    BytesShortOfTotal {
-        /// The sequence's `total_bytes`.
-        expected: u16,
-        /// The bytes the chunks add up to.
-        received: u16,
-    },
-    /// The chunks of a sequence add up to more than its `total_bytes`. By default all
-    /// of them are given to the format's decoder, and only an `Unknown` frame, with `alloc`,
-    /// keeps the extra bytes; see
-    /// [`ExcessBytes`](crate::dynamic_hdr::ExcessBytes).
-    BytesBeyondTotal {
-        /// The sequence's `total_bytes`.
-        expected: u16,
-        /// The bytes the chunks add up to.
-        received: u16,
-    },
     /// Data was decoded past but not kept, because this build has no `alloc` to hold it.
     DataNotRetained {
         /// Name of the field.
         field: &'static str,
-    },
-    /// A packet's `seq_num` field did not equal its position in the slice.
-    ///
-    /// `index` is the packet's zero-based position in the `packets` slice passed to
-    /// [`DynamicHdrInfoFrame::decode_sequence`](crate::dynamic_hdr::DynamicHdrInfoFrame::decode_sequence);
-    /// `found` is the `seq_num` value actually present in the packet header.
-    OutOfOrderPacket {
-        /// Zero-based position of the packet in the sequence slice.
-        index: u8,
-        /// The `seq_num` value found in the packet header.
-        found: u8,
-    },
-    /// A packet's `total_bytes` field differs from the sequence's: that of the first
-    /// packet whose checksum verifies, or of the first packet if none does.
-    ///
-    /// `total_bytes` must be identical across all packets in a sequence.
-    InconsistentTotalBytes {
-        /// Zero-based index of the inconsistent packet.
-        packet: u8,
-        /// The sequence's value.
-        expected: u16,
-        /// The value found in this packet.
-        found: u16,
-    },
-    /// A packet's `format_id` field differs from the sequence's, chosen as for
-    /// `total_bytes`.
-    ///
-    /// `format_id` must be identical across all packets in a sequence.
-    InconsistentFormatId {
-        /// Zero-based index of the inconsistent packet.
-        packet: u8,
-        /// The sequence's value.
-        expected: u8,
-        /// The value found in this packet.
-        found: u8,
     },
 }
 
@@ -420,8 +357,6 @@ pub enum Warning {
     HdmiForumVsi(HdmiForumVsiWarning),
     /// A warning from decoding an HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsiWarning),
-    /// A warning from decoding a Dynamic HDR InfoFrame.
-    DynamicHdr(DynamicHdrWarning),
     /// A warning from decoding a General Control Packet.
     GeneralControl(GeneralControlWarning),
     /// A warning from decoding an Audio Clock Regeneration packet.

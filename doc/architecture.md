@@ -27,12 +27,12 @@ InfoFrames from a configuration and validates frames against it with the same ru
 cartouche covers:
 
 - the AVI, Audio, HDR Static Metadata, Source Product Description, HDMI 1.4 and HDMI Forum
-  Vendor-Specific, and Dynamic HDR InfoFrames,
+  Vendor-Specific InfoFrames,
 - the other data island packets ([data-island.md](data-island.md)),
+- HDR10+ and SL-HDR dynamic metadata as bytes ([dynamic-hdr.md](dynamic-hdr.md)),
 - encoding every type to its wire packet representation,
 - decoding every type from wire packet bytes,
-- a unified `IntoPackets` encoding interface that works for both single-packet and
-  multi-packet (Dynamic HDR) frame types,
+- a unified `IntoPackets` encoding interface, an iterator of packets,
 - structured decode warnings (checksum mismatch, reserved fields, out-of-range values)
   without discarding the decoded frame,
 - checksum computation on encode and verification on decode,
@@ -86,18 +86,6 @@ The checksum covers all 31 bytes including itself. On encode it is computed from
 header and payload and written into byte 3. On decode it is verified; a mismatch is a
 warning, not an error.
 
-### Dynamic HDR InfoFrames
-
-Dynamic HDR (HDMI 2.1) breaks the 31-byte model. The metadata payload — which
-may be in formats including HDR10+ and SL-HDR — can reach several
-hundred bytes and is transmitted across a sequence of 29-byte-payload packets. Each
-packet in the sequence carries a subset of the metadata; the receiver reassembles them in
-order. The packet header structure is the same as traditional InfoFrames; the payload
-contains sequence and format fields in addition to the metadata chunk.
-
-This distinction shapes the core encoding abstraction: a design that assumes every
-InfoFrame is 31 bytes cannot accommodate Dynamic HDR without a breaking change.
-
 ---
 
 ## The Two-Level Abstraction
@@ -136,9 +124,8 @@ for packet in encoded.value {
 }
 ```
 
-For traditional InfoFrame types, the iterator yields exactly one item. For Dynamic HDR,
-it yields as many 31-byte packets as the metadata requires; the loop is the same either
-way.
+Every InfoFrame yields exactly one item. The interface is an iterator so that a type
+spanning several packets can use the same loop.
 
 No allocation is required for encoding. The iterator is a state machine that owns the
 typed struct — `into_packets(self)` moves the frame into the iterator. The `Iter`
@@ -149,7 +136,7 @@ after encoding should clone it before calling `into_packets`.
 
 Decode is the inverse of encoding, at the same two levels.
 
-For single-packet frame types, decode takes a `[u8; 31]` and returns a typed struct
+Decode takes a `[u8; 31]` and returns a typed struct
 plus any warnings:
 
 ```rust
@@ -158,11 +145,6 @@ impl AviInfoFrame {
 }
 ```
 
-For Dynamic HDR, decode takes a slice of packets (`&[[u8; 31]]`) that the caller has
-already gathered into a sequence. cartouche assembles the payload and parses it;
-accumulating packets from the wire is the caller's responsibility. No allocation is
-required in cartouche.
-
 The top-level decode entry point takes a single `[u8; 31]` and dispatches on the type
 code, returning an `InfoFramePacket` — the packet-level decode result type:
 
@@ -170,10 +152,8 @@ code, returning an `InfoFramePacket` — the packet-level decode result type:
 pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, DecodeError>;
 ```
 
-`InfoFramePacket` is distinct from `InfoFrame` (the encode-path type) because the two
-use cases require different data for Dynamic HDR: the encode side holds an assembled
-`DynamicHdrInfoFrame`, while a single decoded packet can only carry a fragment. See
-the `InfoFramePacket` section below.
+`InfoFramePacket` is distinct from `InfoFrame` (the encode-path type): it also names what
+is recognised and not read, such as AMD's FreeSync data.
 
 ---
 
@@ -191,7 +171,6 @@ pub enum InfoFrame {
     Spd(SpdInfoFrame),
     HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
-    DynamicHdr(DynamicHdrInfoFrame),
     Unknown { packet: [u8; 31] },
 }
 ```
@@ -220,39 +199,14 @@ pub enum InfoFramePacket {
     HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
     DolbyVisionVsif { packet: [u8; 31] },
-    DynamicHdrFragment(DynamicHdrFragment),
     Unknown { packet: [u8; 31] },
 }
 ```
 
 `AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and hold
-the whole packet. The other single-packet variants hold the fully decoded frame, identical
-to what the per-type `decode` method returns. For Dynamic HDR, the variant holds a
-`DynamicHdrFragment` — a single packet's worth of metadata — because a full
-`DynamicHdrInfoFrame` cannot be assembled from one packet.
-
-`DynamicHdrFragment` exposes the fields needed for the caller to accumulate a complete
-sequence:
-
-- `seq_num: u8` — zero-indexed position of this packet in the sequence.
-- `total_bytes: u16` — total metadata byte count declared in the packet header; the
-  sequence is complete when the sum of chunk lengths across all received fragments
-  reaches this value.
-- `format_id: u8` — identifies the metadata format (HDR10+, SL-HDR, etc.).
-- `chunk: [u8; 23]` — the metadata bytes carried by this packet.
-- `chunk_len: u8` — number of valid bytes in `chunk`; always ≤ 23. The final packet in
-  a sequence may carry fewer than 23 bytes; `chunk[..chunk_len as usize]` is the
-  meaningful slice. All other packets carry exactly 23 bytes.
-
-Once the caller has collected a complete sequence, it passes the packets to
-`DynamicHdrInfoFrame::decode_sequence(&[[u8; 31]])` to assemble the full frame.
-Determining when the sequence is complete and providing the buffer are the caller's
-responsibility; cartouche does not allocate.
-
-The `Unknown` variant covers packets whose type code is not recognised at all. A Dynamic
-HDR packet with an unrecognised format identifier does not become `Unknown` — it decodes
-to `DynamicHdrFragment` with the raw `format_id` preserved. `Unknown` is a type-code
-catch-all, not a format catch-all.
+the whole packet. The other variants hold the fully decoded frame, identical to what the
+per-type `decode` method returns. The `Unknown` variant covers packets whose type code is
+not recognised.
 
 ---
 
@@ -291,13 +245,13 @@ it is a validity check on the `length` field itself: if `length > 27` (the maxim
 payload capacity of a 31-byte packet) the packet cannot be decoded. For a single packet
 this is the one hard error, `DecodeError::Truncated { claimed: u8 }`, and all other
 anomalies are warnings; an SPD or HDMI 1.4 Vendor-Specific InfoFrame of another version, or
-too short for its content, is also an error. Assembling a Dynamic HDR sequence has errors of its own
-([dynamic-hdr.md](dynamic-hdr.md#errors)).
+too short for its content, is also an error. Dynamic metadata that does
+not parse is `DecodeError::MalformedPayload`.
 
 ### Warning types
 
 Each InfoFrame type has its own warning enum — `AviWarning`, `AudioWarning`,
-`HdrStaticWarning`, `HdmiForumVsiWarning`, `DynamicHdrWarning`. This is the `W`
+`HdrStaticWarning`, `HdmiForumVsiWarning`, and so on. This is the `W`
 parameter in both `Result<Decoded<Self, W>, DecodeError>` (decode) and
 `Decoded<Self::Iter, W>` (encode). Per-frame enums allow callers that work with a
 specific type directly to exhaustively match without an `_ =>` arm.
@@ -319,7 +273,6 @@ pub enum Warning {
     Audio(AudioWarning),
     HdrStatic(HdrStaticWarning),
     HdmiForumVsi(HdmiForumVsiWarning),
-    DynamicHdr(DynamicHdrWarning),
 }
 ```
 
@@ -427,39 +380,6 @@ and FRL rate signaling. Defined by the HDMI Forum VSDB and SCDS blocks.
 This is the InfoFrame most tightly coupled to HDMI 2.1 features. Several of its fields
 mirror the state written to SCDC registers by culvert and plumbob.
 
-### Dynamic HDR InfoFrame
-
-Carries per-frame or per-scene dynamic tone mapping metadata for formats including HDR10+
-and SL-HDR. Unlike all other InfoFrame types, the payload is variable
-length and spans multiple 29-byte-payload packets transmitted in sequence.
-
-The Dynamic HDR InfoFrame introduces additional packet-level structure: each packet
-carries a sequence number, a byte count, and a format identifier in addition to the
-metadata chunk. The logical frame is reassembled by concatenating the metadata chunks
-across all packets.
-
-#### Encoding
-
-`DynamicHdrInfoFrame` implements `IntoPackets`. `DynamicHdrIter` serialises the metadata
-payload using `BitWriter` and chunks it into 31-byte wire packets with the sequence number,
-total byte count, and format identifier in the header. In bare `no_std` builds the payload
-is staged in a `[u8; MAX_DYNAMIC_HDR_PAYLOAD]` stack buffer; in `alloc`/`std` builds it is
-held in a `Vec<u8>`.
-
-#### Decoding
-
-`DynamicHdrFragment::decode` decodes a single 29-byte-payload packet into a
-`DynamicHdrFragment`, giving the caller the fields needed to accumulate a complete
-sequence. Once the caller has collected all packets,
-`DynamicHdrInfoFrame::decode_sequence(&[[u8; 31]])` is available to assemble the frame.
-
-`decode_sequence` accumulates the metadata chunks from all packets into a
-`[u8; MAX_DYNAMIC_HDR_PAYLOAD]` stack buffer, then dispatches on `format_id`. Format
-`0x04` (HDR10+) is parsed into `Hdr10PlusMetadata`; format `0x02` (SL-HDR) into
-`SlHdrMetadata`. Both are available in all build configurations, including bare `no_std`.
-Unrecognised format identifiers produce `DynamicHdrInfoFrame::Unknown { format_id }`,
-with the raw payload bytes retained in the `payload` field in `alloc`/`std` builds only.
-
 ---
 
 ## `no_std` Compatibility
@@ -473,16 +393,11 @@ The `alloc` feature (implied by `std`) has two concrete effects on the API:
    `Vec<W>`, removing the 8-warning cap. See the "Warning storage in `Decoded<T, W>`"
    section above for the full layout.
 
-2. `DynamicHdrInfoFrame::Unknown` gains a `payload: Vec<u8>` field retaining the raw
-   metadata bytes, making unrecognised formats re-encodable. In bare `no_std` builds the
-   field is absent and the bytes are discarded. `SlHdrBody` similarly retains the
-   `extension` field only in `alloc`/`std` builds; in bare builds extension bytes are
-   consumed and discarded during decode.
+2. `SlHdrBody` keeps the SL-HDR `extension`, whose length varies, only in `alloc`/`std`
+   builds. In bare `no_std` builds its bytes are consumed and discarded, and decoding warns
+   with `DynamicHdrWarning::DataNotRetained`.
 
-Decoding warns with `DynamicHdrWarning::DataNotRetained` for each of these, and
-`into_packets` returns `EncodeError::PayloadNotRetained` for an `Unknown` frame. All other
-encode and decode behaviour — including HDR10+ and SL-HDR field parsing — is identical
-across all three build tiers.
+All other encode and decode behaviour is identical across all three build tiers.
 
 A `serde` feature flag (optional, no implied `std`) enables `Serialize` and `Deserialize`
 on all public types, matching the convention of the sibling crates. It has no effect on
@@ -510,9 +425,6 @@ encoding or decoding behaviour.
   frame on encode and verified on decode. It is not a field in the typed struct; callers
   do not set or read it. It is always correct on encode; a mismatch on decode is reported
   as a warning.
-- **Dynamic HDR is first-class.** The `IntoPackets` abstraction and the decode API are
-  designed for both single-packet and multi-packet frames from the start. Adding Dynamic
-  HDR does not require changes to the interface any other InfoFrame type uses.
 - **No I/O.** cartouche produces and consumes bytes. When and how those bytes move across
   a wire is never cartouche's concern.
 - **No allocation.** All encoding and decoding is done without a heap. The integration

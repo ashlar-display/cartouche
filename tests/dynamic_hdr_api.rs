@@ -2,21 +2,15 @@
 #![cfg(any(feature = "alloc", feature = "std"))]
 
 use cartouche::dynamic_hdr::{
-    ApplicationMode, BezierAnchors, DynamicHdrInfoFrame, Hdr10PlusMetadata, Hdr10PlusWindow,
-    Hdr10PlusWindows, KneePoint, ToneMapping,
+    ApplicationMode, BezierAnchors, Hdr10PlusMetadata, Hdr10PlusWindow, Hdr10PlusWindows,
+    KneePoint, MAX_METADATA_LEN, ToneMapping,
 };
-use cartouche::encode::IntoPackets;
 
-fn round_trip(frame: DynamicHdrInfoFrame) {
-    let packets: Vec<[u8; 31]> = frame
-        .clone()
-        .into_packets()
-        .unwrap()
-        .value
-        .take(100)
-        .collect();
-    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
-    assert_eq!(decoded.value, frame);
+fn round_trip(metadata: Hdr10PlusMetadata) {
+    let mut out = [0; MAX_METADATA_LEN];
+    let len = metadata.encode(&mut out).unwrap();
+    let decoded = Hdr10PlusMetadata::decode(&out[..len], &mut |_| {}).unwrap();
+    assert_eq!(decoded, metadata);
 }
 
 #[test]
@@ -31,7 +25,7 @@ fn hdr10plus_with_tone_mapping_can_be_built() {
         }),
         ..Default::default()
     };
-    round_trip(DynamicHdrInfoFrame::Hdr10Plus(Hdr10PlusMetadata {
+    round_trip(Hdr10PlusMetadata {
         application_identifier: 4,
         application_mode: ApplicationMode::SceneBased,
         targeted_system_display_maximum_luminance: 1000,
@@ -42,5 +36,5 @@ fn hdr10plus_with_tone_mapping_can_be_built() {
         },
         mastering_display_actual_peak_luminance: None,
         color_saturation_weight: None,
-    }));
+    });
 }

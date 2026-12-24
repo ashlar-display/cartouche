@@ -1,7 +1,6 @@
 use crate::audio::AudioInfoFrame;
 use crate::avi::AviInfoFrame;
 use crate::decoded::Decoded;
-use crate::dynamic_hdr::{DynamicHdrFragment, DynamicHdrInfoFrame, DynamicHdrIter};
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
@@ -14,23 +13,10 @@ use crate::warn::Warning;
 ///
 /// The encode-path top-level type. Holds a fully assembled InfoFrame of any
 /// known type, or raw bytes for an unknown type code. Implements
-/// [`IntoPackets`] to yield the wire packet
-/// sequence for transmission.
-///
-/// For Dynamic HDR the variant holds a complete [`DynamicHdrInfoFrame`] whose
-/// payload may span multiple packets. For all other types a single 31-byte
-/// packet is produced.
+/// [`IntoPackets`] to yield the wire packet for transmission.
 ///
 /// The `Unknown` variant holds a whole packet and sends it unmodified, allowing round-trip
 /// handling of packets not recognised by this version of `cartouche`.
-///
-/// # Stack size
-///
-/// The `DynamicHdr` variant holds a [`DynamicHdrInfoFrame`] inline, which is
-/// approximately 1,700 bytes. Boxing would require `alloc` and would prevent
-/// use in no_std environments; callers who need a pointer-sized handle can
-/// box the whole `InfoFrame` at the call site.
-#[allow(clippy::large_enum_variant)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -47,8 +33,6 @@ pub enum InfoFrame {
     HdmiForumVsi(HdmiForumVsi),
     /// An HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsi),
-    /// A Dynamic HDR InfoFrame (multi-packet).
-    DynamicHdr(DynamicHdrInfoFrame),
     /// A packet that is not recognised.
     ///
     /// It is sent as it is: nothing is recomputed, so a checksum in it is the caller's.
@@ -63,13 +47,7 @@ pub enum InfoFrame {
 ///
 /// The decode-path top-level type, returned by [`decode`](crate::decode).
 /// `AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and
-/// hold the whole packet. The other single-packet variants hold the fully decoded frame.
-/// For Dynamic HDR — whose payload spans multiple packets — the variant holds a
-/// [`DynamicHdrFragment`] carrying this packet's contribution to the sequence.
-///
-/// Once a complete sequence of Dynamic HDR fragments has been collected, pass
-/// the raw packets to `DynamicHdrInfoFrame::decode_sequence` to assemble the
-/// full frame.
+/// hold the whole packet. The other variants hold the fully decoded frame.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -99,8 +77,6 @@ pub enum InfoFramePacket {
         /// The whole packet.
         packet: [u8; 31],
     },
-    /// One packet from a Dynamic HDR sequence.
-    DynamicHdrFragment(DynamicHdrFragment),
     /// A packet that is not recognised: an unknown type code, or a Vendor-Specific
     /// InfoFrame with an unknown OUI.
     Unknown {
@@ -109,30 +85,14 @@ pub enum InfoFramePacket {
     },
 }
 
-/// Iterator returned by [`IntoPackets`] for [`InfoFrame`].
-///
-/// Yields a single 31-byte packet for all traditional InfoFrame types.
-/// [`InfoFrame::DynamicHdr`] yields as many packets as the metadata payload
-/// requires (one per 23-byte chunk).
-pub struct InfoFrameIter(InfoFrameIterInner);
-
-// `DynamicHdrIter` carries a [u8; MAX_DYNAMIC_HDR_PAYLOAD] buffer in bare
-// no_std builds; boxing would require alloc. The iterator is short-lived so
-// the size difference is not a concern in practice.
-#[allow(clippy::large_enum_variant)]
-enum InfoFrameIterInner {
-    Single(Option<SinglePacketIter>),
-    Dynamic(DynamicHdrIter),
-}
+/// Iterator returned by [`IntoPackets`] for [`InfoFrame`]. Yields a single 31-byte packet.
+pub struct InfoFrameIter(SinglePacketIter);
 
 impl Iterator for InfoFrameIter {
     type Item = [u8; 31];
 
     fn next(&mut self) -> Option<[u8; 31]> {
-        match &mut self.0 {
-            InfoFrameIterInner::Single(s) => s.as_mut()?.next(),
-            InfoFrameIterInner::Dynamic(d) => d.next(),
-        }
+        self.0.next()
     }
 }
 
@@ -142,37 +102,17 @@ impl IntoPackets for InfoFrame {
 
     fn into_packets(self) -> Result<Decoded<InfoFrameIter, Warning>, EncodeError> {
         Ok(match self {
-            InfoFrame::Avi(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::Avi,
-            ),
-            InfoFrame::Audio(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::Audio,
-            ),
-            InfoFrame::Spd(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::Spd,
-            ),
-            InfoFrame::HdrStatic(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::HdrStatic,
-            ),
-            InfoFrame::HdmiForumVsi(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::HdmiForumVsi,
-            ),
-            InfoFrame::HdmiVsi(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
-                Warning::HdmiVsi,
-            ),
-            InfoFrame::DynamicHdr(f) => f.into_packets()?.wrap(
-                |iter| InfoFrameIter(InfoFrameIterInner::Dynamic(iter)),
-                Warning::DynamicHdr,
-            ),
-            InfoFrame::Unknown { packet } => Decoded::new(InfoFrameIter(
-                InfoFrameIterInner::Single(Some(SinglePacketIter::new(packet))),
-            )),
+            InfoFrame::Avi(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::Avi),
+            InfoFrame::Audio(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::Audio),
+            InfoFrame::Spd(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::Spd),
+            InfoFrame::HdrStatic(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::HdrStatic),
+            InfoFrame::HdmiForumVsi(f) => {
+                f.into_packets()?.wrap(InfoFrameIter, Warning::HdmiForumVsi)
+            }
+            InfoFrame::HdmiVsi(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::HdmiVsi),
+            InfoFrame::Unknown { packet } => {
+                Decoded::new(InfoFrameIter(SinglePacketIter::new(packet)))
+            }
         })
     }
 }

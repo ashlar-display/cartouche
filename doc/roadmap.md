@@ -19,12 +19,6 @@ assembler collects a sequence, as Dynamic HDR decoding already does. Until then 
 At the next breaking release, `Decoded<T, W>` gets the same API in every build, `alloc`
 adding methods only.
 
-### Dynamic HDR framing
-
-cartouche encodes Dynamic HDR as a type-0x20 InfoFrame with a per-packet checksum. If it is
-carried in EMPs instead, it moves onto the EMP layer and `IntoPackets` changes. No public
-source examined shows the framing yet; it is settled once two do.
-
 ### Broader test corpus
 
 Real-world captured InfoFrame packets from hardware, providing regression coverage and

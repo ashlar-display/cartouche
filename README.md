@@ -15,15 +15,15 @@
 Encoding and decoding for HDMI InfoFrames.
 
 cartouche encodes and decodes HDMI InfoFrames: AVI, Audio, HDR Static Metadata, Source
-Product Description, the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames, and Dynamic HDR
-(HDR10+ and SL-HDR). It also reads and writes the other data island packets that describe or
-control the stream: General Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, and
-gamut metadata. It is a pure encoding/decoding library with no I/O and no allocation
+Product Description, and the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames. It also
+reads and writes the other data island packets that describe or control the stream: General
+Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, and gamut metadata; and HDR10+ and
+SL-HDR dynamic metadata as bytes, without the packet that carries them. It is a pure encoding/decoding library with no I/O and no allocation
 requirement.
 
 InfoFrames are the auxiliary metadata packets transmitted in the data island periods of an
 HDMI signal. The AVI InfoFrame signals color space and colorimetry; the HDR InfoFrames
-carry mastering metadata and dynamic tone mapping parameters; the HDMI Forum VSI signals
+carry mastering metadata; the HDMI Forum VSI signals
 ALLM, VRR, and DSC state.
 
 ## Usage
@@ -101,7 +101,6 @@ match decode(&packet)?.value {
     InfoFramePacket::Spd(f)          => { /* f: SpdInfoFrame */ }
     InfoFramePacket::HdmiVsi(f)      => { /* f: HdmiVsi */ }
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
-    InfoFramePacket::DynamicHdrFragment(frag) => { /* accumulate sequence */ }
     InfoFramePacket::Unknown { packet }  => { /* unrecognised: packet[0] is its type */ }
     _ => { /* InfoFramePacket is #[non_exhaustive]: types added in later releases */ }
 }
@@ -124,7 +123,7 @@ flowchart LR
 ## Why cartouche
 
 **Complete coverage.** Every InfoFrame and packet listed above is both encoded and decoded,
-HDR10+ and SL-HDR metadata included. Where public sources do not settle what bytes mean,
+HDR10+ and SL-HDR metadata bytes included. Where public sources do not settle what bytes mean,
 they are carried as they are.
 
 **Typed fields, not raw bytes.** Color spaces are enums, not integers. VICs are 7-bit
@@ -137,12 +136,10 @@ code; what follows it is not kept, and non-zero bytes there are warned about.
 out-of-range value) produce a warning rather than an error. On decode the warning is attached to
 the returned frame; on encode it is attached to the returned `Decoded`. The caller
 receives the data and the warning; nothing is silently discarded. Decoding fails only
-where no frame can be made of the bytes: a length or version that cannot be read, or an
-incomplete Dynamic HDR sequence.
+where no value can be made of the bytes: a length or version that cannot be read, or
+dynamic metadata that does not parse.
 
-**Dynamic HDR is first-class.** The `IntoPackets` abstraction and the decode API are
-designed for both single-packet and multi-packet (Dynamic HDR) frame types from the
-start. For the single-packet types the transmission loop is already uniform:
+**One transmission loop.** Every InfoFrame is sent the same way:
 
 ```rust
 # use cartouche::encode::IntoPackets;
@@ -156,10 +153,6 @@ for packet in encoded.value {
 # Ok(())
 # }
 ```
-
-Dynamic HDR is fully supported: fragment decode, sequence assembly into typed
-`Hdr10PlusMetadata` or `SlHdrMetadata` structs, and `IntoPackets` encoding are all
-available and work without allocation.
 
 **No allocation.** All encoding and decoding is done without a heap. The `Iter`
 associated type on `IntoPackets` is a state machine that owns the frame — no `Vec`,
@@ -187,10 +180,8 @@ decoding touches the heap.
 
 The `alloc` feature (implied by `std`) has two effects. First, `Decoded<T, W>`'s warning
 storage switches from a fixed `[Option<W>; 8]` array to a `Vec<W>`, removing the 8-warning
-cap. Second, `DynamicHdrInfoFrame::Unknown` retains the raw payload bytes in its `payload`
-field, making unrecognised formats re-encodable; in bare builds the payload is discarded.
-All encode and decode behaviour — including full HDR10+ and SL-HDR parsing — is otherwise
-identical across build tiers.
+cap. Second, an SL-HDR extension, whose length varies, is kept; in bare builds it is warned
+about and discarded. All other behaviour is identical across build tiers.
 
 ## Stack position
 

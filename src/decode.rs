@@ -1,7 +1,6 @@
 use crate::audio::AudioInfoFrame;
 use crate::avi::AviInfoFrame;
 use crate::decoded::Decoded;
-use crate::dynamic_hdr::DynamicHdrFragment;
 use crate::error::DecodeError;
 use crate::frame::InfoFramePacket;
 use crate::hdmi_forum_vsi::{HDMI_FORUM_OUI, HdmiForumVsi};
@@ -24,8 +23,6 @@ pub(crate) mod type_code {
     pub(crate) const AUDIO: u8 = 0x84;
     /// HDR Static Metadata InfoFrame.
     pub(crate) const HDR_STATIC: u8 = 0x87;
-    /// Dynamic HDR InfoFrame.
-    pub(crate) const DYNAMIC_HDR: u8 = 0x20;
 }
 
 /// Decode a single 31-byte wire packet into an [`InfoFramePacket`].
@@ -117,8 +114,6 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
                 Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet }))
             }
         }
-        type_code::DYNAMIC_HDR => Ok(DynamicHdrFragment::decode(packet)?
-            .wrap(InfoFramePacket::DynamicHdrFragment, Warning::DynamicHdr)),
         _ => Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet })),
     }
 }

@@ -1,8 +1,8 @@
 # Data island packets
 
 `decode_packet` takes any 31-byte data island packet: HB0 to HB2, then 28 body bytes,
-without error correction. Types from 0x80, and the Dynamic HDR type 0x20, are InfoFrames and
-decode as `decode` does. Below 0x80 there is no version, length or checksum, and the body is
+without error correction. Types from 0x80 are InfoFrames and decode as `decode`
+does. Below 0x80 there is no version, length or checksum, and the body is
 four subpackets of seven bytes. A type that is not recognised is
 `DataIslandPacket::Unknown`, which holds the whole packet; `InfoFrame::Unknown` sends it
 unchanged.

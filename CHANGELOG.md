@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The type-0x20 Dynamic HDR InfoFrame is removed: no surveyed source sends it. Gone are
+  `DynamicHdrInfoFrame`, `DynamicHdrFragment`, `DynamicHdrIter`, the `DynamicHdr` variants
+  of `InfoFrame`, `Warning` and `InfoFramePacket::DynamicHdrFragment`, the
+  `DecodeError::EmptySequence` variant and the sequence warnings of `DynamicHdrWarning`. A
+  type-0x20 packet decodes as `Unknown`. `Hdr10PlusMetadata` and `SlHdrMetadata` remain, as
+  codecs of metadata bytes.
 - `decode` returned `Ok(Unknown)` for every type-0x83 packet and every Vendor-Specific
   InfoFrame with the HDMI OUI. It now returns their own variants (see Added), and an error
   for one of another version or too short for its content.
@@ -28,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `None` means uniform sampling.
 - `IntoPackets::into_packets` returns `Result`: a value that cannot be written is the new
   `EncodeError`, with no packets.
-- With the `serde` feature, do not read Dynamic HDR metadata serialized by 0.4.0. In a
-  format that names its fields (JSON, for example) it fails to deserialize: a type that
+- With the `serde` feature, do not read HDR10+ or SL-HDR metadata serialized by 0.4.0. In
+  a format that names its fields (JSON, for example) it fails to deserialize: a type that
   lost a field refuses unknown fields. A positional format has no names to refuse, and can
   read old data as a different value, an SL-HDR cancel among them.
 
@@ -55,53 +61,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns
   `alloc` on.
-- `DynamicHdrInfoFrame::decode_sequence_with` takes `SequenceOptions` for a sequence whose
-  chunks do not add up to its `total_bytes`: `ShortSequence::Accept` reads it up to its
-  first gap, with the warning `BytesShortOfTotal`, and `ExcessBytes::Discard` drops the
-  bytes beyond.
 
 ### Fixed
 
-- `decode_sequence` took the total length and the format identifier from the first packet,
-  however garbled. It takes them from the first Dynamic HDR packet whose checksum verifies.
 - The `expected` value of every `ChecksumMismatch` warning was wrong: it was computed
   from bytes that included the checksum received and left out the last one.
-- `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
-  buffer and went on appending later ones. It now returns the new
-  `DecodeError::PayloadTooLong`.
-- `decode_sequence` returned whatever had arrived when its chunks added up to less than
-  `total_bytes`, as with a packet missing or short. It
-  now returns `DecodeError::IncompleteSequence`, and warns with
-  `DynamicHdrWarning::BytesBeyondTotal` when more arrived than declared.
-  `decode_sequence_with` and `SequenceOptions` change both. The check is of the length
-  alone: a repeated packet standing in for a missing one is only warned as out of order.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.
 - SL-HDR encoding did the same when the cancel flag and the presence of the parameter
   block disagreed, the payload mode and the payload, the switching flag and the application
   mode, or a uniform sampling flag and the table's X values.
-
-- Encoding Dynamic HDR metadata with a value the bitstream cannot hold truncated it
-  without a warning or panicked. `into_packets` now returns
+- Encoding HDR10+ or SL-HDR metadata with a value the bitstream cannot hold truncated it
+  without a warning or panicked. `encode` returns
   `EncodeError::FieldOutOfRange`.
-- Dynamic HDR entries past a table's count were left out without a word. `into_packets`
-  now returns `EncodeError::DataBeyondCount`.
-- Without `alloc`, encoding a Dynamic HDR `Unknown` frame yielded no packets and said
-  nothing. `into_packets` now returns `EncodeError::PayloadNotRetained`.
-- A Dynamic HDR `Unknown` frame could encode to packets that decode as something else: with
-  the format identifier of SL-HDR or HDR10+, or a payload longer than decoding holds. Both
-  are now `EncodeError::FieldOutOfRange`.
-- A Dynamic HDR `Unknown` frame with an empty payload encoded to no packets, which do not
-  decode. It now encodes to one packet.
+- HDR10+ or SL-HDR entries past a table's count were left out without a word. `encode`
+  returns `EncodeError::DataBeyondCount`.
 - `SlHdrTable127` could not be deserialized from a positional serde format; serializing one
   with a `count` over 127 panicked, and one with entries past its count lost them. It now
   deserializes, and the other two are serialization errors.
-- Without `alloc`, decoding dropped an SL-HDR extension, or an unknown format's payload,
-  without a warning. It now warns with `DynamicHdrWarning::DataNotRetained`.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
   rest of the payload from the wrong place; it is now `MalformedPayload`.
 - The documentation attributed HDR10+ to ETSI TS 103 433, which is where SL-HDR comes from.
+- Without `alloc`, decoding dropped an SL-HDR extension without a warning. It now warns
+  with `DynamicHdrWarning::DataNotRetained`.
 
 ### Internal
 

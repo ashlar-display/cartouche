@@ -200,8 +200,7 @@ fn general_control_values_that_cannot_be_written_are_refused() {
 
 #[test]
 fn infoframe_types_go_to_the_infoframe_decoder() {
-    // An InfoFrame type from 0x80, and Dynamic HDR below it.
-    for type_code in [0x80u8, 0x82, 0x20] {
+    for type_code in [0x80u8, 0x82] {
         let mut packet = [0u8; 31];
         packet[0] = type_code;
         assert!(matches!(
@@ -528,4 +527,16 @@ fn a_phase_without_a_depth_is_warned_when_read_and_written() {
         let (_, decoded) = gcp(&repeated([0x03, 0, 0], [0, sb1, 0, 0, 0, 0, 0]));
         assert!(decoded.iter_warnings().next().is_none());
     }
+}
+
+/// Type 0x20 is a packet this crate does not read.
+#[test]
+fn type_0x20_is_unknown() {
+    let mut packet = [0u8; 31];
+    packet[0] = 0x20;
+    packet[2] = 28;
+    assert_eq!(
+        decode_packet(&packet).unwrap().value,
+        DataIslandPacket::Unknown { packet }
+    );
 }

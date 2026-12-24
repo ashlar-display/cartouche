@@ -1,144 +1,29 @@
-# Dynamic HDR InfoFrame
+# HDR10+ and SL-HDR dynamic metadata
 
-Dynamic HDR (CEA-861 type code `0x20`) carries per-frame or per-scene tone-mapping
-metadata. Unlike every other InfoFrame type, the payload is variable-length and spread
-across a sequence of consecutive packets. Two format identifiers are currently decoded
-into typed structs: HDR10+ (`0x04`) and SL-HDR (`0x02`,
-ETSI TS 103 433-1 Table A.1). Unrecognised format identifiers are preserved as
-`Unknown`.
-
-## Multi-packet assembly
-
-Each 31-byte packet carries at most 23 bytes of metadata. The top-level `decode`
-function returns a `DynamicHdrFragment` for every Dynamic HDR packet it sees; the
-caller is responsible for collecting the sequence.
-
-The fragment header provides the fields needed to drive assembly:
-
-| `DynamicHdrFragment` field | Description                                                                      |
-|----------------------------|----------------------------------------------------------------------------------|
-| `seq_num`                  | Zero-based packet index within the sequence                                      |
-| `total_bytes`              | Total metadata byte count declared in the packet header (same across all packets) |
-| `format_id`                | Metadata format identifier (same across all packets)                             |
-| `chunk`                    | Up to 23 metadata bytes carried by this packet                                   |
-| `chunk_len`                | Number of valid bytes in `chunk` (≤ 23)                                          |
-
-The sequence is complete when the sum of `chunk_len` values across all received
-fragments reaches `total_bytes`. Once complete, pass the raw `[u8; 31]` packets to
-`DynamicHdrInfoFrame::decode_sequence`.
-
-## Decoding
-
-Collect the packets in order, starting again at each `seq_num` 0, so that a lost packet
-drops its sequence and the next one is not mixed into it. Take `total_bytes` from a packet
-whose checksum verifies, as `decode_sequence` does.
+`cartouche::dynamic_hdr` reads and writes dynamic tone-mapping metadata as bytes:
+`Hdr10PlusMetadata` and `SlHdrMetadata` (ETSI TS 103 433-1). Carrying the bytes to a sink is
+the job of a packet, which this module does not build.
 
 ```rust
-use cartouche::decode;
-use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
-use cartouche::frame::InfoFramePacket;
-use cartouche::warn::{DynamicHdrWarning, Warning};
+use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 
-#[derive(Default)]
-struct Collector {
-    packets: Vec<[u8; 31]>,
-    total_bytes: Option<u16>,
-    chunk_sum: usize,
-}
-
-impl Collector {
-    /// Takes one wire packet and returns the sequence it completes, if it completes one.
-    fn push(&mut self, wire_packet: [u8; 31]) -> Option<Vec<[u8; 31]>> {
-        let decoded = decode(&wire_packet).ok()?;
-        let InfoFramePacket::DynamicHdrFragment(frag) = &decoded.value else {
-            return None;
-        };
-        if frag.seq_num == 0 {
-            *self = Self::default();
-        } else if usize::from(frag.seq_num) != self.packets.len() {
-            // A packet is missing: wait for the next sequence.
-            *self = Self::default();
-            return None;
-        }
-        let garbled = decoded.iter_warnings().any(|w| {
-            matches!(w, Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { .. }))
-        });
-        if !garbled {
-            self.total_bytes.get_or_insert(frag.total_bytes);
-        }
-        self.chunk_sum += usize::from(frag.chunk_len);
-        self.packets.push(wire_packet);
-        let complete = self.chunk_sum >= usize::from(self.total_bytes?);
-        complete.then(|| core::mem::take(self).packets)
-    }
-}
-
-/// Feed each received packet to this; it returns a frame when one is complete.
-fn receive(collector: &mut Collector, wire_packet: [u8; 31]) -> Option<DynamicHdrInfoFrame> {
-    let packets = collector.push(wire_packet)?;
-    Some(DynamicHdrInfoFrame::decode_sequence(&packets).ok()?.value)
+/// Reads metadata bytes and writes them again, or `None` if they do not decode.
+fn rewrite(bytes: &[u8], out: &mut [u8; MAX_METADATA_LEN]) -> Option<usize> {
+    let metadata = Hdr10PlusMetadata::decode(bytes, &mut |_warning| {}).ok()?;
+    metadata.encode(out).ok()
 }
 ```
 
-### Errors
-
-`decode_sequence` returns no frame for:
-
-| Error | Cause |
-|-------|-------|
-| `EmptySequence` | No packets. |
-| `Truncated { claimed }` | A packet's length byte is over 27. |
-| `PayloadTooLong` | The chunks add up to more than 2200 bytes. |
-| `IncompleteSequence { expected, received }` | The chunks add up to less than `total_bytes`: a packet is missing or short, or the header `total_bytes` was read from is wrong. |
-| `MalformedPayload` | The HDR10+ or SL-HDR payload is too short or inconsistent to parse. |
-
-An error carries none of the warnings gathered before it. Decoding the packets one by one
-shows which checksums fail; compare their `seq_num`, `total_bytes` and `format_id` to find a
-missing or inconsistent one.
-
-### Length that does not match
-
-`decode_sequence` refuses a sequence whose chunks add up to less than `total_bytes`, and
-keeps every byte of one that carries more. Both are choices, with no receiver
-implementation surveyed, so `decode_sequence_with` takes `SequenceOptions` to change them:
-
-| Field    | Default  | Other |
-|----------|----------|-------|
-| `short`  | `Refuse` | `Accept`: decode the packets up to the first one out of place, with `BytesShortOfTotal`. |
-| `excess` | `Keep`   | `Discard`: drop bytes beyond `total_bytes`, with `BytesBeyondTotal`. |
-
-## Encoding
-
-```rust,ignore
-use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
-use cartouche::encode::IntoPackets;
-
-let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
-let encoded = frame.into_packets()?;
-for packet in encoded.value {
-    transmit(&packet); // each packet is [u8; 31]
-}
-```
-
-## `DynamicHdrInfoFrame` variants
-
-| Variant              | Format ID | Standard                |
-|----------------------|-----------|-------------------------|
-| `Hdr10Plus(meta)`    | `0x04`    | —                       |
-| `SlHdr(meta)`        | `0x02`    | ETSI TS 103 433-1 §A.1  |
-| `Unknown { .. }`     | any other | —                       |
-
-`Unknown` retains the raw payload bytes in `alloc`/`std` builds, making it
-re-encodable. In bare `no_std` builds the payload is not retained and
-`into_packets` returns `EncodeError::PayloadNotRetained`: a decoded `Unknown` frame cannot be
-encoded there.
+`decode` calls its second argument for each warning, and returns
+`DecodeError::MalformedPayload` for bytes too short or inconsistent to parse. `encode`
+writes to the start of the buffer given and returns the length; `MAX_METADATA_LEN` bytes
+always suffice. It returns `EncodeError::FieldOutOfRange` or `DataBeyondCount` for a value
+that cannot be written, and `BufferTooSmall` for a buffer that cannot hold it.
 
 ## Stack size
 
-`DynamicHdrInfoFrame` is stored inline (no boxing). The `Hdr10Plus` variant is
-approximately 1,700 bytes and `SlHdr` approximately 1,100 bytes. Callers who need a
-pointer-sized handle can box the whole value at the call site; callers on
-stack-constrained targets can store it in a `static`.
+`Hdr10PlusMetadata` is approximately 1,700 bytes and `SlHdrMetadata` approximately 1,100,
+stored inline.
 
 ## `Hdr10PlusMetadata`
 
@@ -300,43 +185,8 @@ and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries
 
 ## Warnings
 
-Warnings from fragment decoding and sequence assembly are returned on the
-`Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>` wrapper. Up to 4 format-level warnings
-(from HDR10+ or SL-HDR payload parsing) are forwarded; further warnings are silently
-dropped.
-
-The sequence's `format_id` and `total_bytes` are those of the first packet whose checksum
-verifies, or of the first packet if none does.
-
-| Variant                        | Meaning                                                                                  |
-|--------------------------------|------------------------------------------------------------------------------------------|
-| `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
-| `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
+| Warning | When |
+|---------|------|
+| `ReservedFieldNonZero { byte, bit }` | A reserved bit in the metadata was set. Decoding continues. |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
-| `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; by default all are given to the format's decoder, and only `Unknown` (with `alloc`) keeps the extra bytes. |
-| `BytesShortOfTotal { expected, received }` | The chunks add up to less than `total_bytes`, and the options accepted it. |
-| `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
-| `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
-| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the sequence's. |
-| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the sequence's.   |
-
-A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
-packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that
-exceeds its table, a mode that names a variant with its own representation, or an unknown
-format's payload longer than the 2200 bytes a sequence decodes into. `DataBeyondCount { field }` means a table
-holds a non-default entry past its count, which would not be written.
-
-## Fragment wire layout
-
-Each 31-byte Dynamic HDR packet has the following structure:
-
-```text
-Byte  0:     type_code = 0x20
-Byte  1:     version   = 0x01
-Byte  2:     length    = 4 + chunk_len  (chunk_len ≤ 23; length > 27 is a DecodeError)
-Byte  3:     checksum  (sum of all 31 bytes must be 0x00 mod 256)
-Byte  4:     seq_num   (PB0 — zero-based packet index)
-Bytes 5–6:   total_bytes little-endian (PB1–2)
-Byte  7:     format_id (PB3)
-Bytes 8–30:  metadata chunk (PB4–26; bytes 8..8+chunk_len carry data; remainder zero)
-```
+| `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |
