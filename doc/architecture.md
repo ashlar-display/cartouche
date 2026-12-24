@@ -234,7 +234,7 @@ is verified and no warning attached.
 ### Out-of-range field values
 
 Fields that contain values outside the specified range (a reserved colorimetry code,
-an undefined EOTF value, a VIC not listed in CTA-861) decode to their typed
+an undefined EOTF value) decode to their typed
 representation where possible and attach a warning. Where no typed representation exists
 for the value (e.g. a reserved enum discriminant), an `UnknownEnumValue` warning variant
 carries the raw byte. The frame is still returned.
