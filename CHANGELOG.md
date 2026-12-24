@@ -22,8 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `None` means uniform sampling.
 - `IntoPackets::into_packets` returns `Result`: a value that cannot be written is the new
   `EncodeError`, with no packets.
-- With the `serde` feature, Dynamic HDR metadata serialized by 0.4.0 does not deserialize:
-  a type that lost a field refuses unknown fields, so that nothing is dropped unnoticed.
+- With the `serde` feature, do not read Dynamic HDR metadata serialized by 0.4.0. In a
+  format that names its fields (JSON, for example) it fails to deserialize: a type that
+  lost a field refuses unknown fields. A positional format has no names to refuse, and can
+  read old data as a different value, an SL-HDR cancel among them.
 
 ### Added
 
