@@ -285,8 +285,10 @@ pub enum ShortSequence {
     /// Return [`DecodeError::IncompleteSequence`].
     #[default]
     Refuse,
-    /// Decode what arrived and warn with [`DynamicHdrWarning::BytesShortOfTotal`]. The
-    /// format's decoder may still refuse it.
+    /// Decode the packets up to the first one whose `seq_num` is out of place, and warn
+    /// with [`DynamicHdrWarning::BytesShortOfTotal`]. The format's decoder may still refuse
+    /// what is left. A packet lost from the end cannot be told from a short chunk, so
+    /// fields near the end may be missing.
     Accept,
 }
 
@@ -407,6 +409,9 @@ impl DynamicHdrInfoFrame {
         // buffer. MAX_DYNAMIC_HDR_PAYLOAD is sized for the worst-case payload.
         let mut payload_buf = [0u8; MAX_DYNAMIC_HDR_PAYLOAD];
         let mut payload_len = 0usize;
+        // A short sequence is accepted up to the first packet out of place: joining what
+        // follows a missing one would move its bytes and read them as other fields.
+        let mut gap = false;
 
         for (i, packet) in packets.iter().enumerate() {
             let frag = DynamicHdrFragment::decode(packet)?;
@@ -439,7 +444,9 @@ impl DynamicHdrInfoFrame {
 
             // Chunk accumulation.
             let chunk = &frag.value.chunk[..frag.value.chunk_len as usize];
+            gap |= received < declared && usize::from(frag.value.seq_num) != i;
             let keep = match options.excess {
+                _ if gap => 0,
                 ExcessBytes::Keep => chunk.len(),
                 ExcessBytes::Discard => chunk.len().min(declared.saturating_sub(payload_len)),
             };

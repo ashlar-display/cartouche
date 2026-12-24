@@ -2427,3 +2427,22 @@ fn the_length_warnings_are_not_crowded_out() {
             .any(|w| matches!(w, DynamicHdrWarning::BytesShortOfTotal { .. }))
     );
 }
+
+/// The bytes after a missing packet are not moved up into its place.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn a_short_sequence_is_read_up_to_the_first_gap() {
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let chunk = |byte: u8| [byte; 23];
+    for (seqs, kept) in [([0u8, 2, 3], 23), ([1, 2, 3], 0), ([0, 1, 3], 46)] {
+        let packets = seqs.map(|seq| make_packet(seq, 92, 0x42, &chunk(seq)));
+        let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+        let DynamicHdrInfoFrame::Unknown { payload, .. } = decoded.value else {
+            panic!("an unknown format");
+        };
+        assert_eq!(payload.len(), kept);
+    }
+}

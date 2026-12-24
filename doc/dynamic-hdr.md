@@ -103,7 +103,7 @@ implementation surveyed, so `decode_sequence_with` takes `SequenceOptions` to ch
 
 | Field    | Default  | Other |
 |----------|----------|-------|
-| `short`  | `Refuse` | `Accept`: decode what arrived, with `BytesShortOfTotal`. |
+| `short`  | `Refuse` | `Accept`: decode the packets up to the first one out of place, with `BytesShortOfTotal`. |
 | `excess` | `Keep`   | `Discard`: drop bytes beyond `total_bytes`, with `BytesBeyondTotal`. |
 
 ## Encoding
