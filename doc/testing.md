@@ -53,7 +53,7 @@ The fuzz targets live in `fuzz/fuzz_targets/`:
 - `audio` — exercises `AudioInfoFrame::decode`
 - `hdr_static` — exercises `HdrStaticInfoFrame::decode`
 - `hdmi_forum_vsi` — exercises `HdmiForumVsi::decode`
-- `dynamic_hdr` — exercises `DynamicHdrInfoFrame::decode_sequence`
+- `dynamic_hdr` — exercises `Hdr10PlusMetadata` and `SlHdrMetadata`, decode and encode
 - `data_island` — exercises `decode_packet`, every packet and InfoFrame it reaches
 
 All targets are set up using `cargo-fuzz` with libFuzzer. `cargo-fuzz` requires nightly;
@@ -117,10 +117,10 @@ values.
 
 The test suite reflects that balance:
 
-- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD and
-  HDMI 1.4 Vendor-Specific InfoFrames, another version or a length too short for the
-  content; everything else returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
-  frame can be made of it.
+- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD, HDMI
+  1.4 and HDR10+ Vendor-Specific InfoFrames, another version or a length too short for the
+  content; everything else returns a frame with warnings attached. Dynamic metadata is also
+  refused when it does not parse.
 - Round-trip tests cover every field variant to confirm that no information is lost or
   corrupted in the encode/decode cycle.
 - Warning tests confirm that anomalous inputs are surfaced to the caller rather than

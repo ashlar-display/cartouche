@@ -158,34 +158,6 @@ fn decode_vsif_unknown_oui_is_unknown() {
 }
 
 #[test]
-fn decode_dynamic_hdr_fragment() {
-    let mut packet = [0u8; 31];
-    packet[0] = 0x20; // Dynamic HDR type code
-    packet[1] = 0x01;
-    packet[2] = 7; // length = 4 overhead + 3 chunk bytes
-    packet[4] = 2; // seq_num
-    packet[5] = 0x1E; // total_bytes low
-    packet[6] = 0x00; // total_bytes high
-    packet[7] = 0x04; // format_id
-    packet[8] = 0xAA;
-    packet[9] = 0xBB;
-    packet[10] = 0xCC;
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let result = decode(&packet).unwrap();
-    assert!(result.iter_warnings().next().is_none());
-    if let InfoFramePacket::DynamicHdrFragment(frag) = result.value {
-        assert_eq!(frag.seq_num, 2);
-        assert_eq!(frag.total_bytes, 0x001E);
-        assert_eq!(frag.format_id, 0x04);
-        assert_eq!(frag.chunk_len, 3);
-        assert_eq!(&frag.chunk[..3], &[0xAA, 0xBB, 0xCC]);
-    } else {
-        panic!("expected DynamicHdrFragment variant");
-    }
-}
-
-#[test]
 fn decode_unknown_type_code() {
     let mut packet = [0u8; 31];
     packet[0] = 0x55;
@@ -281,39 +253,16 @@ fn decode_hdmi_forum_vsi_warning_lifted() {
     );
 }
 
-#[test]
-fn decode_dynamic_hdr_warning_lifted() {
-    let mut packet = [0u8; 31];
-    packet[0] = 0x20; // Dynamic HDR type code
-    packet[1] = 0x01;
-    packet[2] = 4; // minimum valid length
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    packet[3] = packet[3].wrapping_add(1); // corrupt checksum
-    let result = decode(&packet).unwrap();
-    assert!(
-        result
-            .iter_warnings()
-            .any(|w| matches!(w, Warning::DynamicHdr(_)))
-    );
-}
-
 #[cfg(feature = "serde")]
 mod serde_tests {
     use super::*;
-    use crate::warn::{
-        AudioWarning, AviWarning, DynamicHdrWarning, HdmiForumVsiWarning, HdrStaticWarning,
-    };
+    use crate::warn::{AudioWarning, AviWarning, HdmiForumVsiWarning, HdrStaticWarning};
 
     #[test]
     fn decode_error_variants_serialize() {
         let e = DecodeError::Truncated { claimed: 28 };
         let s = serde_json::to_string(&e).unwrap();
         assert!(s.contains("Truncated"));
-
-        let e = DecodeError::EmptySequence;
-        let s = serde_json::to_string(&e).unwrap();
-        assert!(s.contains("EmptySequence"));
 
         let e = DecodeError::MalformedPayload;
         let s = serde_json::to_string(&e).unwrap();
@@ -366,54 +315,19 @@ mod serde_tests {
         };
         assert!(serde_json::to_string(&w).is_ok());
 
-        // DynamicHdrWarning extra variants
-        let w = DynamicHdrWarning::OutOfOrderPacket { index: 1, found: 3 };
-        assert!(
-            serde_json::to_string(&w)
-                .unwrap()
-                .contains("OutOfOrderPacket")
-        );
-        let w = DynamicHdrWarning::InconsistentTotalBytes {
-            packet: 1,
-            expected: 100,
-            found: 99,
-        };
-        assert!(serde_json::to_string(&w).is_ok());
-        let w = DynamicHdrWarning::InconsistentFormatId {
-            packet: 2,
-            expected: 0x04,
-            found: 0x02,
-        };
-        assert!(serde_json::to_string(&w).is_ok());
-
         // Unified Warning wrapper
         let w = Warning::Avi(AviWarning::ChecksumMismatch {
             expected: 0,
             found: 1,
         });
         assert!(serde_json::to_string(&w).unwrap().contains("Avi"));
-        let w = Warning::DynamicHdr(DynamicHdrWarning::OutOfOrderPacket { index: 0, found: 1 });
-        assert!(serde_json::to_string(&w).is_ok());
     }
 
     #[test]
     fn info_frame_packet_variants_round_trip() {
-        use crate::dynamic_hdr::DynamicHdrFragment;
         use crate::frame::InfoFramePacket;
 
         let p = InfoFramePacket::Unknown { packet: [0xCC; 31] };
-        let json = serde_json::to_string(&p).unwrap();
-        let back: InfoFramePacket = serde_json::from_str(&json).unwrap();
-        assert_eq!(p, back);
-
-        let frag = DynamicHdrFragment {
-            seq_num: 0,
-            total_bytes: 23,
-            format_id: 0x04,
-            chunk: [0xAA; 23],
-            chunk_len: 23,
-        };
-        let p = InfoFramePacket::DynamicHdrFragment(frag);
         let json = serde_json::to_string(&p).unwrap();
         let back: InfoFramePacket = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);
@@ -424,11 +338,9 @@ mod serde_tests {
 /// instead, and with the last byte counted.
 #[test]
 fn checksum_mismatch_reports_the_checksum_that_would_verify() {
-    use crate::warn::{
-        AudioWarning, AviWarning, DynamicHdrWarning, HdmiForumVsiWarning, HdrStaticWarning,
-    };
+    use crate::warn::{AudioWarning, AviWarning, HdmiForumVsiWarning, HdrStaticWarning};
 
-    for type_code in [0x82u8, 0x84, 0x87, 0x81, 0x20] {
+    for type_code in [0x82u8, 0x84, 0x87, 0x81] {
         let mut packet = [0u8; 31];
         packet[0] = type_code;
         packet[1] = 0x01;
@@ -445,14 +357,19 @@ fn checksum_mismatch_reports_the_checksum_that_would_verify() {
             0x82 => Warning::Avi(AviWarning::ChecksumMismatch { expected, found }),
             0x84 => Warning::Audio(AudioWarning::ChecksumMismatch { expected, found }),
             0x87 => Warning::HdrStatic(HdrStaticWarning::ChecksumMismatch { expected, found }),
-            0x81 => {
-                Warning::HdmiForumVsi(HdmiForumVsiWarning::ChecksumMismatch { expected, found })
-            }
-            _ => Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { expected, found }),
+            _ => Warning::HdmiForumVsi(HdmiForumVsiWarning::ChecksumMismatch { expected, found }),
         };
         assert!(
             decoded.iter_warnings().any(|w| *w == wanted),
             "type {type_code:#x}"
         );
     }
+}
+
+#[test]
+fn a_type_0x20_packet_is_unknown() {
+    let mut packet = [0u8; 31];
+    packet[0] = 0x20;
+    let result = decode(&packet).unwrap();
+    assert_eq!(result.value, InfoFramePacket::Unknown { packet });
 }

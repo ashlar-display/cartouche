@@ -1,12 +1,12 @@
 use crate::audio::AudioInfoFrame;
 use crate::avi::AviInfoFrame;
 use crate::decoded::Decoded;
-use crate::dynamic_hdr::DynamicHdrFragment;
 use crate::error::DecodeError;
 use crate::frame::InfoFramePacket;
 use crate::hdmi_forum_vsi::{HDMI_FORUM_OUI, HdmiForumVsi};
 use crate::hdmi_vsi::{DOLBY_VISION_LENGTH, HDMI_OUI, HdmiVsi};
 use crate::hdr_static::HdrStaticInfoFrame;
+use crate::hdr10plus_vsif::{HDR10PLUS_OUI, Hdr10PlusVsif};
 use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
 use crate::warn::{HdmiVsiWarning, Warning};
 
@@ -24,8 +24,6 @@ pub(crate) mod type_code {
     pub(crate) const AUDIO: u8 = 0x84;
     /// HDR Static Metadata InfoFrame.
     pub(crate) const HDR_STATIC: u8 = 0x87;
-    /// Dynamic HDR InfoFrame.
-    pub(crate) const DYNAMIC_HDR: u8 = 0x20;
 }
 
 /// Decode a single 31-byte wire packet into an [`InfoFramePacket`].
@@ -99,6 +97,9 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
             if packet[4..7] == HDMI_FORUM_OUI {
                 Ok(HdmiForumVsi::decode(packet)?
                     .wrap(InfoFramePacket::HdmiForumVsi, Warning::HdmiForumVsi))
+            } else if packet[4..7] == HDR10PLUS_OUI {
+                Ok(Hdr10PlusVsif::decode(packet)?
+                    .wrap(InfoFramePacket::Hdr10PlusVsif, Warning::Hdr10PlusVsif))
             } else if packet[4..7] == HDMI_OUI && length == DOLBY_VISION_LENGTH {
                 // Dolby Vision uses this OUI too, and its length is the signal.
                 let mut decoded =
@@ -117,8 +118,6 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
                 Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet }))
             }
         }
-        type_code::DYNAMIC_HDR => Ok(DynamicHdrFragment::decode(packet)?
-            .wrap(InfoFramePacket::DynamicHdrFragment, Warning::DynamicHdr)),
         _ => Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet })),
     }
 }

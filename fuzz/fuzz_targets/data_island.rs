@@ -26,6 +26,12 @@ fn encode(value: DataIslandPacket) -> Option<[u8; 31]> {
             InfoFramePacket::HdrStatic(v) => first(v),
             InfoFramePacket::Spd(v) => first(v),
             InfoFramePacket::HdmiVsi(v) => first(v),
+            // More anchors than the frame has bytes for are read, and refused on the way out.
+            InfoFramePacket::Hdr10PlusVsif(v) if v.anchor_count > 9 => {
+                assert!(v.into_packets().is_err());
+                None
+            }
+            InfoFramePacket::Hdr10PlusVsif(v) => first(v),
             InfoFramePacket::HdmiForumVsi(v) => first(v),
             InfoFramePacket::AmdFreeSync { packet }
             | InfoFramePacket::DolbyVisionVsif { packet }

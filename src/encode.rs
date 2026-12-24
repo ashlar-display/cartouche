@@ -20,8 +20,7 @@ impl Iterator for SinglePacketIter {
 
 /// Yields one or more 31-byte wire packets representing an InfoFrame.
 ///
-/// Dynamic HDR yields as many packets as the metadata
-/// payload requires; every other type yields exactly one packet.
+/// Every type yields exactly one packet.
 ///
 /// The iterator owns the frame — `into_packets` moves `self`. Callers that need
 /// to retain the frame after encoding should clone before calling.

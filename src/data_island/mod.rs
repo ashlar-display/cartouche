@@ -3,8 +3,8 @@
 //!
 //! A packet is 31 bytes: the three header bytes HB0 to HB2, then 28 body bytes, without
 //! error correction. Types from 0x80 are InfoFrames, with a version, a length and a
-//! checksum, and so is the Dynamic HDR type 0x20. The other packets below 0x80 have none of
-//! the three; their body is four subpackets of seven bytes.
+//! checksum. Packets below 0x80 have none of the three; their body is four subpackets of
+//! seven bytes.
 
 use crate::decoded::Decoded;
 use crate::error::DecodeError;
@@ -36,7 +36,7 @@ const SUBPACKET_LEN: usize = 7;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DataIslandPacket {
-    /// An InfoFrame, or one packet of a Dynamic HDR sequence.
+    /// An InfoFrame, of a type recognised or not.
     InfoFrame(InfoFramePacket),
     /// A General Control Packet.
     GeneralControl(GeneralControl),
@@ -69,8 +69,8 @@ pub struct PacketOptions {
 
 /// Decode a single 31-byte packet of any type.
 ///
-/// Types from 0x80, and the Dynamic HDR type 0x20, are decoded as [`decode`](crate::decode)
-/// does. Below 0x80 a packet has no length or checksum to check.
+/// Types from 0x80 are decoded as [`decode`](crate::decode) does. Below 0x80 a packet has no
+/// length or checksum to check.
 ///
 /// # Errors
 ///
@@ -106,7 +106,7 @@ pub fn decode_packet_with(
         )),
         general_control::TYPE_CODE => Ok(GeneralControl::decode(packet)
             .wrap(DataIslandPacket::GeneralControl, Warning::GeneralControl)),
-        code if code >= FIRST_INFOFRAME_TYPE || code == crate::decode::type_code::DYNAMIC_HDR => {
+        code if code >= FIRST_INFOFRAME_TYPE => {
             Ok(crate::decode(packet)?.wrap(DataIslandPacket::InfoFrame, |w| w))
         }
         _ => Ok(Decoded::new(DataIslandPacket::Unknown { packet: *packet })),

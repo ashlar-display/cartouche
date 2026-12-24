@@ -6,12 +6,8 @@ use crate::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
     PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
 };
-#[cfg(any(feature = "alloc", feature = "std"))]
-use crate::dynamic_hdr::DynamicHdrInfoFrame;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
-#[cfg(any(feature = "alloc", feature = "std"))]
-use alloc::vec;
 use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
 use display_types::{ColorFormat, HdmiForumFrl};
 
@@ -107,39 +103,6 @@ fn hdmi_forum_vsi_variant_produces_one_packet() {
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0x81); // VSIF type code
     assert!(iter.next().is_none());
-}
-
-#[test]
-#[cfg(any(feature = "alloc", feature = "std"))]
-fn dynamic_hdr_empty_payload_yields_one_packet() {
-    let frame = InfoFrame::DynamicHdr(DynamicHdrInfoFrame::Unknown {
-        format_id: 0x7E,
-        payload: vec![],
-    });
-    assert_eq!(frame.into_packets().unwrap().value.count(), 1);
-}
-
-#[test]
-#[cfg(any(feature = "alloc", feature = "std"))]
-fn info_frame_dynamic_hdr_round_trip() {
-    let original_payload: alloc::vec::Vec<u8> = (0u8..30).collect();
-    let frame = InfoFrame::DynamicHdr(DynamicHdrInfoFrame::Unknown {
-        format_id: 0x0A,
-        payload: original_payload.clone(),
-    });
-    let packets: alloc::vec::Vec<[u8; 31]> =
-        frame.into_packets().unwrap().value.take(100).collect();
-    // 30 bytes → 2 packets (23 + 7)
-    assert_eq!(packets.len(), 2);
-    assert_eq!(packets[0][0], 0x20); // Dynamic HDR type code
-    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
-    assert_eq!(
-        decoded.value,
-        DynamicHdrInfoFrame::Unknown {
-            format_id: 0x0A,
-            payload: original_payload,
-        }
-    );
 }
 
 #[test]

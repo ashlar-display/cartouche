@@ -14,7 +14,7 @@ use cartouche::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
     PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
 };
-use cartouche::dynamic_hdr::{DynamicHdrFragment, DynamicHdrInfoFrame};
+use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 use cartouche::encode::IntoPackets;
 use cartouche::hdmi_forum_vsi::HdmiForumVsi;
 use cartouche::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
@@ -26,7 +26,7 @@ fn main() {
     audio_round_trip();
     hdr_static_round_trip();
     hdmi_forum_vsi_round_trip();
-    dynamic_hdr_fragment_decode();
+    hdr10plus_metadata_round_trip();
 
     println!("All round-trips passed.");
 }
@@ -165,42 +165,13 @@ fn hdmi_forum_vsi_round_trip() {
     println!("  HDMI Forum VSI: ok  (type code 0x{:02X})", packet[0]);
 }
 
-fn dynamic_hdr_fragment_decode() {
-    // Build a single-packet Dynamic HDR sequence and decode both the fragment
-    // and the assembled frame. The format identifier is one cartouche does not
-    // type (HDR10+ and SL-HDR are), so the frame decodes as `Unknown` with its
-    // payload kept.
-    let mut packet = [0u8; 31];
-    packet[0] = 0x20; // Dynamic HDR type code
-    packet[1] = 0x01; // version
-    packet[2] = 4 + 10; // 4 overhead + 10 chunk bytes
-    packet[4] = 0; // seq_num
-    packet[5] = 10; // total_bytes low
-    packet[6] = 0; // total_bytes high
-    packet[7] = 0x7E; // format_id: not one cartouche types
-    for (i, b) in packet[8..18].iter_mut().enumerate() {
-        *b = i as u8;
-    }
-    let sum: u8 = packet.iter().fold(0u8, |a, &x| a.wrapping_add(x));
-    packet[3] = 0u8.wrapping_sub(sum);
+fn hdr10plus_metadata_round_trip() {
+    let mut original = Hdr10PlusMetadata::default();
+    original.targeted_system_display_maximum_luminance = 1000;
 
-    let frag = DynamicHdrFragment::decode(&packet).unwrap();
-    assert_eq!(frag.value.seq_num, 0);
-    assert_eq!(frag.value.total_bytes, 10);
-    assert_eq!(frag.value.format_id, 0x7E);
-    assert_eq!(frag.value.chunk_len, 10);
-
-    let frame = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
-    assert_eq!(
-        frame.value,
-        DynamicHdrInfoFrame::Unknown {
-            format_id: 0x7E,
-            payload: (0u8..10).collect(),
-        }
-    );
-
-    println!(
-        "  Dynamic HDR:    ok  (type code 0x{:02X}, fragment decode only)",
-        packet[0]
-    );
+    let mut bytes = [0; MAX_METADATA_LEN];
+    let len = original.encode(&mut bytes).unwrap();
+    let decoded = Hdr10PlusMetadata::decode(&bytes[..len], &mut |w| panic!("{w:?}")).unwrap();
+    assert_eq!(decoded, original);
+    println!("  HDR10+ data:    ok  ({len} bytes)");
 }

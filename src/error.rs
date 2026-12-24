@@ -19,9 +19,11 @@ pub enum EncodeError {
         /// Name of the table.
         field: &'static str,
     },
-    /// An [`Unknown`](crate::dynamic_hdr::DynamicHdrInfoFrame::Unknown) Dynamic HDR frame
-    /// in a build without `alloc`, which holds no payload to send.
-    PayloadNotRetained,
+    /// The buffer given to encode into is too short.
+    BufferTooSmall {
+        /// The bytes the value takes.
+        needed: usize,
+    },
 }
 
 /// A hard decode failure.
@@ -57,30 +59,7 @@ pub enum DecodeError {
         /// The length the content needs.
         needed: u8,
     },
-    /// [`DynamicHdrInfoFrame::decode_sequence`](crate::dynamic_hdr::DynamicHdrInfoFrame::decode_sequence)
-    /// was called with an empty packet slice.
-    ///
-    /// A Dynamic HDR sequence always contains at least one packet. An empty slice
-    /// indicates a caller error: the sequence has not been fully collected yet, or
-    /// no packets were received.
-    EmptySequence,
-    /// The assembled metadata payload is too short to contain the fields
-    /// required by its declared format.
-    ///
-    /// Distinct from [`Truncated`](DecodeError::Truncated), which fires when an
-    /// individual packet's `length` header field is out of range. This variant
-    /// fires when all packets are individually well-formed but the concatenated
-    /// payload bytes run out before all mandatory fields have been read.
+    /// The metadata is too short or inconsistent to hold the fields its format
+    /// requires.
     MalformedPayload,
-    /// The chunks of a Dynamic HDR sequence add up to more than the 2200 bytes a
-    /// sequence decodes into.
-    PayloadTooLong,
-    /// The chunks of a Dynamic HDR sequence add up to less than its `total_bytes`: a packet
-    /// is missing or short, or the header `total_bytes` was read from is wrong.
-    IncompleteSequence {
-        /// The sequence's `total_bytes`.
-        expected: u16,
-        /// The bytes the chunks add up to.
-        received: u16,
-    },
 }

@@ -1,29 +1,40 @@
-use crate::decode::type_code;
-use crate::decoded::Decoded;
+//! HDR10+ and SL-HDR dynamic metadata, as bytes.
+//!
+//! These codecs read and write the metadata itself. Carrying it to a sink is the job of a
+//! packet, which this module does not build.
+
 pub use crate::dynamic_hdr::hdr10plus::{
-    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
-    Hdr10PlusWindow, Hdr10PlusWindows, KneePoint, ToneMapping,
+    ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, HDR10PLUS_APPLICATION_IDENTIFIER,
+    HDR10PLUS_COUNTRY_CODE, HDR10PLUS_PROVIDER_CODE, HDR10PLUS_PROVIDER_ORIENTED_CODE,
+    Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusRules, Hdr10PlusWindow, Hdr10PlusWindows,
+    KneePoint, SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
-    SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo,
-    SlHdrTable15, SlHdrTable127,
+    SLHDR_COUNTRY_CODE, SLHDR_MESSAGE_IDC, SLHDR_PROVIDER_CODE, SlHdrBody, SlHdrMdcvInfo,
+    SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15,
+    SlHdrTable127,
 };
-use crate::encode::IntoPackets;
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
 /// Maximum byte length of an assembled Dynamic HDR metadata payload.
 ///
 /// Sized for a worst-case SL-HDR mode-1 + max extension fields populated: approximately 2107 bytes.
-/// Used as the stack-buffer size in bare `no_std` builds where heap allocation is unavailable.
 pub(crate) const MAX_DYNAMIC_HDR_PAYLOAD: usize = 2200;
 
-/// Format identifier of SL-HDR metadata.
-const FORMAT_SL_HDR: u8 = 0x02;
-/// Format identifier of HDR10+ metadata.
-const FORMAT_HDR10_PLUS: u8 = 0x04;
-/// Metadata bytes one packet carries.
-const CHUNK_LEN: usize = 23;
+/// Bytes that hold any metadata this module writes.
+pub const MAX_METADATA_LEN: usize = MAX_DYNAMIC_HDR_PAYLOAD;
+
+/// Copies an encoded `(buffer, length)` to the start of `out`.
+fn copy_metadata(
+    (buf, len): ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize),
+    out: &mut [u8],
+) -> Result<usize, EncodeError> {
+    out.get_mut(..len)
+        .ok_or(EncodeError::BufferTooSmall { needed: len })?
+        .copy_from_slice(&buf[..len]);
+    Ok(len)
+}
 
 /// MSB-first bit-stream reader.
 ///
@@ -74,6 +85,20 @@ impl<'a> BitReader<'a> {
     fn remaining_bits(&self) -> usize {
         let remaining_bytes = self.data.len().saturating_sub(self.byte_pos);
         remaining_bytes * 8 - self.bit_pos as usize
+    }
+
+    /// Warn about what the metadata read so far leaves over: whole bytes, or set bits in
+    /// the last byte's padding. Neither is kept.
+    fn warn_unread(mut self, push_warning: &mut dyn FnMut(DynamicHdrWarning)) {
+        let remaining = self.remaining_bits();
+        // Under eight, so it reads.
+        let padding = self.read_bits((remaining % 8) as u8).unwrap_or(0);
+        let bytes = remaining / 8;
+        if bytes != 0 || padding != 0 {
+            push_warning(DynamicHdrWarning::DataNotRead {
+                bytes: u16::try_from(bytes).unwrap_or(u16::MAX),
+            });
+        }
     }
 
     /// Core read: consumes `n` bits MSB-first and returns them in the low bits of a `u32`.
@@ -219,562 +244,34 @@ impl BitWriter {
     }
 }
 
-/// A Dynamic HDR InfoFrame.
-///
-/// Carries per-frame or per-scene dynamic tone mapping metadata for formats
-/// including HDR10+ and SL-HDR. Unlike all other InfoFrame
-/// types, the payload is variable length and spans multiple packets.
-///
-/// Use [`DynamicHdrFragment::decode`] to decode individual packets as they
-/// arrive. Once the full sequence is assembled, pass the raw packets to
-/// [`DynamicHdrInfoFrame::decode_sequence`] to obtain this type.
-///
-/// # Stack size
-///
-/// The `Hdr10Plus` variant is approximately 1,700 bytes and `SlHdr`
-/// approximately 1,100 bytes. Boxing would require `alloc`, so the metadata
-/// is stored inline in all build configurations. Callers who need a
-/// pointer-sized handle can box the whole `DynamicHdrInfoFrame` at the call
-/// site; callers on targets with limited stack may wish to store it in a
-/// `static`.
-#[allow(clippy::large_enum_variant)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum DynamicHdrInfoFrame {
-    /// HDR10+ dynamic metadata (format identifier `0x04`).
-    Hdr10Plus(Hdr10PlusMetadata),
-    /// SL-HDR dynamic metadata (ETSI TS 103 433-1 Table A.1, format identifier
-    /// `0x02`).
-    SlHdr(SlHdrMetadata),
-    /// An unrecognised metadata format.
-    ///
-    /// Returned when the format identifier in the packet sequence is not
-    /// recognised by this version of `cartouche`. In `alloc`/`std` builds the
-    /// raw metadata bytes are retained in `payload`, making this variant
-    /// re-encodable. In bare `no_std` builds the payload is not retained.
-    Unknown {
-        /// The metadata format identifier from the first packet in the sequence.
-        format_id: u8,
-        /// Raw metadata bytes concatenated from all chunks in the sequence.
-        ///
-        /// Only present in `alloc`/`std` builds. In bare `no_std` builds the
-        /// payload is not retained.
-        #[cfg(any(feature = "alloc", feature = "std"))]
-        payload: alloc::vec::Vec<u8>,
-    },
-}
-
-/// What [`DynamicHdrInfoFrame::decode_sequence_with`] does with a sequence whose chunks do
-/// not add up to its `total_bytes`. Both defaults are choices: no receiver implementation
-/// has been surveyed for either.
-///
-/// Start from the default and set what differs:
-///
-/// ```
-/// use cartouche::dynamic_hdr::{SequenceOptions, ShortSequence};
-///
-/// let mut options = SequenceOptions::default();
-/// options.short = ShortSequence::Accept;
-/// ```
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-// A field left out takes its default, so one added later does not break stored settings.
-#[cfg_attr(feature = "serde", serde(default))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub struct SequenceOptions {
-    /// Chunks adding up to less than `total_bytes`.
-    pub short: ShortSequence,
-    /// Chunks adding up to more than `total_bytes`.
-    pub excess: ExcessBytes,
-}
-
-/// What to do when a sequence's chunks add up to less than its `total_bytes`.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum ShortSequence {
-    /// Return [`DecodeError::IncompleteSequence`].
-    #[default]
-    Refuse,
-    /// Decode the packets up to the first one whose `seq_num` is out of place, and warn
-    /// with [`DynamicHdrWarning::BytesShortOfTotal`]. The format's decoder may still refuse
-    /// what is left. A packet lost from the end cannot be told from a short chunk, so
-    /// fields near the end may be missing.
-    Accept,
-}
-
-/// What to do with bytes beyond a sequence's `total_bytes`. Either way the decode warns with
-/// [`DynamicHdrWarning::BytesBeyondTotal`].
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum ExcessBytes {
-    /// Give them to the format's decoder. More than 2200 bytes in all is
-    /// [`DecodeError::PayloadTooLong`].
-    #[default]
-    Keep,
-    /// Drop them before the format's decoder, as for a sender that pads its packets.
-    Discard,
-}
-
-impl DynamicHdrInfoFrame {
-    /// Assemble a [`DynamicHdrInfoFrame`] from a complete sequence of wire packets.
-    ///
-    /// The caller is responsible for collecting the sequence. When the sum of
-    /// `chunk_len` values across all [`DynamicHdrFragment`]s received via the
-    /// top-level [`decode`](crate::decode) function equals `total_bytes`, the
-    /// sequence is complete and ready to pass here.
-    ///
-    /// The format identifier (byte 7, PB3) and `total_bytes` are read from the first packet
-    /// whose checksum verifies, or from the first packet if none does. Unknown format identifiers produce
-    /// [`DynamicHdrInfoFrame::Unknown`]; in bare `no_std` builds the raw
-    /// payload bytes are not retained.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DecodeError::Truncated`] if any packet in `packets` has
-    /// `packet[2] > 27`, [`DecodeError::PayloadTooLong`] if the chunks add up to more
-    /// than 2200 bytes, [`DecodeError::IncompleteSequence`] if they add up to less than
-    /// `total_bytes`, [`DecodeError::EmptySequence`] if `packets` is empty, and
-    /// [`DecodeError::MalformedPayload`] if the format's payload cannot be parsed.
-    ///
-    /// # Warnings
-    ///
-    /// The returned [`Decoded`] may carry:
-    /// - [`DynamicHdrWarning::ChecksumMismatch`] — for any packet whose
-    ///   checksum does not verify.
-    /// - [`DynamicHdrWarning::BytesBeyondTotal`] — the chunks add up to more than
-    ///   `total_bytes`; all of them are given to the format's decoder. Only an `Unknown`
-    ///   frame, with `alloc`, keeps the extra bytes.
-    /// - [`DynamicHdrWarning::OutOfOrderPacket`] — a packet's `seq_num` is not its
-    ///   position.
-    /// - [`DynamicHdrWarning::InconsistentTotalBytes`] and
-    ///   [`DynamicHdrWarning::InconsistentFormatId`] — a packet's header differs from the
-    ///   one the sequence is read by.
-    /// - [`DynamicHdrWarning::ReservedFieldNonZero`] and
-    ///   [`DynamicHdrWarning::UnknownEnumValue`] — from the HDR10+ or SL-HDR payload.
-    /// - [`DynamicHdrWarning::DataNotRetained`] — without `alloc`, data was not kept.
-    pub fn decode_sequence(
-        packets: &[[u8; 31]],
-    ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
-        Self::decode_sequence_with(packets, SequenceOptions::default())
-    }
-
-    /// [`decode_sequence`](Self::decode_sequence), with `options` for a sequence whose
-    /// length does not match its `total_bytes`.
-    ///
-    /// # Errors
-    ///
-    /// As [`decode_sequence`](Self::decode_sequence), except where `options` accepts or
-    /// discards what it refuses.
-    ///
-    /// # Warnings
-    ///
-    /// As [`decode_sequence`](Self::decode_sequence), and
-    /// [`DynamicHdrWarning::BytesShortOfTotal`] for an accepted short sequence.
-    pub fn decode_sequence_with(
-        packets: &[[u8; 31]],
-        options: SequenceOptions,
-    ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
-        if packets.is_empty() {
-            return Err(DecodeError::EmptySequence);
-        }
-
-        // Read sequence-level invariants from one header: the first packet of this type whose
-        // checksum verifies, so that one corrupted header does not decide them, nor does an
-        // unfilled slot, whose checksum verifies too. The first packet if none does.
-        let header = packets
-            .iter()
-            .find(|p| {
-                p[0] == type_code::DYNAMIC_HDR
-                    && p.iter().fold(0u8, |sum, &b| sum.wrapping_add(b)) == 0
-            })
-            .unwrap_or(&packets[0]);
-        let format_id = header[7];
-        let total_bytes = u16::from_le_bytes([header[5], header[6]]);
-
-        let mut decoded = Decoded::new(DynamicHdrInfoFrame::Unknown {
-            format_id,
-            #[cfg(any(feature = "alloc", feature = "std"))]
-            payload: alloc::vec::Vec::new(),
-        });
-
-        // What arrived against what was declared. Warned before the packets are read, whose
-        // warnings could otherwise use up the capacity a build without `alloc` has.
-        let declared = usize::from(total_bytes);
-        // Every byte the chunks carry, kept or not.
-        let mut received = 0usize;
-        for packet in packets {
-            let frag = DynamicHdrFragment::decode(packet)?;
-            received = received.saturating_add(usize::from(frag.value.chunk_len));
-        }
-        let received_bytes = u16::try_from(received).unwrap_or(u16::MAX);
-        if received < declared {
-            match options.short {
-                ShortSequence::Refuse => {
-                    return Err(DecodeError::IncompleteSequence {
-                        expected: total_bytes,
-                        received: received_bytes,
-                    });
-                }
-                ShortSequence::Accept => {
-                    decoded.push_warning(DynamicHdrWarning::BytesShortOfTotal {
-                        expected: total_bytes,
-                        received: received_bytes,
-                    });
-                }
-            }
-        }
-        if received > declared {
-            decoded.push_warning(DynamicHdrWarning::BytesBeyondTotal {
-                expected: total_bytes,
-                received: received_bytes,
-            });
-        }
-
-        // Accumulate metadata bytes from all packets into a fixed-size stack
-        // buffer. MAX_DYNAMIC_HDR_PAYLOAD is sized for the worst-case payload.
-        let mut payload_buf = [0u8; MAX_DYNAMIC_HDR_PAYLOAD];
-        let mut payload_len = 0usize;
-        // A short sequence is accepted up to the first packet out of place: joining what
-        // follows a missing one would move its bytes and read them as other fields.
-        let mut gap = false;
-
-        for (i, packet) in packets.iter().enumerate() {
-            let frag = DynamicHdrFragment::decode(packet)?;
-            for w in frag.iter_warnings() {
-                decoded.push_warning(w.clone());
-            }
-
-            // Sequence integrity.
-            if frag.value.seq_num != i as u8 {
-                decoded.push_warning(DynamicHdrWarning::OutOfOrderPacket {
-                    index: i as u8,
-                    found: frag.value.seq_num,
-                });
-            }
-            // Consistency against the sequence's invariants.
-            if frag.value.total_bytes != total_bytes {
-                decoded.push_warning(DynamicHdrWarning::InconsistentTotalBytes {
-                    packet: i as u8,
-                    expected: total_bytes,
-                    found: frag.value.total_bytes,
-                });
-            }
-            if frag.value.format_id != format_id {
-                decoded.push_warning(DynamicHdrWarning::InconsistentFormatId {
-                    packet: i as u8,
-                    expected: format_id,
-                    found: frag.value.format_id,
-                });
-            }
-
-            // Chunk accumulation.
-            let chunk = &frag.value.chunk[..frag.value.chunk_len as usize];
-            gap |= received < declared && usize::from(frag.value.seq_num) != i;
-            let keep = match options.excess {
-                _ if gap => 0,
-                ExcessBytes::Keep => chunk.len(),
-                ExcessBytes::Discard => chunk.len().min(declared.saturating_sub(payload_len)),
-            };
-            let new_len = payload_len.saturating_add(keep);
-            // Dropping the chunk would leave a gap that later chunks close over.
-            if new_len > MAX_DYNAMIC_HDR_PAYLOAD {
-                return Err(DecodeError::PayloadTooLong);
-            }
-            payload_buf[payload_len..new_len].copy_from_slice(&chunk[..keep]);
-            payload_len = new_len;
-        }
-
-        let payload = &payload_buf[..payload_len];
-
-        // Collect format-level warnings into a small fixed buffer so the
-        // closure does not need to borrow `decoded` during dispatch.
-        // Warnings beyond the 4-slot cap are silently dropped.
-        let mut fmt_warn_count = 0usize;
-        let mut fmt_warns: [Option<DynamicHdrWarning>; 4] = [const { None }; 4];
-        let decoded_value = {
-            let mut push_fmt_warn = |w: DynamicHdrWarning| {
-                if fmt_warn_count < 4 {
-                    fmt_warns[fmt_warn_count] = Some(w);
-                    fmt_warn_count += 1;
-                }
-            };
-            match format_id {
-                FORMAT_SL_HDR => {
-                    let meta = SlHdrMetadata::decode(payload, &mut push_fmt_warn)?;
-                    DynamicHdrInfoFrame::SlHdr(meta)
-                }
-                FORMAT_HDR10_PLUS => {
-                    let meta = Hdr10PlusMetadata::decode(payload, &mut push_fmt_warn)?;
-                    DynamicHdrInfoFrame::Hdr10Plus(meta)
-                }
-                _ => {
-                    #[cfg(any(feature = "alloc", feature = "std"))]
-                    {
-                        DynamicHdrInfoFrame::Unknown {
-                            format_id,
-                            payload: payload.to_vec(),
-                        }
-                    }
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    {
-                        if !payload.is_empty() {
-                            push_fmt_warn(DynamicHdrWarning::DataNotRetained { field: "payload" });
-                        }
-                        DynamicHdrInfoFrame::Unknown { format_id }
-                    }
-                }
-            }
-        };
-        decoded.value = decoded_value;
-        for w in fmt_warns[..fmt_warn_count]
-            .iter_mut()
-            .filter_map(|opt| opt.take())
-        {
-            decoded.push_warning(w);
-        }
-
-        Ok(decoded)
-    }
-}
-
-/// Iterator that yields 31-byte wire packets for a [`DynamicHdrInfoFrame`].
-///
-/// Produced by [`DynamicHdrInfoFrame::into_packets`]. Yields one packet per
-/// 23-byte chunk of the serialized metadata payload; the final packet carries
-/// any remaining bytes (fewer than 23). An empty payload yields one packet with none.
-pub struct DynamicHdrIter {
-    format_id: u8,
-    total_bytes: u16,
-    offset: usize,
-    seq_num: u8,
-    #[cfg(any(feature = "alloc", feature = "std"))]
-    payload: alloc::vec::Vec<u8>,
-    #[cfg(not(any(feature = "alloc", feature = "std")))]
-    payload: [u8; MAX_DYNAMIC_HDR_PAYLOAD],
-    /// Length of valid bytes in `payload` (bare `no_std` builds only).
-    #[cfg(not(any(feature = "alloc", feature = "std")))]
-    payload_len: usize,
-}
-
-impl Iterator for DynamicHdrIter {
-    type Item = [u8; 31];
-
-    fn next(&mut self) -> Option<[u8; 31]> {
-        #[cfg(any(feature = "alloc", feature = "std"))]
-        let payload_len = self.payload.len();
-        #[cfg(not(any(feature = "alloc", feature = "std")))]
-        let payload_len = self.payload_len;
-
-        // An empty payload still takes one packet: with none there is no sequence to decode.
-        if self.seq_num > 0 && self.offset >= payload_len {
-            return None;
-        }
-
-        let chunk_len = (payload_len - self.offset).min(CHUNK_LEN);
-
-        // Build the 30 non-checksum bytes: [type, version, length, PB0..PB26].
-        // hp indices:   0: type_code=0x20, 1: version=0x01, 2: length=4+chunk_len
-        //               3: seq_num, 4–5: total_bytes LE, 6: format_id, 7..7+chunk_len: chunk data
-        // packet indices (after checksum inserted at [3]):
-        //               3: checksum, 4: seq_num, 5–6: total_bytes LE,
-        //               7: format_id, 8..8+chunk_len: chunk data
-        let mut hp = [0u8; 30];
-        hp[0] = 0x20; // Dynamic HDR type code
-        hp[1] = 0x01; // version
-        hp[2] = (4 + chunk_len) as u8;
-        hp[3] = self.seq_num;
-        let tb = self.total_bytes.to_le_bytes();
-        hp[4] = tb[0];
-        hp[5] = tb[1];
-        hp[6] = self.format_id;
-        hp[7..7 + chunk_len].copy_from_slice(&self.payload[self.offset..self.offset + chunk_len]);
-
-        let checksum = crate::checksum::compute_checksum(&hp);
-
-        let mut packet = [0u8; 31];
-        packet[..3].copy_from_slice(&hp[..3]);
-        packet[3] = checksum;
-        packet[4..].copy_from_slice(&hp[3..]);
-
-        self.offset += chunk_len;
-        self.seq_num += 1;
-
-        Some(packet)
-    }
-}
-
-impl IntoPackets for DynamicHdrInfoFrame {
-    type Iter = DynamicHdrIter;
-    type Warning = DynamicHdrWarning;
-
-    fn into_packets(self) -> Result<Decoded<DynamicHdrIter, DynamicHdrWarning>, EncodeError> {
-        match self {
-            DynamicHdrInfoFrame::Unknown {
-                format_id,
-                #[cfg(any(feature = "alloc", feature = "std"))]
-                payload,
-            } => {
-                // The two parsed formats have their own variants: decoding these packets
-                // would not give `Unknown` back.
-                if matches!(format_id, FORMAT_SL_HDR | FORMAT_HDR10_PLUS) {
-                    return Err(EncodeError::FieldOutOfRange { field: "format_id" });
-                }
-                #[cfg(any(feature = "alloc", feature = "std"))]
-                {
-                    if payload.len() > MAX_DYNAMIC_HDR_PAYLOAD {
-                        return Err(EncodeError::FieldOutOfRange { field: "payload" });
-                    }
-                    Ok(Decoded::new(DynamicHdrIter {
-                        format_id,
-                        total_bytes: payload.len() as u16,
-                        offset: 0,
-                        seq_num: 0,
-                        payload,
-                    }))
-                }
-                #[cfg(not(any(feature = "alloc", feature = "std")))]
-                {
-                    let _ = format_id;
-                    Err(EncodeError::PayloadNotRetained)
-                }
-            }
-            DynamicHdrInfoFrame::Hdr10Plus(meta) => {
-                DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode())
-            }
-            DynamicHdrInfoFrame::SlHdr(meta) => {
-                DynamicHdrIter::encoded(FORMAT_SL_HDR, meta.encode())
-            }
-        }
-    }
-}
-
-impl DynamicHdrIter {
-    /// The packets of an encoded metadata payload.
-    fn encoded(
-        format_id: u8,
-        metadata: Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError>,
-    ) -> Result<Decoded<Self, DynamicHdrWarning>, EncodeError> {
-        let (buf, len) = metadata?;
-        Ok(Decoded::new(Self {
-            format_id,
-            total_bytes: len as u16,
-            offset: 0,
-            seq_num: 0,
-            #[cfg(any(feature = "alloc", feature = "std"))]
-            payload: buf[..len].to_vec(),
-            #[cfg(not(any(feature = "alloc", feature = "std")))]
-            payload: buf,
-            #[cfg(not(any(feature = "alloc", feature = "std")))]
-            payload_len: len,
-        }))
-    }
-}
-
-/// A single packet's worth of Dynamic HDR metadata, as returned by the
-/// top-level [`decode`](crate::decode) function.
-///
-/// A full [`DynamicHdrInfoFrame`] cannot be assembled from a single wire
-/// packet. The top-level decode path therefore returns this fragment type,
-/// which exposes the fields the caller needs to accumulate a complete sequence.
-/// Once all packets in the sequence have been collected, pass them to
-/// `DynamicHdrInfoFrame::decode_sequence` to assemble the full frame.
-///
-/// # Wire layout
-///
-/// ```text
-/// Byte 4 (PB0):    seq_num    — packet index in sequence (0-based)
-/// Bytes 5–6 (PB1–2): total_bytes — total metadata byte count (little-endian u16)
-/// Byte 7 (PB3):    format_id  — metadata format identifier
-/// Bytes 8–30 (PB4–26): chunk  — up to 23 metadata bytes
-/// ```
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct DynamicHdrFragment {
-    /// Zero-indexed position of this packet in the sequence.
-    pub seq_num: u8,
-    /// Total metadata byte count declared in the packet header.
-    ///
-    /// The sequence is complete when the sum of `chunk_len` values across all
-    /// received fragments reaches this value.
-    pub total_bytes: u16,
-    /// Identifies the metadata format (HDR10+, SL-HDR, etc.).
-    ///
-    /// Unrecognised format identifiers are preserved here; `Unknown` at the
-    /// `InfoFramePacket` level is a type-code catch-all, not a format catch-all.
-    pub format_id: u8,
-    /// The metadata bytes carried by this packet.
-    ///
-    /// Only `chunk[..chunk_len as usize]` contains meaningful data. The final
-    /// packet in a sequence may carry fewer than 23 bytes.
-    pub chunk: [u8; 23],
-    /// Number of valid bytes in [`chunk`](DynamicHdrFragment::chunk).
-    ///
-    /// Always ≤ 23.
-    pub chunk_len: u8,
-}
-
-impl DynamicHdrFragment {
-    /// Decode a single Dynamic HDR InfoFrame packet into a fragment.
-    ///
-    /// Each Dynamic HDR packet carries a sequence index, the total metadata
-    /// byte count, a format identifier, and up to 23 bytes of metadata. The
-    /// caller is responsible for collecting fragments until the sequence is
-    /// complete, then passing the full packet sequence to
-    /// `DynamicHdrInfoFrame::decode_sequence`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DecodeError::Truncated`] if `packet[2] > 27`.
-    ///
-    /// # Warnings
-    ///
-    /// The returned [`Decoded`] may carry:
-    /// - [`DynamicHdrWarning::ChecksumMismatch`]
-    pub fn decode(
-        packet: &[u8; 31],
-    ) -> Result<Decoded<DynamicHdrFragment, DynamicHdrWarning>, DecodeError> {
-        let length = packet[2];
-        if length > 27 {
-            return Err(DecodeError::Truncated { claimed: length });
-        }
-
-        let mut decoded = Decoded::new(DynamicHdrFragment {
-            seq_num: 0,
-            total_bytes: 0,
-            format_id: 0,
-            chunk: [0u8; 23],
-            chunk_len: 0,
-        });
-
-        // Checksum verification.
-        let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
-        if total != 0x00 {
-            let expected = crate::checksum::expected_checksum(packet);
-            decoded.push_warning(DynamicHdrWarning::ChecksumMismatch {
-                expected,
-                found: packet[3],
-            });
-        }
-
-        decoded.value.seq_num = packet[4];
-        decoded.value.total_bytes = u16::from_le_bytes([packet[5], packet[6]]);
-        decoded.value.format_id = packet[7];
-
-        // chunk_len = payload bytes after the 4-byte overhead, capped at 23.
-        let chunk_len = length.saturating_sub(4).min(23);
-        decoded.value.chunk_len = chunk_len;
-        decoded.value.chunk[..chunk_len as usize]
-            .copy_from_slice(&packet[8..8 + chunk_len as usize]);
-
-        Ok(decoded)
-    }
-}
-
 mod hdr10plus;
+mod slhdr_gamut;
+#[cfg(any(feature = "alloc", feature = "std"))]
+pub use crate::dynamic_hdr::slhdr::SlHdrExtension;
+/// Which values `encode` refuses, beyond what a field's width holds. `decode` warns about
+/// the standard's ranges either way.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ValueLimits {
+    /// What the format's standard allows and, for HDR10+, a targeted maximum luminance of
+    /// at most 10000 cd/m², which is `hdr10plus_tool`'s limit.
+    #[default]
+    Standard,
+    /// Anything its field holds: for passing on content that breaks the standard's ranges,
+    /// as some senders' does.
+    FieldWidths,
+}
+
+pub use crate::dynamic_hdr::slhdr_gamut::{
+    MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrRules,
+    SlHdrSaturationMapping, SlHdrSaturationRatios,
+};
+
+#[cfg(test)]
+mod hdr10plus_tests;
 mod slhdr;
+#[cfg(test)]
+mod slhdr_gamut_tests;
 #[cfg(test)]
 mod tests;

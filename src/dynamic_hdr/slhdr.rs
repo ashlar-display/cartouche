@@ -1,6 +1,17 @@
-use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
+use super::{
+    BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, SlHdrGamutMapping, SlHdrOptions, SlHdrRules,
+    ValueLimits, copy_metadata, slhdr_gamut,
+};
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
+/// `itu_t_t35_country_code` of SL-HDR information (ETSI TS 103 433-1 V1.4.1, clause
+/// A.2.2.4).
+pub const SLHDR_COUNTRY_CODE: u8 = 0xB5;
+/// `terminal_provider_code` of SL-HDR information.
+pub const SLHDR_PROVIDER_CODE: u16 = 0x003A;
+/// `terminal_provider_oriented_code_message_idc` of SL-HDR information.
+pub const SLHDR_MESSAGE_IDC: u8 = 0;
+
 // ---------------------------------------------------------------------------
 // SL-HDR metadata types (ETSI TS 103 433-1 Table A.1)
 // ---------------------------------------------------------------------------
@@ -11,6 +22,7 @@ use crate::warn::DynamicHdrWarning;
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrMetadata {
     /// `itu_t_t35_country_code` (8 bits).
     pub itu_t_t35_country_code: u8,
@@ -29,11 +41,28 @@ pub struct SlHdrMetadata {
     pub body: Option<SlHdrBody>,
 }
 
+impl Default for SlHdrMetadata {
+    /// A message of version 1.1 that cancels the parameters before it: set
+    /// [`body`](Self::body) to send some.
+    fn default() -> Self {
+        Self {
+            itu_t_t35_country_code: SLHDR_COUNTRY_CODE,
+            terminal_provider_code: SLHDR_PROVIDER_CODE,
+            terminal_provider_oriented_code_message_idc: SLHDR_MESSAGE_IDC,
+            sl_hdr_mode_value_minus1: 0,
+            sl_hdr_spec_major_version_idc: 1,
+            sl_hdr_spec_minor_version_idc: 1,
+            body: None,
+        }
+    }
+}
+
 /// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is not set.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrBody {
     /// `sl_hdr_persistence_flag`.
     pub sl_hdr_persistence_flag: bool,
@@ -51,6 +80,9 @@ pub struct SlHdrBody {
     pub k_coefficient_values: [u8; 3],
     /// Mode-dependent payload data. Its variant is what `sl_hdr_payload_mode` says.
     pub payload: SlHdrPayload,
+    /// The gamut mapping block: there when the target picture is BT.709 and the mastering
+    /// display's gamut is wider. `encode` refuses one that does not follow that.
+    pub gamut_mapping: Option<SlHdrGamutMapping>,
     /// Raw extension bytes, present when `sl_hdr_extension_present_flag` was
     /// set. Only retained in `alloc`/`std` builds.
     ///
@@ -60,9 +92,29 @@ pub struct SlHdrBody {
     pub extension: Option<SlHdrExtension>,
 }
 
+impl Default for SlHdrBody {
+    /// Every optional part absent, and a mode-0 payload of zeros.
+    fn default() -> Self {
+        Self {
+            sl_hdr_persistence_flag: false,
+            original_picture_info: None,
+            target_picture_info: None,
+            src_mdcv_info: None,
+            matrix_coefficient_values: [0; 4],
+            chroma_to_luma_injection: [0; 2],
+            k_coefficient_values: [0; 3],
+            payload: SlHdrPayload::Mode0(SlHdrMode0::default()),
+            gamut_mapping: None,
+            #[cfg(any(feature = "alloc", feature = "std"))]
+            extension: None,
+        }
+    }
+}
+
 /// Picture colour and luminance info (original or target picture).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrPictureInfo {
     /// `*_picture_primaries` (8 bits).
     pub primaries: u8,
@@ -75,6 +127,7 @@ pub struct SlHdrPictureInfo {
 /// Source mastering display colour volume info.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrMdcvInfo {
     /// Chromaticity coordinates `[component][0=x, 1=y]` for 3 primaries
     /// (3 × 2 × 16 bits).
@@ -89,6 +142,16 @@ pub struct SlHdrMdcvInfo {
     pub min_mastering_luminance: u16,
 }
 
+impl SlHdrMdcvInfo {
+    /// The primaries and white point, in the order they are sent.
+    /// `None` when they are all zero, which describes no display.
+    fn display(&self) -> Option<[u16; 8]> {
+        let [[x0, y0], [x1, y1], [x2, y2]] = self.primaries;
+        let values = [x0, y0, x1, y1, x2, y2, self.ref_white_x, self.ref_white_y];
+        (values != [0; 8]).then_some(values)
+    }
+}
+
 /// Mode-dependent payload.
 ///
 /// `Mode1` carries two 127-entry `u16` tables (approximately 1,000 bytes
@@ -99,15 +162,15 @@ pub struct SlHdrMdcvInfo {
 #[allow(clippy::large_enum_variant)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SlHdrPayload {
     /// `sl_hdr_payload_mode == 0`: tone-mapping tables.
     Mode0(SlHdrMode0),
     /// `sl_hdr_payload_mode == 1`: luminance/colour mapping tables.
     Mode1(SlHdrMode1),
-    /// Any other `sl_hdr_payload_mode` value; the raw mode byte is preserved.
-    ///
-    /// Encoding this variant is lossy: only the `sl_hdr_payload_mode` field is
-    /// written; the payload body bytes are not retained and cannot be re-emitted.
+    /// Any other `sl_hdr_payload_mode` value, as read. Its payload's length is unknown, so
+    /// nothing from there on is read: the body has no gamut mapping block and no
+    /// extension. `encode` refuses it.
     Unknown(u8),
 }
 
@@ -115,6 +178,160 @@ pub enum SlHdrPayload {
 const PAYLOAD_MODE_TONE_MAPPING: u8 = 0;
 /// `sl_hdr_payload_mode` of the luminance/colour mapping tables.
 const PAYLOAD_MODE_LUMINANCE_MAPPING: u8 = 1;
+
+// What ETSI TS 103 433-1 V1.4.1 allows (clause A.2.2.4), below what the fields hold.
+const MAX_MODE_VALUE_MINUS1: u8 = 2;
+const MAX_MATRIX_COEFFICIENT: u16 = 1023;
+const MAX_INJECTION: u16 = 8191;
+/// k0 and k1; k2 takes its whole byte.
+const MAX_K: [u8; 2] = [63, 127];
+const MAX_LUMINANCE_MAPPING_X: u16 = 8192;
+const MAX_LUMINANCE_MAPPING_Y: u16 = 8191;
+const MAX_COLOUR_CORRECTION_X: u16 = 2048;
+const MAX_COLOUR_CORRECTION_Y: u16 = 2047;
+/// In cd/m².
+const MIN_MASTERING_MAXIMUM: u16 = 125;
+
+// Rules of the Amlogic receiver; see `SlHdrRules`.
+const AMLOGIC_MESSAGE_IDC: u8 = 1;
+const AMLOGIC_MAX_MODE_VALUE_MINUS1: u8 = 1;
+const AMLOGIC_CURVE_POINTS: u8 = 65;
+/// In cd/m²; the minimum is 0.
+const AMLOGIC_TARGET_MAXIMUM: u16 = 100;
+/// BT.709, BT.2020 and P3-D65; a target picture is one of the first two.
+const ORIGINAL_PRIMARIES: [u8; 3] = [1, 9, 12];
+const TARGET_PRIMARIES: [u8; 2] = [1, 9];
+const MAX_FINE_TUNING_POINTS: u8 = 10;
+const MAX_SATURATION_GAIN_POINTS: u8 = 6;
+const MAX_CURVE_POINTS: u8 = 65;
+
+impl SlHdrBody {
+    /// `limit` is told each value, and whether it is allowed.
+    fn check_limits(&self, rules: SlHdrRules, limit: &mut dyn FnMut(&'static str, u32, bool)) {
+        if rules.target_of_100_and_0 {
+            if let Some(ref target) = self.target_picture_info {
+                let maximum = target.max_luminance;
+                limit(
+                    "target_picture_max_luminance",
+                    maximum.into(),
+                    maximum == AMLOGIC_TARGET_MAXIMUM,
+                );
+                let minimum = target.min_luminance;
+                limit("target_picture_min_luminance", minimum.into(), minimum == 0);
+            }
+        }
+        if rules.curves_of_65_points {
+            if let SlHdrPayload::Mode1(ref mode1) = self.payload {
+                for (field, count) in [
+                    ("luminance_mapping.count", mode1.luminance_mapping.count),
+                    ("colour_correction.count", mode1.colour_correction.count),
+                ] {
+                    limit(field, count.into(), count == AMLOGIC_CURVE_POINTS);
+                }
+            }
+        }
+        for (field, info, allowed) in [
+            (
+                "original_picture_primaries",
+                &self.original_picture_info,
+                &ORIGINAL_PRIMARIES[..],
+            ),
+            (
+                "target_picture_primaries",
+                &self.target_picture_info,
+                &TARGET_PRIMARIES[..],
+            ),
+        ] {
+            if let Some(info) = info {
+                let primaries = info.primaries;
+                limit(field, primaries.into(), allowed.contains(&primaries));
+            }
+        }
+        if let Some(ref mdcv) = self.src_mdcv_info {
+            let maximum = mdcv.max_mastering_luminance;
+            limit(
+                "src_mdcv_max_mastering_luminance",
+                maximum.into(),
+                maximum >= MIN_MASTERING_MAXIMUM,
+            );
+        }
+        for value in self.matrix_coefficient_values {
+            limit(
+                "matrix_coefficient_value",
+                value.into(),
+                value <= MAX_MATRIX_COEFFICIENT,
+            );
+        }
+        for value in self.chroma_to_luma_injection {
+            limit(
+                "chroma_to_luma_injection",
+                value.into(),
+                value <= MAX_INJECTION,
+            );
+        }
+        for (value, max) in self.k_coefficient_values.into_iter().zip(MAX_K) {
+            limit("k_coefficient_value", value.into(), value <= max);
+        }
+        match &self.payload {
+            SlHdrPayload::Mode0(m) => {
+                for (field, count, max) in [
+                    (
+                        "tone_mapping_output_fine_tuning.count",
+                        m.tone_mapping_output_fine_tuning.count,
+                        MAX_FINE_TUNING_POINTS,
+                    ),
+                    (
+                        "saturation_gain.count",
+                        m.saturation_gain.count,
+                        MAX_SATURATION_GAIN_POINTS,
+                    ),
+                ] {
+                    limit(field, count.into(), count <= max);
+                }
+            }
+            SlHdrPayload::Mode1(m) => {
+                m.luminance_mapping.check_limits(
+                    [
+                        "luminance_mapping.count",
+                        "luminance_mapping.x",
+                        "luminance_mapping.y",
+                    ],
+                    [MAX_LUMINANCE_MAPPING_X, MAX_LUMINANCE_MAPPING_Y],
+                    limit,
+                );
+                m.colour_correction.check_limits(
+                    [
+                        "colour_correction.count",
+                        "colour_correction.x",
+                        "colour_correction.y",
+                    ],
+                    [MAX_COLOUR_CORRECTION_X, MAX_COLOUR_CORRECTION_Y],
+                    limit,
+                );
+            }
+            SlHdrPayload::Unknown(_) => {}
+        }
+    }
+}
+
+impl SlHdrTable127 {
+    /// `fields` name the count, X and Y; `max` bounds X and Y.
+    fn check_limits(
+        &self,
+        fields: [&'static str; 3],
+        max: [u16; 2],
+        limit: &mut dyn FnMut(&'static str, u32, bool),
+    ) {
+        limit(fields[0], self.count.into(), self.count <= MAX_CURVE_POINTS);
+        let used = usize::from(self.count);
+        for &x in self.x.iter().flatten().take(used) {
+            limit(fields[1], x.into(), x <= max[0]);
+        }
+        for &y in self.y.iter().take(used) {
+            limit(fields[2], y.into(), y <= max[1]);
+        }
+    }
+}
 
 impl SlHdrPayload {
     /// The `sl_hdr_payload_mode` written for this payload.
@@ -130,6 +347,7 @@ impl SlHdrPayload {
 /// Tone-mapping payload (`sl_hdr_payload_mode == 0`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrMode0 {
     /// `tone_mapping_input_signal_black_level_offset` (8 bits).
     pub tone_mapping_input_signal_black_level_offset: u8,
@@ -141,10 +359,9 @@ pub struct SlHdrMode0 {
     pub highlight_gain_control: u8,
     /// `mid_tone_width_adjustment_factor` (8 bits).
     pub mid_tone_width_adjustment_factor: u8,
-    /// `tone_mapping_output_fine_tuning` table (up to 15 entries; count is 4
-    /// bits).
+    /// `tone_mapping_output_fine_tuning` table (up to 10 entries).
     pub tone_mapping_output_fine_tuning: SlHdrTable15,
-    /// `saturation_gain` table (up to 15 entries; count is 4 bits).
+    /// `saturation_gain` table (up to 6 entries).
     pub saturation_gain: SlHdrTable15,
 }
 
@@ -153,16 +370,18 @@ pub struct SlHdrMode0 {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrMode1 {
-    /// Luminance mapping table (up to 127 entries; count is 7 bits).
+    /// Luminance mapping table (up to 65 entries).
     pub luminance_mapping: SlHdrTable127,
-    /// Colour correction table (up to 127 entries; count is 7 bits).
+    /// Colour correction table (up to 65 entries).
     pub colour_correction: SlHdrTable127,
 }
 
 /// A table of up to 15 (x, y) byte pairs.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrTable15 {
     /// Number of valid entries (up to 15).
     pub count: u8,
@@ -177,6 +396,7 @@ pub struct SlHdrTable15 {
 /// X values are absent from the bitstream, and `x` is `None`, when the table is sampled
 /// uniformly (`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` set).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SlHdrTable127 {
     /// Number of valid entries (up to 127).
     pub count: u8,
@@ -199,7 +419,8 @@ impl Default for SlHdrTable127 {
 /// Raw extension data from `sl_hdr_extension_*` fields.
 #[cfg(any(feature = "alloc", feature = "std"))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrExtension {
     /// `sl_hdr_extension_6bits` (6 bits).
     pub extension_6bits: u8,
@@ -208,18 +429,11 @@ pub struct SlHdrExtension {
 }
 
 impl SlHdrMetadata {
-    /// Parse an SL-HDR metadata payload (ETSI TS 103 433-1 Table A.1).
+    /// Parse an SL-HDR metadata payload (ETSI TS 103 433-1 V1.4.1, clause A.2.2.2).
     ///
-    /// `push_warning` is called for each non-fatal anomaly encountered
-    /// (unrecognised `sl_hdr_payload_mode` values).
-    ///
-    /// # Notes
-    ///
-    /// `GamutMappingEnabledFlag` is not defined within the SL-HDR payload
-    /// itself — it comes from an outer HEVC context unavailable in a standalone
-    /// HDMI payload. The gamut-mapping block is therefore always skipped.
-    /// `gamut_mapping_params()` is likewise not defined in the payload syntax this parser follows and
-    /// is not parsed.
+    /// `push_warning` is called for each non-fatal anomaly: a header that is not SL-HDR's,
+    /// an unknown mode, a value out of its range, or a mastering gamut that had to be
+    /// assumed.
     ///
     /// # Errors
     ///
@@ -228,11 +442,41 @@ impl SlHdrMetadata {
         payload: &[u8],
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
+        Self::decode_with(payload, SlHdrOptions::default(), push_warning)
+    }
+
+    /// [`decode`](Self::decode), with what the caller knows about the content.
+    ///
+    /// # Errors
+    ///
+    /// As [`decode`](Self::decode).
+    pub fn decode_with(
+        payload: &[u8],
+        options: SlHdrOptions,
+        push_warning: &mut impl FnMut(DynamicHdrWarning),
+    ) -> Result<Self, DecodeError> {
+        Self::decode_payload(payload, options, push_warning)
+    }
+
+    /// [`decode_with`](Self::decode_with), compiled once however many kinds of
+    /// `push_warning` there are.
+    fn decode_payload(
+        payload: &[u8],
+        options: SlHdrOptions,
+        push_warning: &mut dyn FnMut(DynamicHdrWarning),
+    ) -> Result<Self, DecodeError> {
         let mut r = BitReader::new(payload);
 
         let itu_t_t35_country_code = r.read_u8(8)?;
         let terminal_provider_code = r.read_u16(16)?;
         let terminal_provider_oriented_code_message_idc = r.read_u8(8)?;
+        Self::check_header(
+            itu_t_t35_country_code,
+            terminal_provider_code,
+            terminal_provider_oriented_code_message_idc,
+            options.rules,
+            push_warning,
+        );
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
         let sl_hdr_spec_major_version_idc = r.read_u8(4)?;
         let sl_hdr_spec_minor_version_idc = r.read_u8(7)?;
@@ -240,10 +484,20 @@ impl SlHdrMetadata {
         let body = if r.read_bool()? {
             None
         } else {
-            Some(Self::decode_body(&mut r, push_warning)?)
+            Some(Self::decode_body(&mut r, options, push_warning)?)
         };
+        // After an unknown payload nothing is read, which has its own warning.
+        if !matches!(
+            body,
+            Some(SlHdrBody {
+                payload: SlHdrPayload::Unknown(_),
+                ..
+            })
+        ) {
+            r.warn_unread(push_warning);
+        }
 
-        Ok(SlHdrMetadata {
+        let metadata = SlHdrMetadata {
             itu_t_t35_country_code,
             terminal_provider_code,
             terminal_provider_oriented_code_message_idc,
@@ -251,12 +505,89 @@ impl SlHdrMetadata {
             sl_hdr_spec_major_version_idc,
             sl_hdr_spec_minor_version_idc,
             body,
-        })
+        };
+        metadata.check_limits(options.rules, push_warning);
+        Ok(metadata)
+    }
+
+    /// Report a header that is not SL-HDR's. A decoder does this as soon as it has read
+    /// it, so that it is heard when what follows cannot be parsed.
+    fn check_header(
+        itu_t_t35_country_code: u8,
+        terminal_provider_code: u16,
+        terminal_provider_oriented_code_message_idc: u8,
+        rules: SlHdrRules,
+        report: &mut dyn FnMut(DynamicHdrWarning),
+    ) {
+        let message_idc = if rules.message_idc_1
+            && terminal_provider_oriented_code_message_idc == AMLOGIC_MESSAGE_IDC
+        {
+            AMLOGIC_MESSAGE_IDC
+        } else {
+            SLHDR_MESSAGE_IDC
+        };
+        for (field, found, expected) in [
+            (
+                "itu_t_t35_country_code",
+                itu_t_t35_country_code.into(),
+                SLHDR_COUNTRY_CODE.into(),
+            ),
+            (
+                "terminal_provider_code",
+                terminal_provider_code,
+                SLHDR_PROVIDER_CODE,
+            ),
+            (
+                "terminal_provider_oriented_code_message_idc",
+                terminal_provider_oriented_code_message_idc.into(),
+                message_idc.into(),
+            ),
+        ] {
+            if found != expected {
+                report(DynamicHdrWarning::UnexpectedHeader { field, found });
+            }
+        }
+    }
+
+    /// Report each value that ETSI TS 103 433-1 does not allow. With `check_header`, what a
+    /// decoder warns about and an encoder refuses. The gamut mapping block's modes are
+    /// checked where they are read and written.
+    fn check_limits(&self, rules: SlHdrRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
+        if let Some(ref body) = self.body {
+            if rules.picture_and_display_info_required {
+                if body.target_picture_info.is_none() {
+                    report(DynamicHdrWarning::Required {
+                        field: "target_picture_info",
+                    });
+                }
+                if body.src_mdcv_info.is_none() {
+                    report(DynamicHdrWarning::Required {
+                        field: "src_mdcv_info",
+                    });
+                }
+            }
+        }
+        let mut limit = |field, value: u32, ok: bool| {
+            if !ok {
+                report(DynamicHdrWarning::ValueOutOfRange { field, value });
+            }
+        };
+        let mode = self.sl_hdr_mode_value_minus1;
+        limit(
+            "sl_hdr_mode_value_minus1",
+            mode.into(),
+            mode <= MAX_MODE_VALUE_MINUS1
+                && (!rules.mode_value_of_0_or_1 || mode <= AMLOGIC_MAX_MODE_VALUE_MINUS1),
+        );
+        if let Some(ref body) = self.body {
+            body.check_limits(rules, &mut limit);
+        }
     }
 
     fn decode_body(
         r: &mut BitReader<'_>,
-        push_warning: &mut impl FnMut(DynamicHdrWarning),
+        options: SlHdrOptions,
+        push_warning: &mut dyn FnMut(DynamicHdrWarning),
     ) -> Result<SlHdrBody, DecodeError> {
         let sl_hdr_persistence_flag = r.read_bool()?;
         let original_picture_info_present_flag = r.read_bool()?;
@@ -327,11 +658,31 @@ impl SlHdrMetadata {
             }
         };
 
-        // GamutMappingEnabledFlag is not present in a standalone HDMI payload;
-        // skip the gamut-mapping block entirely.
+        // Where an unknown payload ends cannot be told, so what follows it cannot be found.
+        let known = !matches!(payload, SlHdrPayload::Unknown(_));
+        if !known {
+            push_warning(DynamicHdrWarning::DataNotRetained { field: "payload" });
+        }
+
+        let has_block = known
+            && slhdr_gamut::has_gamut_mapping(
+                target_picture_info.as_ref().map(|info| info.primaries),
+                src_mdcv_info.as_ref().and_then(SlHdrMdcvInfo::display),
+                options,
+            )
+            .unwrap_or_else(|| {
+                push_warning(DynamicHdrWarning::MasteringGamutAssumed);
+                // Taken as wide, unless the message ends here.
+                sl_hdr_extension_present_flag || r.remaining_bits() >= 8
+            });
+        let gamut_mapping = if has_block {
+            Some(slhdr_gamut::decode(r, push_warning)?)
+        } else {
+            None
+        };
 
         #[cfg(any(feature = "alloc", feature = "std"))]
-        let extension = if sl_hdr_extension_present_flag {
+        let extension = if known && sl_hdr_extension_present_flag {
             let extension_6bits = r.read_u8(6)?;
             let length = r.read_u16(10)? as usize;
             let mut data = alloc::vec::Vec::with_capacity(length);
@@ -348,7 +699,7 @@ impl SlHdrMetadata {
         // In bare no_std builds extension data is consumed and discarded; it is
         // optional and cannot be retained without heap allocation.
         #[cfg(not(any(feature = "alloc", feature = "std")))]
-        if sl_hdr_extension_present_flag {
+        if known && sl_hdr_extension_present_flag {
             let _ext_6bits = r.read_u8(6)?;
             let length = r.read_u16(10)? as usize;
             for _ in 0..length {
@@ -366,6 +717,7 @@ impl SlHdrMetadata {
             chroma_to_luma_injection,
             k_coefficient_values,
             payload,
+            gamut_mapping,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension,
         })
@@ -437,11 +789,37 @@ impl SlHdrMetadata {
         })
     }
 
+    /// Write the metadata to the start of `out` and return its length.
+    /// [`MAX_METADATA_LEN`](super::MAX_METADATA_LEN) bytes always suffice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
+    /// value that cannot be written and, unless the options allow it, for whatever `decode`
+    /// would warn about as not SL-HDR's or outside ETSI TS 103 433-1; and
+    /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
+    /// written then.
+    pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
+        self.encode_with(SlHdrOptions::default(), out)
+    }
+
+    /// [`encode`](Self::encode), with what the caller knows about the content.
+    ///
+    /// # Errors
+    ///
+    /// As [`encode`](Self::encode).
+    pub fn encode_with(&self, options: SlHdrOptions, out: &mut [u8]) -> Result<usize, EncodeError> {
+        copy_metadata(self.encode_buffer(options)?, out)
+    }
+
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
     /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
     /// value cannot be written.
-    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
+    pub(crate) fn encode_buffer(
+        &self,
+        options: SlHdrOptions,
+    ) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.itu_t_t35_country_code, 8);
@@ -465,7 +843,20 @@ impl SlHdrMetadata {
         w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
-            Self::encode_body(&mut w, body);
+            Self::encode_body(&mut w, body, options);
+        }
+
+        // Last, so that what cannot be written at all is reported first.
+        if options.limits == ValueLimits::Standard {
+            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            Self::check_header(
+                self.itu_t_t35_country_code,
+                self.terminal_provider_code,
+                self.terminal_provider_oriented_code_message_idc,
+                options.rules,
+                &mut reject,
+            );
+            self.check_limits(options.rules, &mut reject);
         }
 
         match w.error {
@@ -474,7 +865,7 @@ impl SlHdrMetadata {
         }
     }
 
-    fn encode_body(w: &mut BitWriter, body: &SlHdrBody) {
+    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, options: SlHdrOptions) {
         w.write_bool(body.sl_hdr_persistence_flag);
         w.write_bool(body.original_picture_info.is_some());
         w.write_bool(body.target_picture_info.is_some());
@@ -483,10 +874,8 @@ impl SlHdrMetadata {
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
-        // The two defined modes have their own variants.
-        if let SlHdrPayload::Unknown(PAYLOAD_MODE_TONE_MAPPING | PAYLOAD_MODE_LUMINANCE_MAPPING) =
-            body.payload
-        {
+        // An unknown payload was not read, so there is nothing to write for it.
+        if let SlHdrPayload::Unknown(_) = body.payload {
             w.reject("sl_hdr_payload_mode");
         }
         w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
@@ -525,10 +914,26 @@ impl SlHdrMetadata {
         match &body.payload {
             SlHdrPayload::Mode0(m) => Self::encode_mode0(w, m),
             SlHdrPayload::Mode1(m) => Self::encode_mode1(w, m),
-            SlHdrPayload::Unknown(_) => {} // no bits to write for unknown mode — encode is lossy
+            SlHdrPayload::Unknown(_) => {}
         }
 
-        // GamutMappingEnabledFlag is always treated as false; no gamut block written.
+        let expected = slhdr_gamut::has_gamut_mapping(
+            body.target_picture_info.as_ref().map(|info| info.primaries),
+            body.src_mdcv_info.as_ref().and_then(SlHdrMdcvInfo::display),
+            options,
+        );
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        let extended = body.extension.is_some();
+        #[cfg(not(any(feature = "alloc", feature = "std")))]
+        let extended = false;
+        let present = body.gamut_mapping.is_some();
+        // Unstated, a message without a block reads back only if nothing follows it.
+        if expected.map_or(!present && extended, |expected| present != expected) {
+            w.reject("gamut_mapping");
+        }
+        if let Some(ref block) = body.gamut_mapping {
+            slhdr_gamut::encode(w, block, options.limits);
+        }
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         if let Some(ref ext) = body.extension {
@@ -579,13 +984,13 @@ impl SlHdrMetadata {
     }
 
     fn encode_mode1(w: &mut BitWriter, m: &SlHdrMode1) {
-        Self::encode_table127(w, &m.luminance_mapping);
-        Self::encode_table127(w, &m.colour_correction);
+        Self::encode_table127(w, "luminance_mapping.count", &m.luminance_mapping);
+        Self::encode_table127(w, "colour_correction.count", &m.colour_correction);
     }
 
-    fn encode_table127(w: &mut BitWriter, table: &SlHdrTable127) {
+    fn encode_table127(w: &mut BitWriter, field: &'static str, table: &SlHdrTable127) {
         w.write_bool(table.x.is_none()); // uniform sampling flag
-        let count = w.write_count("table.count", table.count, 7, table.y.len());
+        let count = w.write_count(field, table.count, 7, table.y.len());
         if let Some(ref x) = table.x {
             w.require_empty("table.x", &x[count..]);
         }
