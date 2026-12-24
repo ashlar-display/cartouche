@@ -86,9 +86,9 @@ fn eotf_variants_round_trip() {
 
 #[test]
 fn unknown_metadata_round_trip() {
-    let mut data = [0u8; 26];
+    let mut data = [0u8; 25];
     data[0] = 0xAB;
-    data[25] = 0xCD;
+    data[24] = 0xCD;
     let frame = HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
@@ -112,7 +112,7 @@ fn unknown_metadata_round_trip() {
     {
         assert_eq!(descriptor_id, 3);
         assert_eq!(d[0], 0xAB);
-        assert_eq!(d[25], 0xCD);
+        assert_eq!(d[24], 0xCD);
     } else {
         panic!("expected Unknown metadata variant");
     }
@@ -134,7 +134,7 @@ fn reserved_pb1_bits_warning() {
 #[test]
 fn unknown_descriptor_id_warns() {
     let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
-    packet[4] = (packet[4] & !0x38) | (0x05 << 3); // set descriptor_id to 5
+    packet[5] = 0x05; // set descriptor_id to 5
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
@@ -179,7 +179,7 @@ fn hdr_static_info_frame_round_trip() {
 #[test]
 fn an_over_wide_descriptor_id_is_refused() {
     let mut frame = type1_frame();
-    let data = [0; 26];
+    let data = [0; 25];
     frame.metadata = StaticMetadata::Unknown {
         descriptor_id: 7,
         data,
@@ -203,7 +203,7 @@ fn an_unknown_descriptor_of_0_is_refused() {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
             descriptor_id: 0,
-            data: [0xAA; 26],
+            data: [0xAA; 25],
         },
     };
     let error = frame.into_packets().map(|_| ()).unwrap_err();
@@ -232,17 +232,15 @@ fn a_byte_nobody_reads_is_warned_of() {
                 )
             })
     };
-    assert!(warned(29));
+    assert!(!warned(29));
     assert!(warned(30));
-    assert!(!warned(29 - 1));
 }
 
 /// An unknown descriptor keeps every byte, so none of them is warned of as dropped.
 #[test]
 fn the_bytes_of_an_unknown_descriptor_are_not_dropped() {
     let mut packet = [0u8; 31];
-    packet[4] = 1 << 3;
-    packet[29] = 0xB0;
+    packet[5] = 1;
     packet[30] = 0xB0;
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(
@@ -289,11 +287,57 @@ fn an_unknown_descriptor_may_have_any_length() {
     let mut packet = [0u8; 31];
     packet[1] = 1;
     packet[2] = 5;
-    packet[4] = 1 << 3;
+    packet[5] = 1;
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(
         !decoded
             .iter_warnings()
             .any(|w| matches!(w, crate::warn::HdrStaticWarning::UnexpectedHeader { .. }))
     );
+}
+
+/// A packet put together by hand from what senders write: the EOTF in PB1, the descriptor
+/// ID in PB2, and the metadata from PB3, low byte first.
+#[test]
+fn a_sender_s_packet_is_read_and_written() {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x87, 1, 26]);
+    packet[4] = 2; // PQ
+    let words: [u16; 12] = [
+        0x1234, 0x2345, 0x3456, 0x4567, 0x5678, 0x6789, 0x789A, 0x89AB, 1000, 5, 900, 400,
+    ];
+    for (i, word) in words.iter().enumerate() {
+        packet[6 + 2 * i..8 + 2 * i].copy_from_slice(&word.to_le_bytes());
+    }
+    packet[3] = crate::checksum::expected_checksum(&packet);
+
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.iter_warnings().count(), 0);
+    let frame = decoded.value.clone();
+    assert_eq!(frame.eotf, Eotf::Pq);
+    let StaticMetadata::Type1(md) = &frame.metadata else {
+        panic!("not type 1");
+    };
+    assert_eq!(md.primaries_green, [0x1234, 0x2345]);
+    assert_eq!(md.white_point, [0x789A, 0x89AB]);
+    assert_eq!((md.max_cll, md.max_fall), (900, 400));
+    assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
+}
+
+/// The bits above the two 3-bit fields are reserved, and PB27 is past the metadata.
+#[test]
+fn each_reserved_bit_is_warned_of() {
+    for byte in [4u8, 5] {
+        for bit in 3..8 {
+            let mut packet = [0u8; 31];
+            packet[usize::from(byte)] = 1 << bit;
+            let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+            assert!(
+                decoded.iter_warnings().any(
+                    |w| *w == crate::warn::HdrStaticWarning::ReservedFieldNonZero { byte, bit }
+                ),
+                "{byte} {bit}"
+            );
+        }
+    }
 }
