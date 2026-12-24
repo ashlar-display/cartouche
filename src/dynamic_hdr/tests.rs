@@ -1732,3 +1732,107 @@ fn oversized_sequence_stays_within_the_payload_buffer() {
         other => panic!("expected Unknown, got {other:?}"),
     }
 }
+
+// --- Values the bitstream cannot hold ---
+
+/// Encodes `frame` and returns the field it was refused for.
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn refused_field(frame: DynamicHdrInfoFrame) -> &'static str {
+    use crate::encode::IntoPackets;
+    let mut encoded = frame.into_packets();
+    let field = match encoded.iter_warnings().next() {
+        Some(DynamicHdrWarning::FieldOutOfRange { field }) => *field,
+        other => panic!("expected FieldOutOfRange, got {other:?}"),
+    };
+    assert!(encoded.value.next().is_none());
+    field
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_out_of_range_values_yield_no_packets() {
+    type Change = fn(&mut Hdr10PlusMetadata);
+    let cases: [(&str, Change); 7] = [
+        ("application_mode", |m| {
+            m.application_mode = ApplicationMode::Other(1)
+        }),
+        ("targeted_system_display_maximum_luminance", |m| {
+            m.targeted_system_display_maximum_luminance = 1 << 27
+        }),
+        ("windows.count", |m| m.windows.count = 0),
+        ("windows.count", |m| m.windows.count = 4),
+        ("maxscl", |m| m.windows.windows[0].maxscl[2] = 1 << 17),
+        ("distribution_maxrgb.count", |m| {
+            m.windows.windows[0].distribution_maxrgb.count = 16
+        }),
+        ("color_saturation_weight", |m| {
+            m.color_saturation_weight = Some(64)
+        }),
+    ];
+    for (field, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        assert_eq!(refused_field(DynamicHdrInfoFrame::Hdr10Plus(meta)), field);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn slhdr_out_of_range_values_yield_no_packets() {
+    type Change = fn(&mut SlHdrMetadata);
+    let cases: [(&str, Change); 4] = [
+        ("sl_hdr_spec_minor_version_idc", |m| {
+            m.sl_hdr_spec_minor_version_idc = 128
+        }),
+        ("sl_hdr_payload_mode", |m| {
+            m.body.as_mut().unwrap().payload = SlHdrPayload::Unknown(0)
+        }),
+        ("sl_hdr_payload_mode", |m| {
+            m.body.as_mut().unwrap().payload = SlHdrPayload::Unknown(8)
+        }),
+        ("extension.data", |m| {
+            m.body.as_mut().unwrap().extension = Some(crate::dynamic_hdr::SlHdrExtension {
+                extension_6bits: 0,
+                data: alloc::vec![0; 4000],
+            })
+        }),
+    ];
+    for (field, change) in cases {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        change(&mut meta);
+        assert_eq!(refused_field(DynamicHdrInfoFrame::SlHdr(meta)), field);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_format_payload_longer_than_a_sequence_is_refused() {
+    use crate::encode::IntoPackets;
+    let frame = |len| DynamicHdrInfoFrame::Unknown {
+        format_id: 0x7E,
+        payload: alloc::vec![0; len],
+    };
+    assert_eq!(frame(256 * 23).into_packets().value.count(), 256);
+    assert_eq!(refused_field(frame(256 * 23 + 1)), "payload");
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_oversized_peak_luminance_table_is_malformed() {
+    let mut w = BitWriter::new();
+    w.write_u8(0x01, 8); // application_identifier
+    w.write_u8(0x00, 8); // application_mode
+    w.write_u8(0, 2); // reserved bits
+    w.write_u32(1000, 27); // targeted_system_display_maximum_luminance
+    w.write_bool(true); // targeted_system_display_actual_peak_luminance_flag
+    w.write_u8(26, 5); // num_rows
+    w.write_u8(1, 5); // num_cols
+    for _ in 0..64 {
+        w.write_u8(0, 8);
+    }
+    let (buf, len) = w.finish();
+    assert!(matches!(
+        Hdr10PlusMetadata::decode(&buf[..len], &mut |_| {}),
+        Err(DecodeError::MalformedPayload)
+    ));
+}

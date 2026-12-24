@@ -438,23 +438,39 @@ impl SlHdrMetadata {
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf`.
-    pub(crate) fn encode(&self) -> ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize) {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the name of the first
+    /// field whose value the bitstream cannot hold.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.itu_t_t35_country_code, 8);
         w.write_u16(self.terminal_provider_code, 16);
         w.write_u8(self.terminal_provider_oriented_code_message_idc, 8);
-        w.write_u8(self.sl_hdr_mode_value_minus1, 4);
-        w.write_u8(self.sl_hdr_spec_major_version_idc, 4);
-        w.write_u8(self.sl_hdr_spec_minor_version_idc, 7);
+        w.write_field(
+            "sl_hdr_mode_value_minus1",
+            self.sl_hdr_mode_value_minus1.into(),
+            4,
+        );
+        w.write_field(
+            "sl_hdr_spec_major_version_idc",
+            self.sl_hdr_spec_major_version_idc.into(),
+            4,
+        );
+        w.write_field(
+            "sl_hdr_spec_minor_version_idc",
+            self.sl_hdr_spec_minor_version_idc.into(),
+            7,
+        );
         w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
             Self::encode_body(&mut w, body);
         }
 
-        w.finish()
+        match w.out_of_range {
+            Some(field) => Err(field),
+            None => Ok(w.finish()),
+        }
     }
 
     fn encode_body(w: &mut BitWriter, body: &SlHdrBody) {
@@ -466,7 +482,13 @@ impl SlHdrMetadata {
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
-        w.write_u8(body.payload.mode(), 3); // sl_hdr_payload_mode
+        // The two defined modes have their own variants.
+        if let SlHdrPayload::Unknown(PAYLOAD_MODE_TONE_MAPPING | PAYLOAD_MODE_LUMINANCE_MAPPING) =
+            body.payload
+        {
+            w.reject("sl_hdr_payload_mode");
+        }
+        w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
 
         if let Some(ref info) = body.original_picture_info {
             w.write_u8(info.primaries, 8);
@@ -509,9 +531,12 @@ impl SlHdrMetadata {
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         if let Some(ref ext) = body.extension {
-            w.write_u8(ext.extension_6bits, 6);
-            w.write_u16(ext.data.len() as u16, 10);
-            for &byte in ext.data.iter() {
+            w.write_field("extension_6bits", ext.extension_6bits.into(), 6);
+            // A 10-bit length. Longer data is not written: it would overrun the buffer.
+            let length = u32::try_from(ext.data.len()).unwrap_or(u32::MAX);
+            w.write_field("extension.data", length, 10);
+            let fits = length >> 10 == 0;
+            for &byte in ext.data.iter().filter(|_| fits) {
                 w.write_u8(byte, 8);
             }
         }
@@ -523,13 +548,20 @@ impl SlHdrMetadata {
         w.write_u8(m.shadow_gain_control, 8);
         w.write_u8(m.highlight_gain_control, 8);
         w.write_u8(m.mid_tone_width_adjustment_factor, 8);
-        w.write_u8(m.tone_mapping_output_fine_tuning.count, 4);
-        w.write_u8(m.saturation_gain.count, 4);
-        for i in 0..m.tone_mapping_output_fine_tuning.count as usize {
+        let tuning = &m.tone_mapping_output_fine_tuning;
+        let tuning_count = w.write_count(
+            "tone_mapping_output_fine_tuning.count",
+            tuning.count,
+            4,
+            tuning.x.len(),
+        );
+        let gain = &m.saturation_gain;
+        let gain_count = w.write_count("saturation_gain.count", gain.count, 4, gain.x.len());
+        for i in 0..tuning_count {
             w.write_u8(m.tone_mapping_output_fine_tuning.x[i], 8);
             w.write_u8(m.tone_mapping_output_fine_tuning.y[i], 8);
         }
-        for i in 0..m.saturation_gain.count as usize {
+        for i in 0..gain_count {
             w.write_u8(m.saturation_gain.x[i], 8);
             w.write_u8(m.saturation_gain.y[i], 8);
         }
@@ -542,8 +574,8 @@ impl SlHdrMetadata {
 
     fn encode_table127(w: &mut BitWriter, table: &SlHdrTable127) {
         w.write_bool(table.x.is_none()); // uniform sampling flag
-        w.write_u8(table.count, 7);
-        for i in 0..table.count as usize {
+        let count = w.write_count("table.count", table.count, 7, table.y.len());
+        for i in 0..count {
             if let Some(ref x) = table.x {
                 w.write_u16(x[i], 16);
             }

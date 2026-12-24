@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `dynamic_hdr` exports every HDR10+ and SL-HDR metadata type, so a caller can name and
   build them.
+- `DynamicHdrWarning::FieldOutOfRange`.
 
 ### Fixed
 
@@ -36,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SL-HDR encoding did the same when the cancel flag and the presence of the parameter
   block disagreed, the payload mode and the payload, the switching flag and the application
   mode, or a uniform sampling flag and the table's X values.
+
+- Encoding Dynamic HDR metadata with a value the bitstream cannot hold truncated it
+  without a warning or panicked. `into_packets` now warns with `FieldOutOfRange` and
+  yields no packets.
+- Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
+  rest of the payload from the wrong place; it is now `MalformedPayload`.
 
 ### Internal
 

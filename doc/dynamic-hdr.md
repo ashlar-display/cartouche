@@ -265,6 +265,11 @@ dropped.
 | `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
 | `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
 
+One warning comes from encoding. `FieldOutOfRange { field }` is returned by `into_packets`
+when a value cannot be written: it is wider than its bit field, a count exceeds its table, a
+mode names a variant that has its own representation, or an unknown format's payload is
+longer than 256 packets carry. No packets are yielded.
+
 ## Fragment wire layout
 
 Each 31-byte Dynamic HDR packet has the following structure:

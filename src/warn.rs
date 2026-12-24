@@ -161,6 +161,16 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// A value the bitstream cannot hold was given to
+    /// [`into_packets`](crate::encode::IntoPackets::into_packets), which then yields no
+    /// packets.
+    ///
+    /// `field` names the field: the value is wider than its bits, a count exceeds its
+    /// table, or a mode names a variant that has its own representation.
+    FieldOutOfRange {
+        /// Name of the field.
+        field: &'static str,
+    },
     /// A packet's `seq_num` field did not equal its position in the slice.
     ///
     /// `index` is the packet's zero-based position in the `packets` slice passed to

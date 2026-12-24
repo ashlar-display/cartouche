@@ -283,6 +283,11 @@ impl Hdr10PlusMetadata {
         let num_rows = r.read_u8(5)?;
         let num_cols = r.read_u8(5)?;
         let mut entries = [[0u8; 25]; 25];
+        // The 5-bit fields reach 31; reading fewer entries than declared would misalign
+        // everything after the table.
+        if usize::from(num_rows) > entries.len() || usize::from(num_cols) > entries.len() {
+            return Err(DecodeError::MalformedPayload);
+        }
         for row in entries.iter_mut().take(num_rows as usize) {
             for entry in row.iter_mut().take(num_cols as usize) {
                 *entry = r.read_u8(4)?;
@@ -297,8 +302,9 @@ impl Hdr10PlusMetadata {
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf`.
-    pub(crate) fn encode(&self) -> ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize) {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the name of the first
+    /// field whose value the bitstream cannot hold.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.application_identifier, 8);
@@ -310,22 +316,37 @@ impl Hdr10PlusMetadata {
                 w.write_u8(APPLICATION_MODE_FRAME_BASED, 8);
                 w.write_bool(scene_frame_switching_flag);
             }
-            ApplicationMode::Other(raw) => w.write_u8(raw, 8),
+            ApplicationMode::Other(raw) => {
+                // The two defined modes have their own variants.
+                if matches!(
+                    raw,
+                    APPLICATION_MODE_SCENE_BASED | APPLICATION_MODE_FRAME_BASED
+                ) {
+                    w.reject("application_mode");
+                }
+                w.write_u8(raw, 8);
+            }
         }
         w.write_u8(0, 2); // 2 reserved bits
 
-        w.write_u32(self.targeted_system_display_maximum_luminance, 27);
+        w.write_field(
+            "targeted_system_display_maximum_luminance",
+            self.targeted_system_display_maximum_luminance,
+            27,
+        );
         w.write_bool(self.targeted_system_display_actual_peak_luminance.is_some());
         if let Some(ref lum) = self.targeted_system_display_actual_peak_luminance {
             Self::encode_actual_peak_luminance(&mut w, lum);
         }
 
-        debug_assert!(
-            (1..=3).contains(&self.windows.count),
-            "windows.count must be 1–3"
-        );
-        w.write_u8(self.windows.count - 1, 2); // stored as count − 1
-        for win in self.windows.windows[..self.windows.count as usize].iter() {
+        // Stored as count − 1, so there is no way to write none.
+        let count = usize::from(self.windows.count);
+        if !(1..=self.windows.windows.len()).contains(&count) {
+            return Err("windows.count");
+        }
+        let windows = &self.windows.windows[..count];
+        w.write_u8(self.windows.count - 1, 2);
+        for win in windows {
             Self::encode_window(&mut w, win);
         }
 
@@ -335,33 +356,42 @@ impl Hdr10PlusMetadata {
         }
 
         // Tone-mapping second pass.
-        for win in self.windows.windows[..self.windows.count as usize].iter() {
+        for win in windows {
             w.write_bool(win.tone_mapping.is_some());
             if let Some(ref tm) = win.tone_mapping {
-                w.write_u16(tm.knee_point.x, 12);
-                w.write_u16(tm.knee_point.y, 12);
+                w.write_field("knee_point.x", tm.knee_point.x.into(), 12);
+                w.write_field("knee_point.y", tm.knee_point.y.into(), 12);
                 let anchors = &tm.bezier_curve_anchors;
-                w.write_u8(anchors.count, 4);
-                for &anchor in &anchors.anchors[..anchors.count as usize] {
-                    w.write_u16(anchor, 10);
+                let count = w.write_count(
+                    "bezier_curve_anchors.count",
+                    anchors.count,
+                    4,
+                    anchors.anchors.len(),
+                );
+                for &anchor in &anchors.anchors[..count] {
+                    w.write_field("bezier_curve_anchors.anchors", anchor.into(), 10);
                 }
             }
         }
 
         w.write_bool(self.color_saturation_weight.is_some());
         if let Some(weight) = self.color_saturation_weight {
-            w.write_u8(weight, 6);
+            w.write_field("color_saturation_weight", weight.into(), 6);
         }
 
-        w.finish()
+        match w.out_of_range {
+            Some(field) => Err(field),
+            None => Ok(w.finish()),
+        }
     }
 
     fn encode_actual_peak_luminance(w: &mut BitWriter, lum: &ActualPeakLuminance) {
-        w.write_u8(lum.num_rows, 5);
-        w.write_u8(lum.num_cols, 5);
-        for row in lum.entries.iter().take(lum.num_rows as usize) {
-            for &entry in row.iter().take(lum.num_cols as usize) {
-                w.write_u8(entry, 4);
+        let capacity = lum.entries.len();
+        let rows = w.write_count("actual_peak_luminance.num_rows", lum.num_rows, 5, capacity);
+        let cols = w.write_count("actual_peak_luminance.num_cols", lum.num_cols, 5, capacity);
+        for row in &lum.entries[..rows] {
+            for &entry in &row[..cols] {
+                w.write_field("actual_peak_luminance.entries", entry.into(), 4);
             }
         }
     }
@@ -379,15 +409,33 @@ impl Hdr10PlusMetadata {
         w.write_u16(win.semiminor_axis_external_ellipse, 16);
         w.write_bool(win.overlap_process_option);
         for &v in win.maxscl.iter() {
-            w.write_u32(v, 17);
+            w.write_field("maxscl", v, 17);
         }
-        w.write_u32(win.average_maxrgb, 17);
-        w.write_u8(win.distribution_maxrgb.count, 4);
-        for i in 0..win.distribution_maxrgb.count as usize {
-            w.write_u8(win.distribution_maxrgb.percentages[i], 7);
-            w.write_u32(win.distribution_maxrgb.percentiles[i], 17);
+        w.write_field("average_maxrgb", win.average_maxrgb, 17);
+        let distribution = &win.distribution_maxrgb;
+        let count = w.write_count(
+            "distribution_maxrgb.count",
+            distribution.count,
+            4,
+            distribution.percentages.len(),
+        );
+        for i in 0..count {
+            w.write_field(
+                "distribution_maxrgb.percentages",
+                distribution.percentages[i].into(),
+                7,
+            );
+            w.write_field(
+                "distribution_maxrgb.percentiles",
+                distribution.percentiles[i],
+                17,
+            );
         }
-        w.write_u16(win.fraction_bright_pixels, 10);
+        w.write_field(
+            "fraction_bright_pixels",
+            win.fraction_bright_pixels.into(),
+            10,
+        );
     }
 
     fn decode_window(r: &mut BitReader<'_>) -> Result<Hdr10PlusWindow, DecodeError> {
