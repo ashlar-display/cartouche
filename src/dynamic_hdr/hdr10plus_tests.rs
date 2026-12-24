@@ -278,6 +278,10 @@ fn the_anchors_a_version_allows_are_enforced() {
     let layout = Hdr10PlusLayout::default();
     assert!(encode(&with(0, 15), layout).is_ok());
     assert!(encode(&with(1, 9), layout).is_ok());
+    // Nine in version 1 are within range: nothing is warned.
+    let mut out = [0; MAX_METADATA_LEN];
+    let len = with(1, 9).encode(&mut out).unwrap();
+    assert_eq!(decode(&out[..len], layout), with(1, 9));
     assert_eq!(
         encode(&with(1, 10), layout),
         refused("bezier_curve_anchors.count")
