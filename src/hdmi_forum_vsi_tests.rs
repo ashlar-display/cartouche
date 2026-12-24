@@ -25,7 +25,7 @@ fn full_frame() -> HdmiForumVsi {
 #[test]
 fn round_trip() {
     let frame = full_frame();
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = HdmiForumVsi::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(decoded.value, frame);
@@ -33,13 +33,13 @@ fn round_trip() {
 
 #[test]
 fn oui_in_correct_positions() {
-    let packet = full_frame().into_packets().value.next().unwrap();
+    let packet = full_frame().into_packets().unwrap().value.next().unwrap();
     assert_eq!(&packet[4..7], &HDMI_FORUM_OUI);
 }
 
 #[test]
 fn checksum_mismatch_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[3] = packet[3].wrapping_add(1);
     let decoded = HdmiForumVsi::decode(&packet).unwrap();
     assert!(
@@ -52,7 +52,7 @@ fn checksum_mismatch_warning() {
 
 #[test]
 fn truncated_length_is_error() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[2] = 28;
     assert!(matches!(
         HdmiForumVsi::decode(&packet),
@@ -62,7 +62,7 @@ fn truncated_length_is_error() {
 
 #[test]
 fn unknown_frl_rate_warns_and_decodes() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     // frl_rate occupies PB4 bits [6:4]; set to 0x07 (7) which is out of range
     packet[7] = (packet[7] & 0x8F) | (0x07 << 4);
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
@@ -79,7 +79,7 @@ fn unknown_frl_rate_warns_and_decodes() {
 
 #[test]
 fn reserved_bits_pb7_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[10] |= 0x08; // set reserved bit 3 of PB7 (byte 10)
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -92,7 +92,7 @@ fn reserved_bits_pb7_warning() {
 
 #[test]
 fn reserved_bits_pb8_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[11] |= 0x10; // set reserved bit 4 of PB8 (byte 11)
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -105,7 +105,7 @@ fn reserved_bits_pb8_warning() {
 
 #[test]
 fn unknown_dsc_max_frl_rate_warns() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     // dsc_max_frl_rate occupies PB7 bits [2:0]; set to 7 (out of range)
     packet[10] = (packet[10] & 0xF8) | 0x07;
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
@@ -122,7 +122,7 @@ fn unknown_dsc_max_frl_rate_warns() {
 
 #[test]
 fn unknown_dsc_max_slices_warns() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     // dsc_max_slices occupies PB8 bits [3:0]; set to 0x0F (out of range)
     packet[11] = (packet[11] & 0xF0) | 0x0F;
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
@@ -139,7 +139,7 @@ fn unknown_dsc_max_slices_warns() {
 
 #[test]
 fn reserved_bit_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[7] |= 0x01; // set reserved bit 0 of PB4
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);

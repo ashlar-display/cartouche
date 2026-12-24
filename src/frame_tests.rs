@@ -6,6 +6,7 @@ use crate::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
     PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
 };
+#[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::DynamicHdrInfoFrame;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
@@ -37,7 +38,7 @@ fn avi_variant_produces_one_packet() {
         left_bar: 0,
         right_bar: 0,
     });
-    let mut iter = frame.into_packets().value;
+    let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0x82); // AVI type code
     assert!(iter.next().is_none());
@@ -55,7 +56,7 @@ fn audio_variant_produces_one_packet() {
         lfe_playback_level: LfePlaybackLevel::NoInfo,
         downmix_inhibit: false,
     });
-    let mut iter = frame.into_packets().value;
+    let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0x84); // Audio type code
     assert!(iter.next().is_none());
@@ -76,7 +77,7 @@ fn hdr_static_variant_produces_one_packet() {
             max_fall: 400,
         }),
     });
-    let mut iter = frame.into_packets().value;
+    let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0x87); // HDR Static type code
     assert!(iter.next().is_none());
@@ -102,20 +103,20 @@ fn hdmi_forum_vsi_variant_produces_one_packet() {
         dsc_10bpc: false,
         dsc_12bpc: false,
     });
-    let mut iter = frame.into_packets().value;
+    let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0x81); // VSIF type code
     assert!(iter.next().is_none());
 }
 
 #[test]
-fn dynamic_hdr_empty_payload_yields_no_packets() {
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn dynamic_hdr_empty_payload_yields_one_packet() {
     let frame = InfoFrame::DynamicHdr(DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
-        #[cfg(any(feature = "alloc", feature = "std"))]
+        format_id: 0x7E,
         payload: vec![],
     });
-    assert!(frame.into_packets().value.next().is_none());
+    assert_eq!(frame.into_packets().unwrap().value.count(), 1);
 }
 
 #[test]
@@ -126,7 +127,8 @@ fn info_frame_dynamic_hdr_round_trip() {
         format_id: 0x0A,
         payload: original_payload.clone(),
     });
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> =
+        frame.into_packets().unwrap().value.take(100).collect();
     // 30 bytes → 2 packets (23 + 7)
     assert_eq!(packets.len(), 2);
     assert_eq!(packets[0][0], 0x20); // Dynamic HDR type code
@@ -150,7 +152,7 @@ fn unknown_variant_produces_one_packet() {
         version: 0x02,
         payload,
     };
-    let mut iter = frame.into_packets().value;
+    let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");
     assert_eq!(packet[0], 0xFE); // type code
     assert_eq!(packet[1], 0x02); // version
@@ -167,7 +169,7 @@ fn unknown_variant_checksum_is_valid() {
         version: 0x01,
         payload: [0u8; 27],
     };
-    let packet = frame.into_packets().value.next().unwrap();
+    let packet = frame.into_packets().unwrap().value.next().unwrap();
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     assert_eq!(sum, 0, "checksum must make all-bytes sum equal 0");
 }

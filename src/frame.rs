@@ -3,6 +3,7 @@ use crate::avi::AviInfoFrame;
 use crate::decoded::Decoded;
 use crate::dynamic_hdr::{DynamicHdrFragment, DynamicHdrInfoFrame, DynamicHdrIter};
 use crate::encode::{IntoPackets, SinglePacketIter};
+use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::HdrStaticInfoFrame;
 use crate::warn::Warning;
@@ -128,25 +129,25 @@ impl IntoPackets for InfoFrame {
     type Iter = InfoFrameIter;
     type Warning = Warning;
 
-    fn into_packets(self) -> Decoded<InfoFrameIter, Warning> {
-        match self {
-            InfoFrame::Avi(f) => f.into_packets().wrap(
+    fn into_packets(self) -> Result<Decoded<InfoFrameIter, Warning>, EncodeError> {
+        Ok(match self {
+            InfoFrame::Avi(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::Avi,
             ),
-            InfoFrame::Audio(f) => f.into_packets().wrap(
+            InfoFrame::Audio(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::Audio,
             ),
-            InfoFrame::HdrStatic(f) => f.into_packets().wrap(
+            InfoFrame::HdrStatic(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::HdrStatic,
             ),
-            InfoFrame::HdmiForumVsi(f) => f.into_packets().wrap(
+            InfoFrame::HdmiForumVsi(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::HdmiForumVsi,
             ),
-            InfoFrame::DynamicHdr(f) => f.into_packets().wrap(
+            InfoFrame::DynamicHdr(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Dynamic(iter)),
                 Warning::DynamicHdr,
             ),
@@ -169,7 +170,7 @@ impl IntoPackets for InfoFrame {
                     SinglePacketIter::new(packet),
                 ))))
             }
-        }
+        })
     }
 }
 

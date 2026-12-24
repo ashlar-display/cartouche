@@ -432,7 +432,10 @@ impl IntoPackets for AviInfoFrame {
     type Iter = SinglePacketIter;
     type Warning = AviWarning;
 
-    fn into_packets(self) -> crate::decoded::Decoded<SinglePacketIter, AviWarning> {
+    fn into_packets(
+        self,
+    ) -> Result<crate::decoded::Decoded<SinglePacketIter, AviWarning>, crate::error::EncodeError>
+    {
         let vic = self.vic;
         let mut hp = [0u8; 30];
         hp[0] = 0x82; // type code (AVI)
@@ -544,7 +547,7 @@ impl IntoPackets for AviInfoFrame {
                 raw: vic,
             });
         }
-        result
+        Ok(result)
     }
 }
 

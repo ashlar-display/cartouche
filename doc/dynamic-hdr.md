@@ -3,7 +3,7 @@
 Dynamic HDR (CEA-861 type code `0x20`) carries per-frame or per-scene tone-mapping
 metadata. Unlike every other InfoFrame type, the payload is variable-length and spread
 across a sequence of consecutive packets. Two format identifiers are currently decoded
-into typed structs: HDR10+ (`0x04`, ETSI TS 103 433-1) and SL-HDR (`0x02`,
+into typed structs: HDR10+ (`0x04`) and SL-HDR (`0x02`,
 ETSI TS 103 433-1 Table A.1). Unrecognised format identifiers are preserved as
 `Unknown`.
 
@@ -66,7 +66,7 @@ use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::encode::IntoPackets;
 
 let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
-let encoded = frame.into_packets();
+let encoded = frame.into_packets()?;
 for packet in encoded.value {
     transmit(&packet); // each packet is [u8; 31]
 }
@@ -76,13 +76,14 @@ for packet in encoded.value {
 
 | Variant              | Format ID | Standard                |
 |----------------------|-----------|-------------------------|
-| `Hdr10Plus(meta)`    | `0x04`    | ETSI TS 103 433-1 §6.1  |
+| `Hdr10Plus(meta)`    | `0x04`    | —                       |
 | `SlHdr(meta)`        | `0x02`    | ETSI TS 103 433-1 §A.1  |
 | `Unknown { .. }`     | any other | —                       |
 
 `Unknown` retains the raw payload bytes in `alloc`/`std` builds, making it
 re-encodable. In bare `no_std` builds the payload is not retained and
-`into_packets` yields zero packets.
+`into_packets` returns `EncodeError::PayloadNotRetained`: a decoded `Unknown` frame cannot be
+encoded there.
 
 ## Stack size
 
@@ -98,16 +99,12 @@ Top-level fields:
 | Field                                                    | Bits | Notes                                              |
 |----------------------------------------------------------|------|----------------------------------------------------|
 | `application_identifier`                                 | 8    |                                                    |
-| `application_mode`                                       | 8    | 0 = scene-based, 1 = frame-based; others warn      |
-| `scene_frame_switching_flag`                             | 1    | Present in bitstream only when `application_mode == 1` |
+| `application_mode`                                       | 8    | `ApplicationMode`: 0 = `SceneBased`; 1 = `FrameBased`, which carries the 1-bit `scene_frame_switching_flag`; others warn and decode as `Other` |
 | `targeted_system_display_maximum_luminance`              | 27   | cd/m²                                              |
-| `targeted_system_display_actual_peak_luminance_flag`     | 1    |                                                    |
-| `targeted_system_display_actual_peak_luminance`          | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
+| `targeted_system_display_actual_peak_luminance`          | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
 | `windows`                                                | —    | 1–3 windows; see `Hdr10PlusWindows`                |
-| `mastering_display_actual_peak_luminance_flag`           | 1    |                                                    |
-| `mastering_display_actual_peak_luminance`                | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
-| `color_saturation_mapping_flag`                          | 1    |                                                    |
-| `color_saturation_weight`                                | 6    | `None` when flag is `false`                        |
+| `mastering_display_actual_peak_luminance`                | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
+| `color_saturation_weight`                                | 6    | `Some` when the `color_saturation_mapping_flag` bit is set |
 
 ### `Hdr10PlusWindows`
 
@@ -133,9 +130,14 @@ Each `Hdr10PlusWindow`:
 | `average_maxrgb`                   | 17   |                                                  |
 | `distribution_maxrgb`              | —    | See `DistributionMaxrgb`                         |
 | `fraction_bright_pixels`           | 10   |                                                  |
-| `tone_mapping_flag`                | 1    |                                                  |
-| `knee_point`                       | —    | `None` when `tone_mapping_flag` is `false`; see `KneePoint` |
-| `bezier_curve_anchors`             | —    | Empty when `tone_mapping_flag` is `false`; see `BezierAnchors` |
+| `tone_mapping`                     | —    | `Some` when the `tone_mapping_flag` bit is set; see `ToneMapping` |
+
+### `ToneMapping`
+
+| Field                  | Notes               |
+|------------------------|---------------------|
+| `knee_point`           | See `KneePoint`     |
+| `bezier_curve_anchors` | See `BezierAnchors` |
 
 ### `DistributionMaxrgb`
 
@@ -175,15 +177,13 @@ Top-level fields:
 | `sl_hdr_mode_value_minus1`                    | 4    | Stored as mode − 1                           |
 | `sl_hdr_spec_major_version_idc`               | 4    |                                              |
 | `sl_hdr_spec_minor_version_idc`               | 7    |                                              |
-| `sl_hdr_cancel_flag`                          | 1    | When `true`, all parameters are cancelled and `body` is `None` |
-| `body`                                        | —    | `None` when `sl_hdr_cancel_flag` is `true`; see `SlHdrBody` |
+| `body`                                        | —    | `None` when the `sl_hdr_cancel_flag` bit is set (all parameters cancelled); see `SlHdrBody` |
 
 ### `SlHdrBody`
 
 | Field                        | Bits | Notes                                                     |
 |------------------------------|------|-----------------------------------------------------------|
 | `sl_hdr_persistence_flag`    | 1    |                                                           |
-| `sl_hdr_payload_mode`        | 3    | 0 = tone-mapping, 1 = luminance/colour mapping; others warn |
 | `original_picture_info`      | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `target_picture_info`        | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `src_mdcv_info`              | —    | `None` when not present; see `SlHdrMdcvInfo`              |
@@ -238,9 +238,7 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 
 | Field                       | Bits | Notes                                                         |
 |-----------------------------|------|---------------------------------------------------------------|
-| `lm_uniform_sampling_flag`  | 1    | When `true`, `luminance_mapping.x` is absent from the bitstream and holds zeros |
 | `luminance_mapping`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
-| `cc_uniform_sampling_flag`  | 1    | When `true`, `colour_correction.x` is absent from the bitstream and holds zeros |
 | `colour_correction`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
 
 ### `SlHdrTable15` / `SlHdrTable127`
@@ -248,6 +246,9 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 Both tables use a `count` field (4 bits for `SlHdrTable15`, 7 bits for `SlHdrTable127`)
 and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries are
 `u8`; `SlHdrTable127` entries are `u16`.
+
+`SlHdrTable127::x` is `None` when the table is sampled uniformly: its
+`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` bit is set and no X values are sent.
 
 ## Warnings
 
@@ -261,9 +262,16 @@ dropped.
 | `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
 | `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
+| `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
 | `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
 | `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
 | `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
+
+A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
+packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that
+exceeds its table, a mode that names a variant with its own representation, or an unknown
+format's payload longer than the 2200 bytes a sequence decodes into. `DataBeyondCount { field }` means a table
+holds a non-default entry past its count, which would not be written.
 
 ## Fragment wire layout
 

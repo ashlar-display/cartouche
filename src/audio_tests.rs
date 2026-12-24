@@ -18,7 +18,7 @@ fn default_frame() -> AudioInfoFrame {
 #[test]
 fn round_trip() {
     let frame = default_frame();
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(decoded.value, frame);
@@ -26,7 +26,12 @@ fn round_trip() {
 
 #[test]
 fn checksum_mismatch_warning() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[3] = packet[3].wrapping_add(1); // corrupt the checksum byte
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
     assert!(
@@ -40,7 +45,12 @@ fn checksum_mismatch_warning() {
 
 #[test]
 fn truncated_length_is_error() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[2] = 28; // length > 27
     assert!(matches!(
         AudioInfoFrame::decode(&packet),
@@ -50,7 +60,12 @@ fn truncated_length_is_error() {
 
 #[test]
 fn reserved_bit_warning() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[4] |= 0x80; // set reserved bit 7 of PB1
     // Recompute checksum to isolate the reserved-bit warning.
     let sum: u8 = packet[..31].iter().fold(0u8, |a, &b| a.wrapping_add(b));
@@ -65,7 +80,12 @@ fn reserved_bit_warning() {
 
 #[test]
 fn unknown_lfe_playback_level_warns_and_falls_back() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     // LSV occupies PB5 bits [6:3]; set value 0x0F (15) which is out of range.
     packet[8] = (packet[8] & 0x87) | (0x0F << 3);
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
@@ -103,7 +123,7 @@ fn coding_types_round_trip() {
             coding_type: ct,
             ..default_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AudioInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.coding_type, ct);
     }
@@ -126,7 +146,7 @@ fn sample_freq_and_size_variants_round_trip() {
             sample_size: ss,
             ..default_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AudioInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.sample_freq, sf);
         assert_eq!(decoded.value.sample_size, ss);
@@ -144,7 +164,7 @@ fn lfe_playback_levels_round_trip() {
             lfe_playback_level: lsv,
             ..default_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AudioInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.lfe_playback_level, lsv);
     }
@@ -152,7 +172,12 @@ fn lfe_playback_levels_round_trip() {
 
 #[test]
 fn reserved_pb2_bits_warning() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[5] |= 0x80; // set reserved bit 7 of PB2
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -166,7 +191,12 @@ fn reserved_pb2_bits_warning() {
 
 #[test]
 fn reserved_pb3_bits_warning() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[6] |= 0x20; // set reserved bit 5 of PB3
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -180,7 +210,12 @@ fn reserved_pb3_bits_warning() {
 
 #[test]
 fn reserved_pb5_bits_warning() {
-    let mut packet = default_frame().into_packets().value.next().unwrap();
+    let mut packet = default_frame()
+        .into_packets()
+        .unwrap()
+        .value
+        .next()
+        .unwrap();
     packet[8] |= 0x01; // set reserved bit 0 of PB5
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -204,7 +239,7 @@ fn refer_to_stream_fields_round_trip() {
         lfe_playback_level: LfePlaybackLevel::NoInfo,
         downmix_inhibit: false,
     };
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(decoded.value, frame);

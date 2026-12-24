@@ -33,7 +33,7 @@ fn full_frame() -> AviInfoFrame {
 #[test]
 fn round_trip() {
     let frame = full_frame();
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = AviInfoFrame::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(decoded.value, frame);
@@ -41,7 +41,7 @@ fn round_trip() {
 
 #[test]
 fn checksum_mismatch_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[3] = packet[3].wrapping_add(1);
     let decoded = AviInfoFrame::decode(&packet).unwrap();
     assert!(
@@ -54,7 +54,7 @@ fn checksum_mismatch_warning() {
 
 #[test]
 fn truncated_length_is_error() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[2] = 28;
     assert!(matches!(
         AviInfoFrame::decode(&packet),
@@ -64,7 +64,7 @@ fn truncated_length_is_error() {
 
 #[test]
 fn reserved_bit_warning() {
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[7] |= 0x80; // set reserved bit 7 of PB4
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -87,7 +87,7 @@ fn color_format_variants_round_trip() {
             color_format: fmt,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.color_format, fmt);
     }
@@ -106,7 +106,7 @@ fn scan_info_and_colorimetry_variants_round_trip() {
             colorimetry: c,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.scan_info, scan);
         assert_eq!(decoded.value.colorimetry, c);
@@ -132,7 +132,7 @@ fn bar_info_and_aspect_ratio_variants_round_trip() {
             picture_aspect_ratio: aspect,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.bar_info, bar);
         assert_eq!(decoded.value.picture_aspect_ratio, aspect);
@@ -164,7 +164,7 @@ fn quantization_and_scaling_variants_round_trip() {
             non_uniform_scaling: sc,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.rgb_quantization, rgb_q);
         assert_eq!(decoded.value.ycc_quantization, ycc_q);
@@ -185,7 +185,7 @@ fn it_content_type_variants_round_trip() {
             it_content_type: cn,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.it_content_type, cn);
     }
@@ -208,7 +208,7 @@ fn extended_colorimetry_variants_round_trip() {
             extended_colorimetry: ec,
             ..full_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = AviInfoFrame::decode(&packet).unwrap();
         assert_eq!(decoded.value.extended_colorimetry, ec);
     }
@@ -217,7 +217,7 @@ fn extended_colorimetry_variants_round_trip() {
 #[test]
 fn unknown_scan_info_warns() {
     // S = 0b11 is reserved; decode should warn and fall back to NoData.
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[4] = (packet[4] & !0x03) | 0x03; // set S[1:0] = 0b11
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -235,7 +235,7 @@ fn unknown_scan_info_warns() {
 #[test]
 fn unknown_color_format_warns() {
     // Y[2:0] = 0b101 (5) is not a defined ColorFormat.
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[4] = (packet[4] & !0xE0) | (5u8 << 5);
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -253,7 +253,7 @@ fn unknown_color_format_warns() {
 #[test]
 fn unknown_rgb_quantization_warns() {
     // Q[1:0] = 0b11 is reserved.
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[6] = (packet[6] & !0x0C) | 0x0C; // set Q[1:0] = 0b11
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -271,7 +271,7 @@ fn unknown_rgb_quantization_warns() {
 #[test]
 fn unknown_ycc_quantization_warns() {
     // YQ[1:0] = 0b10 is reserved.
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[8] = (packet[8] & !0xC0) | 0x80; // set YQ[1:0] = 0b10
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -292,7 +292,7 @@ fn unknown_ycc_quantization_warns() {
 #[test]
 fn unknown_picture_aspect_ratio_warns() {
     // M[1:0] = 0b11 is reserved; decode should warn and fall back to NoData.
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[5] = (packet[5] & !0x30) | 0x30; // set M[1:0] = 0b11
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -318,7 +318,7 @@ fn vic_out_of_range_warns_on_encode() {
         vic: 200,
         ..full_frame()
     };
-    let mut encoded = frame.into_packets();
+    let mut encoded = frame.into_packets().unwrap();
     assert!(encoded.iter_warnings().any(|w| matches!(
         w,
         AviWarning::UnknownEnumValue {
@@ -334,7 +334,7 @@ fn vic_out_of_range_warns_on_encode() {
 #[test]
 fn short_packet_leaves_bar_data_zeroed() {
     // Encode a minimal packet with length=5 (no bar data).
-    let mut packet = full_frame().into_packets().value.next().unwrap();
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[2] = 5;
     // Recompute checksum.
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));

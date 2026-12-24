@@ -1,5 +1,5 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
 // SL-HDR metadata types (ETSI TS 103 433-1 Table A.1)
@@ -9,6 +9,8 @@ use crate::warn::DynamicHdrWarning;
 /// `0x02`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SlHdrMetadata {
     /// `itu_t_t35_country_code` (8 bits).
     pub itu_t_t35_country_code: u8,
@@ -22,21 +24,19 @@ pub struct SlHdrMetadata {
     pub sl_hdr_spec_major_version_idc: u8,
     /// `sl_hdr_spec_minor_version_idc` (7 bits).
     pub sl_hdr_spec_minor_version_idc: u8,
-    /// When `true`, all SL-HDR parameters are cancelled and `body` is `None`.
-    pub sl_hdr_cancel_flag: bool,
-    /// Present only when `sl_hdr_cancel_flag` is `false`.
+    /// The parameter block. `None` when `sl_hdr_cancel_flag` is set: all
+    /// SL-HDR parameters are cancelled.
     pub body: Option<SlHdrBody>,
 }
 
-/// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is `false`.
+/// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is not set.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SlHdrBody {
     /// `sl_hdr_persistence_flag`.
     pub sl_hdr_persistence_flag: bool,
-    /// `sl_hdr_payload_mode` (3 bits): 0 = tone-mapping, 1 = luminance/colour
-    /// mapping.
-    pub sl_hdr_payload_mode: u8,
     /// Present when `original_picture_info_present_flag` is set.
     pub original_picture_info: Option<SlHdrPictureInfo>,
     /// Present when `target_picture_info_present_flag` is set.
@@ -49,7 +49,7 @@ pub struct SlHdrBody {
     pub chroma_to_luma_injection: [u16; 2],
     /// `k_coefficient_value[0..3]` (3 × 8 bits).
     pub k_coefficient_values: [u8; 3],
-    /// Mode-dependent payload data.
+    /// Mode-dependent payload data. Its variant is what `sl_hdr_payload_mode` says.
     pub payload: SlHdrPayload,
     /// Raw extension bytes, present when `sl_hdr_extension_present_flag` was
     /// set. Only retained in `alloc`/`std` builds.
@@ -111,6 +111,22 @@ pub enum SlHdrPayload {
     Unknown(u8),
 }
 
+/// `sl_hdr_payload_mode` of the tone-mapping tables.
+const PAYLOAD_MODE_TONE_MAPPING: u8 = 0;
+/// `sl_hdr_payload_mode` of the luminance/colour mapping tables.
+const PAYLOAD_MODE_LUMINANCE_MAPPING: u8 = 1;
+
+impl SlHdrPayload {
+    /// The `sl_hdr_payload_mode` written for this payload.
+    fn mode(&self) -> u8 {
+        match self {
+            Self::Mode0(_) => PAYLOAD_MODE_TONE_MAPPING,
+            Self::Mode1(_) => PAYLOAD_MODE_LUMINANCE_MAPPING,
+            Self::Unknown(mode) => *mode,
+        }
+    }
+}
+
 /// Tone-mapping payload (`sl_hdr_payload_mode == 0`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -135,15 +151,11 @@ pub struct SlHdrMode0 {
 /// Luminance/colour mapping payload (`sl_hdr_payload_mode == 1`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SlHdrMode1 {
-    /// `lm_uniform_sampling_flag`. When `true`, `luminance_mapping.x` is not
-    /// present in the bitstream and holds zeros.
-    pub lm_uniform_sampling_flag: bool,
     /// Luminance mapping table (up to 127 entries; count is 7 bits).
     pub luminance_mapping: SlHdrTable127,
-    /// `cc_uniform_sampling_flag`. When `true`, `colour_correction.x` is not
-    /// present in the bitstream and holds zeros.
-    pub cc_uniform_sampling_flag: bool,
     /// Colour correction table (up to 127 entries; count is 7 bits).
     pub colour_correction: SlHdrTable127,
 }
@@ -162,14 +174,14 @@ pub struct SlHdrTable15 {
 
 /// A table of up to 127 (x, y) u16 pairs.
 ///
-/// X values are absent from the bitstream (and zeroed here) when the
-/// corresponding `*_uniform_sampling_flag` is `true`.
+/// X values are absent from the bitstream, and `x` is `None`, when the table is sampled
+/// uniformly (`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` set).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlHdrTable127 {
     /// Number of valid entries (up to 127).
     pub count: u8,
-    /// X values; only `x[..count]` is valid.
-    pub x: [u16; 127],
+    /// X values; only `x[..count]` is valid. `None` for uniform sampling.
+    pub x: Option<[u16; 127]>,
     /// Y values; only `y[..count]` is valid.
     pub y: [u16; 127],
 }
@@ -178,7 +190,7 @@ impl Default for SlHdrTable127 {
     fn default() -> Self {
         Self {
             count: 0,
-            x: [0u16; 127],
+            x: None,
             y: [0u16; 127],
         }
     }
@@ -224,9 +236,8 @@ impl SlHdrMetadata {
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
         let sl_hdr_spec_major_version_idc = r.read_u8(4)?;
         let sl_hdr_spec_minor_version_idc = r.read_u8(7)?;
-        let sl_hdr_cancel_flag = r.read_bool()?;
-
-        let body = if sl_hdr_cancel_flag {
+        // sl_hdr_cancel_flag
+        let body = if r.read_bool()? {
             None
         } else {
             Some(Self::decode_body(&mut r, push_warning)?)
@@ -239,7 +250,6 @@ impl SlHdrMetadata {
             sl_hdr_mode_value_minus1,
             sl_hdr_spec_major_version_idc,
             sl_hdr_spec_minor_version_idc,
-            sl_hdr_cancel_flag,
             body,
         })
     }
@@ -306,8 +316,8 @@ impl SlHdrMetadata {
         }
 
         let payload = match sl_hdr_payload_mode {
-            0 => SlHdrPayload::Mode0(Self::decode_mode0(r)?),
-            1 => SlHdrPayload::Mode1(Self::decode_mode1(r)?),
+            PAYLOAD_MODE_TONE_MAPPING => SlHdrPayload::Mode0(Self::decode_mode0(r)?),
+            PAYLOAD_MODE_LUMINANCE_MAPPING => SlHdrPayload::Mode1(Self::decode_mode1(r)?),
             other => {
                 push_warning(DynamicHdrWarning::UnknownEnumValue {
                     field: "sl_hdr_payload_mode",
@@ -344,11 +354,11 @@ impl SlHdrMetadata {
             for _ in 0..length {
                 r.read_u8(8)?;
             }
+            push_warning(DynamicHdrWarning::DataNotRetained { field: "extension" });
         }
 
         Ok(SlHdrBody {
             sl_hdr_persistence_flag,
-            sl_hdr_payload_mode,
             original_picture_info,
             target_picture_info,
             src_mdcv_info,
@@ -399,59 +409,69 @@ impl SlHdrMetadata {
     }
 
     fn decode_mode1(r: &mut BitReader<'_>) -> Result<SlHdrMode1, DecodeError> {
-        let lm_uniform_sampling_flag = r.read_bool()?;
-        let lm_count = r.read_u8(7)?;
-        let mut luminance_mapping = SlHdrTable127 {
-            count: lm_count,
-            ..Default::default()
-        };
-        for i in 0..lm_count as usize {
-            if !lm_uniform_sampling_flag {
-                luminance_mapping.x[i] = r.read_u16(16)?;
-            }
-            luminance_mapping.y[i] = r.read_u16(16)?;
-        }
-
-        let cc_uniform_sampling_flag = r.read_bool()?;
-        let cc_count = r.read_u8(7)?;
-        let mut colour_correction = SlHdrTable127 {
-            count: cc_count,
-            ..Default::default()
-        };
-        for i in 0..cc_count as usize {
-            if !cc_uniform_sampling_flag {
-                colour_correction.x[i] = r.read_u16(16)?;
-            }
-            colour_correction.y[i] = r.read_u16(16)?;
-        }
+        let luminance_mapping = Self::decode_table127(r)?;
+        let colour_correction = Self::decode_table127(r)?;
 
         Ok(SlHdrMode1 {
-            lm_uniform_sampling_flag,
             luminance_mapping,
-            cc_uniform_sampling_flag,
             colour_correction,
+        })
+    }
+
+    /// One mode-1 table: its uniform sampling flag, its count and its entries.
+    fn decode_table127(r: &mut BitReader<'_>) -> Result<SlHdrTable127, DecodeError> {
+        let uniform_sampling_flag = r.read_bool()?;
+        let count = r.read_u8(7)?;
+        let mut x = [0u16; 127];
+        let mut y = [0u16; 127];
+        for i in 0..count as usize {
+            if !uniform_sampling_flag {
+                x[i] = r.read_u16(16)?;
+            }
+            y[i] = r.read_u16(16)?;
+        }
+        Ok(SlHdrTable127 {
+            count,
+            x: (!uniform_sampling_flag).then_some(x),
+            y,
         })
     }
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf`.
-    pub(crate) fn encode(&self) -> ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize) {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
+    /// value cannot be written.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.itu_t_t35_country_code, 8);
         w.write_u16(self.terminal_provider_code, 16);
         w.write_u8(self.terminal_provider_oriented_code_message_idc, 8);
-        w.write_u8(self.sl_hdr_mode_value_minus1, 4);
-        w.write_u8(self.sl_hdr_spec_major_version_idc, 4);
-        w.write_u8(self.sl_hdr_spec_minor_version_idc, 7);
-        w.write_bool(self.sl_hdr_cancel_flag);
+        w.write_field(
+            "sl_hdr_mode_value_minus1",
+            self.sl_hdr_mode_value_minus1.into(),
+            4,
+        );
+        w.write_field(
+            "sl_hdr_spec_major_version_idc",
+            self.sl_hdr_spec_major_version_idc.into(),
+            4,
+        );
+        w.write_field(
+            "sl_hdr_spec_minor_version_idc",
+            self.sl_hdr_spec_minor_version_idc.into(),
+            7,
+        );
+        w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
             Self::encode_body(&mut w, body);
         }
 
-        w.finish()
+        match w.error {
+            Some(error) => Err(error),
+            None => Ok(w.finish()),
+        }
     }
 
     fn encode_body(w: &mut BitWriter, body: &SlHdrBody) {
@@ -463,7 +483,13 @@ impl SlHdrMetadata {
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
-        w.write_u8(body.sl_hdr_payload_mode, 3);
+        // The two defined modes have their own variants.
+        if let SlHdrPayload::Unknown(PAYLOAD_MODE_TONE_MAPPING | PAYLOAD_MODE_LUMINANCE_MAPPING) =
+            body.payload
+        {
+            w.reject("sl_hdr_payload_mode");
+        }
+        w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
 
         if let Some(ref info) = body.original_picture_info {
             w.write_u8(info.primaries, 8);
@@ -506,9 +532,12 @@ impl SlHdrMetadata {
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         if let Some(ref ext) = body.extension {
-            w.write_u8(ext.extension_6bits, 6);
-            w.write_u16(ext.data.len() as u16, 10);
-            for &byte in ext.data.iter() {
+            w.write_field("extension_6bits", ext.extension_6bits.into(), 6);
+            // A 10-bit length. Longer data is not written: it would overrun the buffer.
+            let length = u32::try_from(ext.data.len()).unwrap_or(u32::MAX);
+            w.write_field("extension.data", length, 10);
+            let fits = length >> 10 == 0;
+            for &byte in ext.data.iter().filter(|_| fits) {
                 w.write_u8(byte, 8);
             }
         }
@@ -520,34 +549,52 @@ impl SlHdrMetadata {
         w.write_u8(m.shadow_gain_control, 8);
         w.write_u8(m.highlight_gain_control, 8);
         w.write_u8(m.mid_tone_width_adjustment_factor, 8);
-        w.write_u8(m.tone_mapping_output_fine_tuning.count, 4);
-        w.write_u8(m.saturation_gain.count, 4);
-        for i in 0..m.tone_mapping_output_fine_tuning.count as usize {
+        let tuning = &m.tone_mapping_output_fine_tuning;
+        let tuning_count = w.write_count(
+            "tone_mapping_output_fine_tuning.count",
+            tuning.count,
+            4,
+            tuning.x.len(),
+        );
+        let gain = &m.saturation_gain;
+        let gain_count = w.write_count("saturation_gain.count", gain.count, 4, gain.x.len());
+        w.require_empty(
+            "tone_mapping_output_fine_tuning.x",
+            &tuning.x[tuning_count..],
+        );
+        w.require_empty(
+            "tone_mapping_output_fine_tuning.y",
+            &tuning.y[tuning_count..],
+        );
+        w.require_empty("saturation_gain.x", &gain.x[gain_count..]);
+        w.require_empty("saturation_gain.y", &gain.y[gain_count..]);
+        for i in 0..tuning_count {
             w.write_u8(m.tone_mapping_output_fine_tuning.x[i], 8);
             w.write_u8(m.tone_mapping_output_fine_tuning.y[i], 8);
         }
-        for i in 0..m.saturation_gain.count as usize {
+        for i in 0..gain_count {
             w.write_u8(m.saturation_gain.x[i], 8);
             w.write_u8(m.saturation_gain.y[i], 8);
         }
     }
 
     fn encode_mode1(w: &mut BitWriter, m: &SlHdrMode1) {
-        w.write_bool(m.lm_uniform_sampling_flag);
-        w.write_u8(m.luminance_mapping.count, 7);
-        for i in 0..m.luminance_mapping.count as usize {
-            if !m.lm_uniform_sampling_flag {
-                w.write_u16(m.luminance_mapping.x[i], 16);
-            }
-            w.write_u16(m.luminance_mapping.y[i], 16);
+        Self::encode_table127(w, &m.luminance_mapping);
+        Self::encode_table127(w, &m.colour_correction);
+    }
+
+    fn encode_table127(w: &mut BitWriter, table: &SlHdrTable127) {
+        w.write_bool(table.x.is_none()); // uniform sampling flag
+        let count = w.write_count("table.count", table.count, 7, table.y.len());
+        if let Some(ref x) = table.x {
+            w.require_empty("table.x", &x[count..]);
         }
-        w.write_bool(m.cc_uniform_sampling_flag);
-        w.write_u8(m.colour_correction.count, 7);
-        for i in 0..m.colour_correction.count as usize {
-            if !m.cc_uniform_sampling_flag {
-                w.write_u16(m.colour_correction.x[i], 16);
+        w.require_empty("table.y", &table.y[count..]);
+        for i in 0..count {
+            if let Some(ref x) = table.x {
+                w.write_u16(x[i], 16);
             }
-            w.write_u16(m.colour_correction.y[i], 16);
+            w.write_u16(table.y[i], 16);
         }
     }
 }
@@ -567,10 +614,20 @@ const _: () = {
 
     impl Serialize for SlHdrTable127 {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            // Only the `count` entries are written, so anything else would be lost.
             let n = self.count as usize;
+            let past_count = |values: &[u16]| values.iter().skip(n).any(|&v| v != 0);
+            if n > self.y.len()
+                || past_count(&self.y)
+                || self.x.as_ref().is_some_and(|x| past_count(x))
+            {
+                return Err(serde::ser::Error::custom(
+                    "SlHdrTable127: count exceeds the table, or entries lie past it",
+                ));
+            }
             let mut st = s.serialize_struct("SlHdrTable127", 3)?;
             st.serialize_field("count", &self.count)?;
-            st.serialize_field("x", &&self.x[..n])?;
+            st.serialize_field("x", &self.x.as_ref().map(|x| &x[..n]))?;
             st.serialize_field("y", &&self.y[..n])?;
             st.end()
         }
@@ -626,12 +683,33 @@ const _: () = {
                 fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
                     f.write_str("struct SlHdrTable127")
                 }
+                /// A positional format gives the fields in order, without names.
+                fn visit_seq<A: SeqAccess<'de>>(
+                    self,
+                    mut seq: A,
+                ) -> Result<SlHdrTable127, A::Error> {
+                    let count = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("count"))?;
+                    let x: Option<Arr127> = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("x"))?;
+                    let y: Arr127 = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("y"))?;
+                    Ok(SlHdrTable127 {
+                        count,
+                        x: x.map(|x| x.0),
+                        y: y.0,
+                    })
+                }
+
                 fn visit_map<V: MapAccess<'de>>(
                     self,
                     mut map: V,
                 ) -> Result<SlHdrTable127, V::Error> {
                     let mut count: Option<u8> = None;
-                    let mut x: Option<Arr127> = None;
+                    let mut x: Option<Option<Arr127>> = None;
                     let mut y: Option<Arr127> = None;
                     while let Some(key) = map.next_key()? {
                         match key {
@@ -651,7 +729,7 @@ const _: () = {
                     let y = y.ok_or_else(|| de::Error::missing_field("y"))?;
                     Ok(SlHdrTable127 {
                         count,
-                        x: x.0,
+                        x: x.map(|x| x.0),
                         y: y.0,
                     })
                 }

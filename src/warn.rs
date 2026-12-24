@@ -161,6 +161,11 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// Data was decoded past but not kept, because this build has no `alloc` to hold it.
+    DataNotRetained {
+        /// Name of the field.
+        field: &'static str,
+    },
     /// A packet's `seq_num` field did not equal its position in the slice.
     ///
     /// `index` is the packet's zero-based position in the `packets` slice passed to

@@ -1,8 +1,8 @@
 use super::*;
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::hdr10plus::{
-    ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, Hdr10PlusWindow, Hdr10PlusWindows,
-    KneePoint,
+    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusWindow,
+    Hdr10PlusWindows, KneePoint, ToneMapping,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::slhdr::SlHdrExtension;
@@ -237,6 +237,8 @@ fn decode_sequence_empty_returns_error() {
 fn decode_sequence_single_packet_unknown_format() {
     let packet = make_packet(0, 23, 0xFF, &[0xAAu8; 23]);
     let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+    // Without `alloc` the payload is not kept, which is warned about.
+    #[cfg(any(feature = "alloc", feature = "std"))]
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(
         decoded.value,
@@ -253,6 +255,10 @@ fn decode_sequence_multi_packet_payload_assembled() {
     let p0 = make_packet(0, 46, 0xFF, &[0xAAu8; 23]);
     let p1 = make_packet(1, 46, 0xFF, &[0xBBu8; 23]);
     let decoded = DynamicHdrInfoFrame::decode_sequence(&[p0, p1]).unwrap();
+    // Without `alloc` the payload is not kept, which is warned about.
+    #[cfg(not(any(feature = "alloc", feature = "std")))]
+    assert!(decoded.iter_warnings().next().is_some());
+    #[cfg(any(feature = "alloc", feature = "std"))]
     assert!(decoded.iter_warnings().next().is_none());
     #[cfg(any(feature = "alloc", feature = "std"))]
     {
@@ -353,10 +359,10 @@ fn decode_sequence_unknown_payload_roundtrip() {
         payload: original_payload.clone(),
     };
 
-    let encoded = frame.into_packets();
+    let encoded = frame.into_packets().unwrap();
     assert!(encoded.iter_warnings().next().is_none());
 
-    let packets: alloc::vec::Vec<[u8; 31]> = encoded.value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> = encoded.value.take(100).collect();
     assert_eq!(packets.len(), 3);
 
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
@@ -425,10 +431,10 @@ fn into_packets_seq_nums_sequential() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0u8; 50],
     };
-    for (expected_seq, packet) in frame.into_packets().value.enumerate() {
+    for (expected_seq, packet) in frame.into_packets().unwrap().value.enumerate() {
         assert_eq!(packet[4], expected_seq as u8);
     }
 }
@@ -440,10 +446,10 @@ fn into_packets_total_bytes_consistent() {
 
     let payload_len: u16 = 50;
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0u8; payload_len as usize],
     };
-    for packet in frame.into_packets().value {
+    for packet in frame.into_packets().unwrap().value {
         let tb = u16::from_le_bytes([packet[5], packet[6]]);
         assert_eq!(tb, payload_len);
     }
@@ -455,10 +461,10 @@ fn into_packets_all_checksums_valid() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0xABu8; 50],
     };
-    for packet in frame.into_packets().value {
+    for packet in frame.into_packets().unwrap().value {
         let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
         assert_eq!(sum, 0, "packet checksum must make all-bytes sum equal 0");
     }
@@ -471,10 +477,11 @@ fn into_packets_final_partial_chunk() {
 
     // 24 bytes → 2 packets: first full (23 bytes), second partial (1 byte).
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0xFFu8; 24],
     };
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> =
+        frame.into_packets().unwrap().value.take(100).collect();
     assert_eq!(packets.len(), 2);
     // length field = 4 + chunk_len
     assert_eq!(packets[0][2], 4 + 23);
@@ -486,15 +493,15 @@ fn into_packets_final_partial_chunk() {
 }
 
 #[test]
-fn into_packets_empty_payload_yields_no_packets() {
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn into_packets_empty_payload_yields_one_packet() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
-        #[cfg(any(feature = "alloc", feature = "std"))]
+        format_id: 0x7E,
         payload: alloc::vec![],
     };
-    assert!(frame.into_packets().value.next().is_none());
+    assert_eq!(frame.into_packets().unwrap().value.count(), 1);
 }
 
 // --- Hdr10PlusMetadata::decode tests ---
@@ -586,10 +593,10 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
 
     let expected = Hdr10PlusMetadata {
         application_identifier: 0x02,
-        application_mode: 0x01,
-        scene_frame_switching_flag: true,
+        application_mode: ApplicationMode::FrameBased {
+            scene_frame_switching_flag: true,
+        },
         targeted_system_display_maximum_luminance: 2000,
-        targeted_system_display_actual_peak_luminance_flag: true,
         targeted_system_display_actual_peak_luminance: Some(ActualPeakLuminance {
             num_rows: 2,
             num_cols: 2,
@@ -614,21 +621,20 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
                     average_maxrgb: 500,
                     distribution_maxrgb: dist,
                     fraction_bright_pixels: 512,
-                    tone_mapping_flag: true,
-                    knee_point: Some(KneePoint { x: 100, y: 200 }),
-                    bezier_curve_anchors: bezier,
+                    tone_mapping: Some(ToneMapping {
+                        knee_point: KneePoint { x: 100, y: 200 },
+                        bezier_curve_anchors: bezier,
+                    }),
                 },
                 Hdr10PlusWindow::default(),
                 Hdr10PlusWindow::default(),
             ],
         },
-        mastering_display_actual_peak_luminance_flag: true,
         mastering_display_actual_peak_luminance: Some(ActualPeakLuminance {
             num_rows: 1,
             num_cols: 1,
             entries: mast_entries,
         }),
-        color_saturation_mapping_flag: true,
         color_saturation_weight: Some(42),
     };
     (payload, expected)
@@ -650,7 +656,7 @@ fn hdr10plus_full_fields_round_trip() {
     use crate::encode::IntoPackets;
     let (_, original) = make_full_hdr10plus_payload();
     let frame = DynamicHdrInfoFrame::Hdr10Plus(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::Hdr10Plus(meta) => assert_eq!(meta, original),
@@ -695,10 +701,8 @@ fn make_minimal_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) 
 
     let expected = Hdr10PlusMetadata {
         application_identifier: 0x01,
-        application_mode: 0x00,
-        scene_frame_switching_flag: false,
+        application_mode: ApplicationMode::SceneBased,
         targeted_system_display_maximum_luminance: 1000,
-        targeted_system_display_actual_peak_luminance_flag: false,
         targeted_system_display_actual_peak_luminance: None,
         windows: Hdr10PlusWindows {
             count: 1,
@@ -708,9 +712,7 @@ fn make_minimal_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) 
                 Hdr10PlusWindow::default(),
             ],
         },
-        mastering_display_actual_peak_luminance_flag: false,
         mastering_display_actual_peak_luminance: None,
-        color_saturation_mapping_flag: false,
         color_saturation_weight: None,
     };
     (payload, expected)
@@ -846,7 +848,7 @@ fn hdr10plus_round_trip() {
     let frame = DynamicHdrInfoFrame::Hdr10Plus(original.clone());
 
     // Encode to packets then decode back.
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -963,10 +965,8 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 1,
         sl_hdr_spec_minor_version_idc: 0,
-        sl_hdr_cancel_flag: false,
         body: Some(SlHdrBody {
             sl_hdr_persistence_flag: true,
-            sl_hdr_payload_mode: 0,
             original_picture_info: Some(SlHdrPictureInfo {
                 primaries: 1,
                 max_luminance: 1000,
@@ -1016,7 +1016,7 @@ fn slhdr_full_body_round_trip() {
     use crate::encode::IntoPackets;
     let (_, original) = make_slhdr_full_body_payload();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1088,7 +1088,6 @@ fn make_slhdr_mode0_payload() -> alloc::vec::Vec<u8> {
 fn slhdr_cancel_flag_produces_no_body() {
     let payload = make_slhdr_cancelled_payload();
     let meta = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
-    assert!(meta.sl_hdr_cancel_flag);
     assert!(meta.body.is_none());
 }
 
@@ -1100,7 +1099,7 @@ fn slhdr_cancelled_round_trip() {
     let payload = make_slhdr_cancelled_payload();
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1155,7 +1154,7 @@ fn slhdr_unknown_payload_mode_warning() {
     // Encoding must not panic and must round-trip the struct.
     use crate::encode::IntoPackets;
     let frame = DynamicHdrInfoFrame::SlHdr(meta.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(re_meta) => assert_eq!(re_meta.body, meta.body),
@@ -1214,7 +1213,7 @@ fn slhdr_extension_round_trip() {
     assert_eq!(ext.data, alloc::vec![0xAB, 0xCD]);
 
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1227,9 +1226,7 @@ fn slhdr_extension_round_trip() {
 fn slhdr_mode0_decode() {
     let payload = make_slhdr_mode0_payload();
     let meta = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
-    assert!(!meta.sl_hdr_cancel_flag);
     let body = meta.body.as_ref().unwrap();
-    assert_eq!(body.sl_hdr_payload_mode, 0);
     match &body.payload {
         SlHdrPayload::Mode0(m) => {
             assert_eq!(m.tone_mapping_input_signal_black_level_offset, 10);
@@ -1321,20 +1318,19 @@ fn slhdr_mode1_alt_sampling_round_trip() {
     let body = original.body.as_ref().unwrap();
     match &body.payload {
         SlHdrPayload::Mode1(m) => {
-            assert!(m.lm_uniform_sampling_flag);
+            assert!(m.luminance_mapping.x.is_none());
             assert_eq!(m.luminance_mapping.count, 2);
             assert_eq!(m.luminance_mapping.y[0], 100);
             assert_eq!(m.luminance_mapping.y[1], 200);
-            assert!(!m.cc_uniform_sampling_flag);
             assert_eq!(m.colour_correction.count, 1);
-            assert_eq!(m.colour_correction.x[0], 300);
+            assert_eq!(m.colour_correction.x.unwrap()[0], 300);
             assert_eq!(m.colour_correction.y[0], 400);
         }
         other => panic!("expected Mode1, got {other:?}"),
     }
 
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1398,7 +1394,7 @@ fn slhdr_mode1_round_trip() {
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
 
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -1416,7 +1412,7 @@ fn slhdr_mode0_round_trip() {
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
 
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -1449,12 +1445,13 @@ fn hdr10plus_max_size_encode_no_panic() {
             percentages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
             percentiles: [0xFFFF; 15],
         },
-        tone_mapping_flag: true,
-        knee_point: Some(KneePoint { x: 0xFFF, y: 0xFFF }),
-        bezier_curve_anchors: BezierAnchors {
-            count: 9,
-            anchors: [0x3FF; 9],
-        },
+        tone_mapping: Some(ToneMapping {
+            knee_point: KneePoint { x: 0xFFF, y: 0xFFF },
+            bezier_curve_anchors: BezierAnchors {
+                count: 9,
+                anchors: [0x3FF; 9],
+            },
+        }),
         maxscl: [0x1FFFF; 3],
         average_maxrgb: 0x1FFFF,
         fraction_bright_pixels: 0x3FF,
@@ -1463,24 +1460,22 @@ fn hdr10plus_max_size_encode_no_panic() {
 
     let meta = Hdr10PlusMetadata {
         application_identifier: 4,
-        application_mode: 1,
-        scene_frame_switching_flag: true,
+        application_mode: ApplicationMode::FrameBased {
+            scene_frame_switching_flag: true,
+        },
         targeted_system_display_maximum_luminance: 0x07FF_FFFF,
-        targeted_system_display_actual_peak_luminance_flag: true,
         targeted_system_display_actual_peak_luminance: Some(make_apl()),
         windows: Hdr10PlusWindows {
             count: 3,
             windows: [make_window(), make_window(), make_window()],
         },
-        mastering_display_actual_peak_luminance_flag: true,
         mastering_display_actual_peak_luminance: Some(make_apl()),
-        color_saturation_mapping_flag: true,
         color_saturation_weight: Some(0x3F),
     };
 
     let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
     // Must not panic.
-    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
 }
 
 /// Regression for fuzz crash: encode a maximally-populated SL-HDR mode-1 frame
@@ -1494,7 +1489,7 @@ fn slhdr_max_size_encode_no_panic() {
     // 127-entry mode-1 tables, both non-uniform (x + y per entry).
     let make_table = || SlHdrTable127 {
         count: 127,
-        x: [0xFFFF; 127],
+        x: Some([0xFFFF; 127]),
         y: [0xFFFF; 127],
     };
 
@@ -1521,14 +1516,11 @@ fn slhdr_max_size_encode_no_panic() {
             extension_6bits: 0x3F,
             data: alloc::vec![0xAB; 1023],
         }),
-        sl_hdr_payload_mode: 1,
         matrix_coefficient_values: [0xFFFF; 4],
         chroma_to_luma_injection: [0xFFFF; 2],
         k_coefficient_values: [0xFF; 3],
         payload: SlHdrPayload::Mode1(SlHdrMode1 {
-            lm_uniform_sampling_flag: false,
             luminance_mapping: make_table(),
-            cc_uniform_sampling_flag: false,
             colour_correction: make_table(),
         }),
     };
@@ -1540,13 +1532,12 @@ fn slhdr_max_size_encode_no_panic() {
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 0,
         sl_hdr_spec_minor_version_idc: 0,
-        sl_hdr_cancel_flag: false,
         body: Some(body),
     };
 
     let frame = DynamicHdrInfoFrame::SlHdr(meta);
     // Must not panic.
-    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().value.collect();
+    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
 }
 
 // ---------------------------------------------------------------------------
@@ -1557,7 +1548,72 @@ fn slhdr_max_size_encode_no_panic() {
 mod serde_tests {
     use super::*;
 
+    // -- Data written by an earlier release ----------------------------------
+
+    /// A removed field is refused: reading past it would drop what it said.
+    #[test]
+    fn a_field_the_type_no_longer_has_is_refused() {
+        let meta = SlHdrMetadata {
+            itu_t_t35_country_code: 0xB5,
+            terminal_provider_code: 0x003C,
+            terminal_provider_oriented_code_message_idc: 0x01,
+            sl_hdr_mode_value_minus1: 0,
+            sl_hdr_spec_major_version_idc: 1,
+            sl_hdr_spec_minor_version_idc: 0,
+            body: None,
+        };
+        let mut old = serde_json::to_value(&meta).unwrap();
+        old["sl_hdr_cancel_flag"] = true.into();
+        assert!(serde_json::from_value::<SlHdrMetadata>(old).is_err());
+
+        let mut window = serde_json::to_value(Hdr10PlusWindow::default()).unwrap();
+        window["tone_mapping_flag"] = false.into();
+        assert!(serde_json::from_value::<Hdr10PlusWindow>(window).is_err());
+
+        /// `value` with a field it does not have must not deserialize.
+        fn refuses<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) {
+            let mut json = serde_json::to_value(value).unwrap();
+            json["gone"] = true.into();
+            assert!(serde_json::from_value::<T>(json).is_err());
+        }
+        let (_, meta) = make_full_hdr10plus_payload();
+        refuses(&meta);
+        let (_, meta) = make_slhdr_full_body_payload();
+        refuses(&meta.body.unwrap());
+        refuses(&SlHdrMode1::default());
+    }
+
     // -- SlHdrTable127 (manual impl) ----------------------------------------
+
+    /// A positional format hands the fields over as a sequence.
+    #[test]
+    fn slhdr_table127_reads_from_a_sequence() {
+        let table: SlHdrTable127 = serde_json::from_str("[1,[5],[6]]").unwrap();
+        assert_eq!((table.count, table.x.unwrap()[0], table.y[0]), (1, 5, 6));
+        let uniform: SlHdrTable127 = serde_json::from_str("[1,null,[6]]").unwrap();
+        assert!(uniform.x.is_none());
+        for short in ["[]", "[1]", "[1,null]"] {
+            assert!(serde_json::from_str::<SlHdrTable127>(short).is_err());
+        }
+    }
+
+    #[test]
+    fn slhdr_table127_that_would_lose_data_does_not_serialize() {
+        let full = SlHdrTable127 {
+            count: 127,
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&full).is_ok());
+
+        let mut too_many = SlHdrTable127 {
+            count: 200,
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&too_many).is_err());
+        too_many.count = 1;
+        too_many.y[1] = 9;
+        assert!(serde_json::to_string(&too_many).is_err());
+    }
 
     #[test]
     fn slhdr_table127_round_trip() {
@@ -1565,9 +1621,9 @@ mod serde_tests {
             count: 3,
             ..SlHdrTable127::default()
         };
-        table.x[0] = 100;
-        table.x[1] = 200;
-        table.x[2] = 300;
+        let mut x = [0u16; 127];
+        x[..3].copy_from_slice(&[100, 200, 300]);
+        table.x = Some(x);
         table.y[0] = 10;
         table.y[1] = 20;
         table.y[2] = 30;
@@ -1575,7 +1631,7 @@ mod serde_tests {
         let json = serde_json::to_string(&table).unwrap();
         let back: SlHdrTable127 = serde_json::from_str(&json).unwrap();
         assert_eq!(back.count, 3);
-        assert_eq!(back.x[..3], [100, 200, 300]);
+        assert_eq!(back.x.unwrap()[..3], [100, 200, 300]);
         assert_eq!(back.y[..3], [10, 20, 30]);
     }
 
@@ -1636,7 +1692,6 @@ mod serde_tests {
             sl_hdr_mode_value_minus1: 0,
             sl_hdr_spec_major_version_idc: 1,
             sl_hdr_spec_minor_version_idc: 0,
-            sl_hdr_cancel_flag: true,
             body: None,
         };
         let json = serde_json::to_string(&meta).unwrap();
@@ -1696,7 +1751,7 @@ mod serde_tests {
         let frag = DynamicHdrFragment {
             seq_num: 2,
             total_bytes: 46,
-            format_id: 0x04,
+            format_id: 0x7E,
             chunk: [0xAB; 23],
             chunk_len: 23,
         };
@@ -1725,4 +1780,531 @@ fn oversized_sequence_stays_within_the_payload_buffer() {
         }
         other => panic!("expected Unknown, got {other:?}"),
     }
+}
+
+// --- Values the bitstream cannot hold ---
+
+/// Encodes `frame` and returns the field it was refused for.
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn refused_field(frame: DynamicHdrInfoFrame) -> &'static str {
+    use crate::encode::IntoPackets;
+    match frame.into_packets().map(|_| ()) {
+        Err(crate::error::EncodeError::FieldOutOfRange { field }) => field,
+        other => panic!("expected FieldOutOfRange, got {other:?}"),
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_out_of_range_values_yield_no_packets() {
+    type Change = fn(&mut Hdr10PlusMetadata);
+    let cases: [(&str, Change); 7] = [
+        ("application_mode", |m| {
+            m.application_mode = ApplicationMode::Other(1)
+        }),
+        ("targeted_system_display_maximum_luminance", |m| {
+            m.targeted_system_display_maximum_luminance = 1 << 27
+        }),
+        ("windows.count", |m| m.windows.count = 0),
+        ("windows.count", |m| m.windows.count = 4),
+        ("maxscl", |m| m.windows.windows[0].maxscl[2] = 1 << 17),
+        ("distribution_maxrgb.count", |m| {
+            m.windows.windows[0].distribution_maxrgb.count = 16
+        }),
+        ("color_saturation_weight", |m| {
+            m.color_saturation_weight = Some(64)
+        }),
+    ];
+    for (field, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        assert_eq!(refused_field(DynamicHdrInfoFrame::Hdr10Plus(meta)), field);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn slhdr_out_of_range_values_yield_no_packets() {
+    type Change = fn(&mut SlHdrMetadata);
+    let cases: [(&str, Change); 4] = [
+        ("sl_hdr_spec_minor_version_idc", |m| {
+            m.sl_hdr_spec_minor_version_idc = 128
+        }),
+        ("sl_hdr_payload_mode", |m| {
+            m.body.as_mut().unwrap().payload = SlHdrPayload::Unknown(0)
+        }),
+        ("sl_hdr_payload_mode", |m| {
+            m.body.as_mut().unwrap().payload = SlHdrPayload::Unknown(8)
+        }),
+        ("extension.data", |m| {
+            m.body.as_mut().unwrap().extension = Some(SlHdrExtension {
+                extension_6bits: 0,
+                data: alloc::vec![0; 4000],
+            })
+        }),
+    ];
+    for (field, change) in cases {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        change(&mut meta);
+        assert_eq!(refused_field(DynamicHdrInfoFrame::SlHdr(meta)), field);
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_format_payload_longer_than_the_decoder_holds_is_refused() {
+    use crate::encode::IntoPackets;
+    let frame = |len| DynamicHdrInfoFrame::Unknown {
+        format_id: 0x7E,
+        payload: alloc::vec![0; len],
+    };
+    let longest = frame(MAX_DYNAMIC_HDR_PAYLOAD);
+    let packets: alloc::vec::Vec<[u8; 31]> = longest
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, longest);
+    assert_eq!(refused_field(frame(MAX_DYNAMIC_HDR_PAYLOAD + 1)), "payload");
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_oversized_peak_luminance_table_is_malformed() {
+    let mut w = BitWriter::new();
+    w.write_u8(0x01, 8); // application_identifier
+    w.write_u8(0x00, 8); // application_mode
+    w.write_u8(0, 2); // reserved bits
+    w.write_u32(1000, 27); // targeted_system_display_maximum_luminance
+    w.write_bool(true); // targeted_system_display_actual_peak_luminance_flag
+    w.write_u8(26, 5); // num_rows
+    w.write_u8(1, 5); // num_cols
+    for _ in 0..64 {
+        w.write_u8(0, 8);
+    }
+    let (buf, len) = w.finish();
+    assert!(matches!(
+        Hdr10PlusMetadata::decode(&buf[..len], &mut |_| {}),
+        Err(DecodeError::MalformedPayload)
+    ));
+}
+
+/// Data a count leaves out is refused rather than left out.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn data_beyond_a_count_is_refused() {
+    use crate::encode::IntoPackets;
+    type Change = fn(&mut Hdr10PlusMetadata);
+    let cases: [(&str, Change); 4] = [
+        ("windows", |m| m.windows.windows[1].maxscl = [7; 3]),
+        ("actual_peak_luminance.entries", |m| {
+            m.mastering_display_actual_peak_luminance
+                .as_mut()
+                .unwrap()
+                .entries[0][1] = 1
+        }),
+        ("distribution_maxrgb.percentiles", |m| {
+            m.windows.windows[0].distribution_maxrgb.percentiles[2] = 1
+        }),
+        ("bezier_curve_anchors.anchors", |m| {
+            m.windows.windows[0]
+                .tone_mapping
+                .as_mut()
+                .unwrap()
+                .bezier_curve_anchors
+                .anchors[2] = 1
+        }),
+    ];
+    for (table, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        assert_eq!(
+            DynamicHdrInfoFrame::Hdr10Plus(meta)
+                .into_packets()
+                .map(|_| ()),
+            Err(crate::error::EncodeError::DataBeyondCount { field: table })
+        );
+    }
+
+    let (_, mut meta) = make_slhdr_full_body_payload();
+    match &mut meta.body.as_mut().unwrap().payload {
+        SlHdrPayload::Mode0(m) => m.saturation_gain.y[14] = 1,
+        other => panic!("expected Mode0, got {other:?}"),
+    }
+    assert_eq!(
+        DynamicHdrInfoFrame::SlHdr(meta).into_packets().map(|_| ()),
+        Err(crate::error::EncodeError::DataBeyondCount {
+            field: "saturation_gain.y"
+        })
+    );
+}
+
+#[test]
+#[cfg(not(any(feature = "alloc", feature = "std")))]
+fn unknown_format_without_alloc_is_refused() {
+    use crate::encode::IntoPackets;
+    let frame = DynamicHdrInfoFrame::Unknown { format_id: 0x7E };
+    assert_eq!(
+        frame.into_packets().map(|_| ()),
+        Err(crate::error::EncodeError::PayloadNotRetained)
+    );
+}
+
+#[test]
+#[cfg(not(any(feature = "alloc", feature = "std")))]
+fn data_not_retained_without_alloc_is_warned() {
+    let not_retained = |packet: [u8; 31], field| {
+        let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+        decoded
+            .iter_warnings()
+            .any(|w| *w == DynamicHdrWarning::DataNotRetained { field })
+    };
+    assert!(not_retained(make_packet(0, 3, 0x7E, &[1, 2, 3]), "payload"));
+
+    // A cancel-free SL-HDR body with the extension flag set and no extension bytes.
+    let mut w = BitWriter::new();
+    w.write_u8(0xB5, 8);
+    w.write_u16(0x003C, 16);
+    w.write_u8(1, 8);
+    w.write_u8(0, 4); // mode_value_minus1
+    w.write_u8(1, 4); // major version
+    w.write_u8(0, 7); // minor version
+    w.write_bool(false); // cancel
+    w.write_bool(false); // persistence
+    w.write_u8(0, 3); // no picture or mastering display info
+    w.write_bool(true); // extension present
+    w.write_u8(2, 3); // a payload mode with no body
+    for _ in 0..6 {
+        w.write_u16(0, 16); // matrix and chroma-to-luma values
+    }
+    for _ in 0..3 {
+        w.write_u8(0, 8); // k values
+    }
+    w.write_u8(0, 6); // extension_6bits
+    w.write_u16(0, 10); // extension length
+    let (buf, len) = w.finish();
+    let mut packets = [[0u8; 31]; 2];
+    for (i, chunk) in buf[..len].chunks(23).enumerate() {
+        packets[i] = make_packet(i as u8, len as u16, 0x02, chunk);
+    }
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets[..len.div_ceil(23)]).unwrap();
+    assert!(
+        decoded
+            .iter_warnings()
+            .any(|w| *w == DynamicHdrWarning::DataNotRetained { field: "extension" })
+    );
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_with_a_parsed_format_identifier_is_refused() {
+    for format_id in [0x02, 0x04] {
+        let frame = DynamicHdrInfoFrame::Unknown {
+            format_id,
+            payload: alloc::vec![1],
+        };
+        assert_eq!(refused_field(frame), "format_id");
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_with_an_empty_payload_round_trips() {
+    use crate::encode::IntoPackets;
+    let frame = DynamicHdrInfoFrame::Unknown {
+        format_id: 0x7E,
+        payload: alloc::vec![],
+    };
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
+}
+
+// --- One refused value for each check the encoders make ---
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn each_hdr10plus_check_refuses() {
+    use crate::encode::IntoPackets;
+    use crate::error::EncodeError::{DataBeyondCount as Beyond, FieldOutOfRange as Range};
+    type Change = fn(&mut Hdr10PlusMetadata);
+    fn window(m: &mut Hdr10PlusMetadata) -> &mut Hdr10PlusWindow {
+        &mut m.windows.windows[0]
+    }
+    fn tone(m: &mut Hdr10PlusMetadata) -> &mut ToneMapping {
+        window(m).tone_mapping.as_mut().unwrap()
+    }
+    fn peak(m: &mut Hdr10PlusMetadata) -> &mut ActualPeakLuminance {
+        m.mastering_display_actual_peak_luminance.as_mut().unwrap()
+    }
+    let cases: [(crate::error::EncodeError, Change); 12] = [
+        (
+            Range {
+                field: "actual_peak_luminance.entries",
+            },
+            |m| peak(m).entries[0][0] = 16,
+        ),
+        (
+            Range {
+                field: "actual_peak_luminance.num_rows",
+            },
+            |m| peak(m).num_rows = 26,
+        ),
+        (
+            Range {
+                field: "actual_peak_luminance.num_cols",
+            },
+            |m| peak(m).num_cols = 26,
+        ),
+        (
+            Beyond {
+                field: "actual_peak_luminance.entries",
+            },
+            |m| peak(m).entries[1][0] = 1,
+        ),
+        (
+            Range {
+                field: "average_maxrgb",
+            },
+            |m| window(m).average_maxrgb = 1 << 17,
+        ),
+        (
+            Range {
+                field: "distribution_maxrgb.percentages",
+            },
+            |m| window(m).distribution_maxrgb.percentages[0] = 128,
+        ),
+        (
+            Beyond {
+                field: "distribution_maxrgb.percentages",
+            },
+            |m| window(m).distribution_maxrgb.percentages[2] = 1,
+        ),
+        (
+            Range {
+                field: "distribution_maxrgb.percentiles",
+            },
+            |m| window(m).distribution_maxrgb.percentiles[0] = 1 << 17,
+        ),
+        (
+            Range {
+                field: "fraction_bright_pixels",
+            },
+            |m| window(m).fraction_bright_pixels = 1 << 10,
+        ),
+        (
+            Range {
+                field: "knee_point.x",
+            },
+            |m| tone(m).knee_point.x = 1 << 12,
+        ),
+        (
+            Range {
+                field: "knee_point.y",
+            },
+            |m| tone(m).knee_point.y = 1 << 12,
+        ),
+        (
+            Range {
+                field: "bezier_curve_anchors.anchors",
+            },
+            |m| tone(m).bezier_curve_anchors.anchors[0] = 1 << 10,
+        ),
+    ];
+    for (error, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+        assert_eq!(frame.into_packets().map(|_| ()), Err(error));
+    }
+
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    tone(&mut meta).bezier_curve_anchors.count = 10;
+    assert_eq!(
+        refused_field(DynamicHdrInfoFrame::Hdr10Plus(meta)),
+        "bezier_curve_anchors.count"
+    );
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn each_slhdr_check_refuses() {
+    use crate::encode::IntoPackets;
+    use crate::error::EncodeError::{DataBeyondCount as Beyond, FieldOutOfRange as Range};
+    fn body(m: &mut SlHdrMetadata) -> &mut SlHdrBody {
+        m.body.as_mut().unwrap()
+    }
+    fn mode0(m: &mut SlHdrMetadata) -> &mut SlHdrMode0 {
+        match &mut body(m).payload {
+            SlHdrPayload::Mode0(mode0) => mode0,
+            other => panic!("expected Mode0, got {other:?}"),
+        }
+    }
+    /// Replaces the payload with a mode-1 one and returns its first table.
+    fn table(m: &mut SlHdrMetadata) -> &mut SlHdrTable127 {
+        body(m).payload = SlHdrPayload::Mode1(SlHdrMode1::default());
+        match &mut body(m).payload {
+            SlHdrPayload::Mode1(mode1) => &mut mode1.luminance_mapping,
+            other => panic!("expected Mode1, got {other:?}"),
+        }
+    }
+    type Change = fn(&mut SlHdrMetadata);
+    let cases: [(crate::error::EncodeError, Change); 12] = [
+        (
+            Range {
+                field: "sl_hdr_mode_value_minus1",
+            },
+            |m| m.sl_hdr_mode_value_minus1 = 16,
+        ),
+        (
+            Range {
+                field: "sl_hdr_spec_major_version_idc",
+            },
+            |m| m.sl_hdr_spec_major_version_idc = 16,
+        ),
+        (
+            Range {
+                field: "extension_6bits",
+            },
+            |m| {
+                body(m).extension = Some(SlHdrExtension {
+                    extension_6bits: 64,
+                    data: alloc::vec![],
+                })
+            },
+        ),
+        (
+            Range {
+                field: "tone_mapping_output_fine_tuning.count",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.count = 16,
+        ),
+        (
+            Range {
+                field: "saturation_gain.count",
+            },
+            |m| mode0(m).saturation_gain.count = 16,
+        ),
+        (
+            Beyond {
+                field: "tone_mapping_output_fine_tuning.x",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.x[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "tone_mapping_output_fine_tuning.y",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.y[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "saturation_gain.x",
+            },
+            |m| mode0(m).saturation_gain.x[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "saturation_gain.y",
+            },
+            |m| mode0(m).saturation_gain.y[14] = 1,
+        ),
+        (
+            Range {
+                field: "table.count",
+            },
+            |m| table(m).count = 128,
+        ),
+        (Beyond { field: "table.x" }, |m| {
+            let mut x = [0; 127];
+            x[0] = 1;
+            table(m).x = Some(x);
+        }),
+        (Beyond { field: "table.y" }, |m| table(m).y[0] = 1),
+    ];
+    for (error, change) in cases {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        change(&mut meta);
+        let frame = DynamicHdrInfoFrame::SlHdr(meta);
+        assert_eq!(frame.into_packets().map(|_| ()), Err(error));
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_oversized_peak_luminance_columns_are_malformed() {
+    let mut w = BitWriter::new();
+    w.write_u8(0x01, 8); // application_identifier
+    w.write_u8(0x00, 8); // application_mode
+    w.write_u8(0, 2); // reserved bits
+    w.write_u32(1000, 27); // targeted_system_display_maximum_luminance
+    w.write_bool(true); // targeted_system_display_actual_peak_luminance_flag
+    w.write_u8(1, 5); // num_rows
+    w.write_u8(26, 5); // num_cols
+    for _ in 0..64 {
+        w.write_u8(0, 8);
+    }
+    let (buf, len) = w.finish();
+    assert!(matches!(
+        Hdr10PlusMetadata::decode(&buf[..len], &mut |_| {}),
+        Err(DecodeError::MalformedPayload)
+    ));
+}
+
+/// The largest tables are still accepted.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_full_size_peak_luminance_table_round_trips() {
+    use crate::encode::IntoPackets;
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    meta.mastering_display_actual_peak_luminance = Some(ActualPeakLuminance {
+        num_rows: 25,
+        num_cols: 25,
+        entries: [[1; 25]; 25],
+    });
+    let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
+}
+
+/// Every test that collects packets stops at 100, so that an iterator that never ends fails
+/// an assertion instead of using up memory. The longest real sequence stays below that.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn the_longest_sequence_is_shorter_than_the_test_bound() {
+    assert!(MAX_DYNAMIC_HDR_PAYLOAD.div_ceil(23) < 100);
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_other_application_mode_round_trips() {
+    use crate::encode::IntoPackets;
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    meta.application_mode = ApplicationMode::Other(2);
+    let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
 }

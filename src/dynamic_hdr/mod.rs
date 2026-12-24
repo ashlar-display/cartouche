@@ -1,8 +1,14 @@
 use crate::decoded::Decoded;
-pub use crate::dynamic_hdr::hdr10plus::Hdr10PlusMetadata;
-pub use crate::dynamic_hdr::slhdr::SlHdrMetadata;
+pub use crate::dynamic_hdr::hdr10plus::{
+    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
+    Hdr10PlusWindow, Hdr10PlusWindows, KneePoint, ToneMapping,
+};
+pub use crate::dynamic_hdr::slhdr::{
+    SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo,
+    SlHdrTable15, SlHdrTable127,
+};
 use crate::encode::IntoPackets;
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
 /// Maximum byte length of an assembled Dynamic HDR metadata payload.
@@ -11,10 +17,17 @@ use crate::warn::DynamicHdrWarning;
 /// Used as the stack-buffer size in bare `no_std` builds where heap allocation is unavailable.
 pub(crate) const MAX_DYNAMIC_HDR_PAYLOAD: usize = 2200;
 
+/// Format identifier of SL-HDR metadata.
+const FORMAT_SL_HDR: u8 = 0x02;
+/// Format identifier of HDR10+ metadata.
+const FORMAT_HDR10_PLUS: u8 = 0x04;
+/// Metadata bytes one packet carries.
+const CHUNK_LEN: usize = 23;
+
 /// MSB-first bit-stream reader.
 ///
 /// Used to parse HDR10+ and SL-HDR payloads, whose fields are bit-packed
-/// with no byte alignment (ETSI TS 103 433-1 §6.1).
+/// with no byte alignment.
 struct BitReader<'a> {
     data: &'a [u8],
     /// Index of the byte currently being read.
@@ -92,8 +105,8 @@ impl<'a> BitReader<'a> {
 /// MSB-first bit-stream writer.
 ///
 /// Packs fields into a fixed-size stack buffer for encoding HDR10+ and SL-HDR
-/// payloads. Panics on overflow — callers must not exceed
-/// `MAX_DYNAMIC_HDR_PAYLOAD` bytes.
+/// payloads. Something that cannot be written is recorded in `error` for the caller
+/// to report. Panics on buffer overflow, which values within range cannot reach.
 struct BitWriter {
     buf: [u8; MAX_DYNAMIC_HDR_PAYLOAD],
     /// Index of the byte currently being written.
@@ -101,6 +114,8 @@ struct BitWriter {
     /// Next bit to write within `buf[byte_pos]`, counting from the MSB.
     /// 0 = MSB (bit 7), 7 = LSB (bit 0).
     bit_pos: u8,
+    /// The first reason the value being written cannot be.
+    error: Option<EncodeError>,
 }
 
 impl BitWriter {
@@ -109,7 +124,40 @@ impl BitWriter {
             buf: [0u8; MAX_DYNAMIC_HDR_PAYLOAD],
             byte_pos: 0,
             bit_pos: 0,
+            error: None,
         }
+    }
+
+    /// Record that `field` cannot be written as given.
+    fn reject(&mut self, field: &'static str) {
+        self.error
+            .get_or_insert(EncodeError::FieldOutOfRange { field });
+    }
+
+    /// Reject a table with anything but default entries in `rest`, the part its count
+    /// leaves unwritten.
+    fn require_empty<T: Default + PartialEq>(&mut self, field: &'static str, rest: &[T]) {
+        if rest.iter().any(|entry| *entry != T::default()) {
+            self.error
+                .get_or_insert(EncodeError::DataBeyondCount { field });
+        }
+    }
+
+    /// Write a field narrower than its Rust type, rejecting a value wider than `bits`.
+    fn write_field(&mut self, field: &'static str, value: u32, bits: u8) {
+        if value >> bits != 0 {
+            self.reject(field);
+        }
+        self.write_bits(value, bits);
+    }
+
+    /// Write the count of a table of `capacity` entries and return how many to write.
+    fn write_count(&mut self, field: &'static str, count: u8, bits: u8, capacity: usize) -> usize {
+        if usize::from(count) > capacity {
+            self.reject(field);
+        }
+        self.write_field(field, u32::from(count), bits);
+        usize::from(count).min(capacity)
     }
 
     /// Write `bits` bits (1–8) from the low bits of `value`.
@@ -125,6 +173,7 @@ impl BitWriter {
     }
 
     /// Write `bits` bits (1–32) from the low bits of `value`.
+    #[cfg(test)]
     fn write_u32(&mut self, value: u32, bits: u8) {
         debug_assert!((1..=32).contains(&bits));
         self.write_bits(value, bits);
@@ -172,7 +221,7 @@ impl BitWriter {
 /// A Dynamic HDR InfoFrame.
 ///
 /// Carries per-frame or per-scene dynamic tone mapping metadata for formats
-/// including HDR10+ (ETSI TS 103 433) and SL-HDR. Unlike all other InfoFrame
+/// including HDR10+ and SL-HDR. Unlike all other InfoFrame
 /// types, the payload is variable length and spans multiple packets.
 ///
 /// Use [`DynamicHdrFragment::decode`] to decode individual packets as they
@@ -192,7 +241,7 @@ impl BitWriter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DynamicHdrInfoFrame {
-    /// HDR10+ dynamic metadata (ETSI TS 103 433-1, format identifier `0x04`).
+    /// HDR10+ dynamic metadata (format identifier `0x04`).
     Hdr10Plus(Hdr10PlusMetadata),
     /// SL-HDR dynamic metadata (ETSI TS 103 433-1 Table A.1, format identifier
     /// `0x02`).
@@ -318,11 +367,11 @@ impl DynamicHdrInfoFrame {
                 }
             };
             match format_id {
-                0x02 => {
+                FORMAT_SL_HDR => {
                     let meta = SlHdrMetadata::decode(payload, &mut push_fmt_warn)?;
                     DynamicHdrInfoFrame::SlHdr(meta)
                 }
-                0x04 => {
+                FORMAT_HDR10_PLUS => {
                     let meta = Hdr10PlusMetadata::decode(payload, &mut push_fmt_warn)?;
                     DynamicHdrInfoFrame::Hdr10Plus(meta)
                 }
@@ -336,6 +385,9 @@ impl DynamicHdrInfoFrame {
                     }
                     #[cfg(not(any(feature = "alloc", feature = "std")))]
                     {
+                        if !payload.is_empty() {
+                            push_fmt_warn(DynamicHdrWarning::DataNotRetained { field: "payload" });
+                        }
                         DynamicHdrInfoFrame::Unknown { format_id }
                     }
                 }
@@ -357,7 +409,7 @@ impl DynamicHdrInfoFrame {
 ///
 /// Produced by [`DynamicHdrInfoFrame::into_packets`]. Yields one packet per
 /// 23-byte chunk of the serialized metadata payload; the final packet carries
-/// any remaining bytes (fewer than 23).
+/// any remaining bytes (fewer than 23). An empty payload yields one packet with none.
 pub struct DynamicHdrIter {
     format_id: u8,
     total_bytes: u16,
@@ -381,11 +433,12 @@ impl Iterator for DynamicHdrIter {
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         let payload_len = self.payload_len;
 
-        if self.offset >= payload_len {
+        // An empty payload still takes one packet: with none there is no sequence to decode.
+        if self.seq_num > 0 && self.offset >= payload_len {
             return None;
         }
 
-        let chunk_len = (payload_len - self.offset).min(23);
+        let chunk_len = (payload_len - self.offset).min(CHUNK_LEN);
 
         // Build the 30 non-checksum bytes: [type, version, length, PB0..PB26].
         // hp indices:   0: type_code=0x20, 1: version=0x01, 2: length=4+chunk_len
@@ -422,62 +475,66 @@ impl IntoPackets for DynamicHdrInfoFrame {
     type Iter = DynamicHdrIter;
     type Warning = DynamicHdrWarning;
 
-    fn into_packets(self) -> Decoded<DynamicHdrIter, DynamicHdrWarning> {
+    fn into_packets(self) -> Result<Decoded<DynamicHdrIter, DynamicHdrWarning>, EncodeError> {
         match self {
             DynamicHdrInfoFrame::Unknown {
                 format_id,
                 #[cfg(any(feature = "alloc", feature = "std"))]
                 payload,
             } => {
+                // The two parsed formats have their own variants: decoding these packets
+                // would not give `Unknown` back.
+                if matches!(format_id, FORMAT_SL_HDR | FORMAT_HDR10_PLUS) {
+                    return Err(EncodeError::FieldOutOfRange { field: "format_id" });
+                }
                 #[cfg(any(feature = "alloc", feature = "std"))]
-                let total_bytes = payload.len() as u16;
+                {
+                    if payload.len() > MAX_DYNAMIC_HDR_PAYLOAD {
+                        return Err(EncodeError::FieldOutOfRange { field: "payload" });
+                    }
+                    Ok(Decoded::new(DynamicHdrIter {
+                        format_id,
+                        total_bytes: payload.len() as u16,
+                        offset: 0,
+                        seq_num: 0,
+                        payload,
+                    }))
+                }
                 #[cfg(not(any(feature = "alloc", feature = "std")))]
-                let total_bytes: u16 = 0;
-
-                Decoded::new(DynamicHdrIter {
-                    format_id,
-                    total_bytes,
-                    offset: 0,
-                    seq_num: 0,
-                    #[cfg(any(feature = "alloc", feature = "std"))]
-                    payload,
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload: [0u8; MAX_DYNAMIC_HDR_PAYLOAD],
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload_len: 0,
-                })
+                {
+                    let _ = format_id;
+                    Err(EncodeError::PayloadNotRetained)
+                }
             }
             DynamicHdrInfoFrame::Hdr10Plus(meta) => {
-                let (buf, len) = meta.encode();
-                Decoded::new(DynamicHdrIter {
-                    format_id: 0x04,
-                    total_bytes: len as u16,
-                    offset: 0,
-                    seq_num: 0,
-                    #[cfg(any(feature = "alloc", feature = "std"))]
-                    payload: buf[..len].to_vec(),
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload: buf,
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload_len: len,
-                })
+                DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode())
             }
             DynamicHdrInfoFrame::SlHdr(meta) => {
-                let (buf, len) = meta.encode();
-                Decoded::new(DynamicHdrIter {
-                    format_id: 0x02,
-                    total_bytes: len as u16,
-                    offset: 0,
-                    seq_num: 0,
-                    #[cfg(any(feature = "alloc", feature = "std"))]
-                    payload: buf[..len].to_vec(),
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload: buf,
-                    #[cfg(not(any(feature = "alloc", feature = "std")))]
-                    payload_len: len,
-                })
+                DynamicHdrIter::encoded(FORMAT_SL_HDR, meta.encode())
             }
         }
+    }
+}
+
+impl DynamicHdrIter {
+    /// The packets of an encoded metadata payload.
+    fn encoded(
+        format_id: u8,
+        metadata: Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError>,
+    ) -> Result<Decoded<Self, DynamicHdrWarning>, EncodeError> {
+        let (buf, len) = metadata?;
+        Ok(Decoded::new(Self {
+            format_id,
+            total_bytes: len as u16,
+            offset: 0,
+            seq_num: 0,
+            #[cfg(any(feature = "alloc", feature = "std"))]
+            payload: buf[..len].to_vec(),
+            #[cfg(not(any(feature = "alloc", feature = "std")))]
+            payload: buf,
+            #[cfg(not(any(feature = "alloc", feature = "std")))]
+            payload_len: len,
+        }))
     }
 }
 

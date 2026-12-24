@@ -12,7 +12,9 @@
 //! - `serde`: derives `Serialize` and `Deserialize` on all public types.
 //!
 //! Without `alloc` or `std`, warning storage falls back to a fixed `[Option<W>; 8]`
-//! array. No other behaviour changes.
+//! array, and Dynamic HDR data that needs a heap to keep (an SL-HDR extension, an unknown
+//! format's payload) is not retained: decoding warns, and an `Unknown` frame cannot be
+//! encoded.
 
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]

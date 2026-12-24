@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
+  replaced by one field, `tone_mapping: Option<ToneMapping>`.
+- `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,
+  `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
+  removed: the flag written is whether the matching `Option` is `Some`.
+- `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
+- `Hdr10PlusMetadata::application_mode` is an `ApplicationMode`, which holds
+  `scene_frame_switching_flag` for the frame-based mode; the separate flag field is removed.
+- `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
+- `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
+  `None` means uniform sampling.
+- `IntoPackets::into_packets` returns `Result`: a value that cannot be written is the new
+  `EncodeError`, with no packets.
+- With the `serde` feature, do not read Dynamic HDR metadata serialized by 0.4.0. In a
+  format that names its fields (JSON, for example) it fails to deserialize: a type that
+  lost a field refuses unknown fields. A positional format has no names to refuse, and can
+  read old data as a different value, an SL-HDR cancel among them.
+
+### Added
+
+- `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
+  name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
+  field only with `alloc`, so code building it would stop compiling when another crate turns
+  `alloc` on.
+
+### Fixed
+
+- HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
+  announces disagreed (the knee point, either actual peak luminance table, the colour
+  saturation weight). Those states can no longer be expressed.
+- SL-HDR encoding did the same when the cancel flag and the presence of the parameter
+  block disagreed, the payload mode and the payload, the switching flag and the application
+  mode, or a uniform sampling flag and the table's X values.
+
+- Encoding Dynamic HDR metadata with a value the bitstream cannot hold truncated it
+  without a warning or panicked. `into_packets` now returns
+  `EncodeError::FieldOutOfRange`.
+- Dynamic HDR entries past a table's count were left out without a word. `into_packets`
+  now returns `EncodeError::DataBeyondCount`.
+- Without `alloc`, encoding a Dynamic HDR `Unknown` frame yielded no packets and said
+  nothing. `into_packets` now returns `EncodeError::PayloadNotRetained`.
+- A Dynamic HDR `Unknown` frame could encode to packets that decode as something else: with
+  the format identifier of SL-HDR or HDR10+, or a payload longer than decoding holds. Both
+  are now `EncodeError::FieldOutOfRange`.
+- A Dynamic HDR `Unknown` frame with an empty payload encoded to no packets, which do not
+  decode. It now encodes to one packet.
+- `SlHdrTable127` could not be deserialized from a positional serde format; serializing one
+  with a `count` over 127 panicked, and one with entries past its count lost them. It now
+  deserializes, and the other two are serialization errors.
+- Without `alloc`, decoding dropped an SL-HDR extension, or an unknown format's payload,
+  without a warning. It now warns with `DynamicHdrWarning::DataNotRetained`.
+- Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
+  rest of the payload from the wrong place; it is now `MalformedPayload`.
+- The documentation attributed HDR10+ to ETSI TS 103 433, which is where SL-HDR comes from.
+
 ### Internal
 
 - Fuzzing runs the shared workflow in `ashlar-display/.github`: the corpus commit is signed,

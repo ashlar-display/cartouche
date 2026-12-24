@@ -1,42 +1,53 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
-// HDR10+ metadata types (ETSI TS 103 433-1)
+// HDR10+ metadata types
 // ---------------------------------------------------------------------------
 
-/// HDR10+ dynamic metadata (ETSI TS 103 433-1, format identifier `0x04`).
+/// HDR10+ dynamic metadata (format identifier `0x04`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Hdr10PlusMetadata {
     /// Application-specific identifier (8 bits).
     pub application_identifier: u8,
-    /// Application mode: 0 = scene-based, 1 = frame-based (8 bits).
-    pub application_mode: u8,
-    /// Scene/frame switching flag — present only when `application_mode == 1`
-    /// (1 bit).
-    pub scene_frame_switching_flag: bool,
+    /// Application mode (8 bits), with the data only one mode carries.
+    pub application_mode: ApplicationMode,
     /// Maximum luminance of the targeted system display, in cd/m² (27 bits).
     pub targeted_system_display_maximum_luminance: u32,
-    /// Whether the targeted system display actual peak luminance table is
-    /// present (1 bit).
-    pub targeted_system_display_actual_peak_luminance_flag: bool,
-    /// Targeted system display actual peak luminance table.
-    /// `None` when the flag above is `false`.
+    /// Targeted system display actual peak luminance table. `Some` when
+    /// `targeted_system_display_actual_peak_luminance_flag` is set.
     pub targeted_system_display_actual_peak_luminance: Option<ActualPeakLuminance>,
     /// Tone-mapping window data (1–3 windows).
     pub windows: Hdr10PlusWindows,
-    /// Whether the mastering display actual peak luminance table is present
-    /// (1 bit).
-    pub mastering_display_actual_peak_luminance_flag: bool,
-    /// Mastering display actual peak luminance table.
-    /// `None` when the flag above is `false`.
+    /// Mastering display actual peak luminance table. `Some` when
+    /// `mastering_display_actual_peak_luminance_flag` is set.
     pub mastering_display_actual_peak_luminance: Option<ActualPeakLuminance>,
-    /// Whether colour saturation mapping is present (1 bit).
-    pub color_saturation_mapping_flag: bool,
-    /// Colour saturation weight (6 bits). `None` when
-    /// `color_saturation_mapping_flag` is `false`.
+    /// Colour saturation weight (6 bits). `Some` when
+    /// `color_saturation_mapping_flag` is set.
     pub color_saturation_weight: Option<u8>,
+}
+
+/// `application_mode` of a scene-based stream.
+const APPLICATION_MODE_SCENE_BASED: u8 = 0;
+/// `application_mode` of a frame-based stream, which `scene_frame_switching_flag` follows.
+const APPLICATION_MODE_FRAME_BASED: u8 = 1;
+
+/// The application mode and what follows from it.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplicationMode {
+    /// Scene-based (`application_mode` 0).
+    SceneBased,
+    /// Frame-based (`application_mode` 1).
+    FrameBased {
+        /// `scene_frame_switching_flag` (1 bit).
+        scene_frame_switching_flag: bool,
+    },
+    /// Any other `application_mode` value.
+    Other(u8),
 }
 
 /// Up to three tone-mapping windows.
@@ -55,6 +66,8 @@ pub struct Hdr10PlusWindows {
 /// Tone-mapping parameters for one window.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Hdr10PlusWindow {
     /// Upper-left corner X coordinate (16 bits).
     pub upper_left_corner_x: u16,
@@ -87,13 +100,19 @@ pub struct Hdr10PlusWindow {
     pub distribution_maxrgb: DistributionMaxrgb,
     /// Fraction of bright pixels (10 bits).
     pub fraction_bright_pixels: u16,
-    /// Whether tone-mapping parameters are present (1 bit).
-    pub tone_mapping_flag: bool,
-    /// Knee point for the tone-mapping curve.
-    /// `None` when `tone_mapping_flag` is `false`.
-    pub knee_point: Option<KneePoint>,
-    /// Bezier curve anchors for the tone-mapping curve.
-    /// Only populated when `tone_mapping_flag` is `true`.
+    /// Tone-mapping parameters. `Some` when the window's `tone_mapping_flag`
+    /// bit is set.
+    pub tone_mapping: Option<ToneMapping>,
+}
+
+/// The tone-mapping parameters of one window: the data that follows a set
+/// `tone_mapping_flag`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToneMapping {
+    /// Knee point of the tone-mapping curve.
+    pub knee_point: KneePoint,
+    /// Bezier curve anchors of the tone-mapping curve.
     pub bezier_curve_anchors: BezierAnchors,
 }
 
@@ -143,7 +162,7 @@ pub struct ActualPeakLuminance {
     pub entries: [[u8; 25]; 25],
 }
 impl Hdr10PlusMetadata {
-    /// Parse a HDR10+ metadata payload (ETSI TS 103 433-1 §6.1).
+    /// Parse a HDR10+ metadata payload.
     ///
     /// `push_warning` is called for each non-fatal anomaly encountered (reserved
     /// bits set, unrecognised `application_mode` value).
@@ -159,19 +178,18 @@ impl Hdr10PlusMetadata {
         let mut r = BitReader::new(payload);
 
         let application_identifier = r.read_u8(8)?;
-        let application_mode = r.read_u8(8)?;
-
-        if application_mode > 1 {
-            push_warning(DynamicHdrWarning::UnknownEnumValue {
-                field: "application_mode",
-                raw: application_mode,
-            });
-        }
-
-        let scene_frame_switching_flag = if application_mode == 1 {
-            r.read_bool()?
-        } else {
-            false
+        let application_mode = match r.read_u8(8)? {
+            APPLICATION_MODE_SCENE_BASED => ApplicationMode::SceneBased,
+            APPLICATION_MODE_FRAME_BASED => ApplicationMode::FrameBased {
+                scene_frame_switching_flag: r.read_bool()?,
+            },
+            raw => {
+                push_warning(DynamicHdrWarning::UnknownEnumValue {
+                    field: "application_mode",
+                    raw,
+                });
+                ApplicationMode::Other(raw)
+            }
         };
 
         // Two reserved bits following application_mode (and optional switching flag).
@@ -188,13 +206,12 @@ impl Hdr10PlusMetadata {
 
         let targeted_system_display_maximum_luminance = r.read_u32(27)?;
 
-        let targeted_system_display_actual_peak_luminance_flag = r.read_bool()?;
-        let targeted_system_display_actual_peak_luminance =
-            if targeted_system_display_actual_peak_luminance_flag {
-                Some(Self::decode_actual_peak_luminance(&mut r)?)
-            } else {
-                None
-            };
+        // targeted_system_display_actual_peak_luminance_flag
+        let targeted_system_display_actual_peak_luminance = if r.read_bool()? {
+            Some(Self::decode_actual_peak_luminance(&mut r)?)
+        } else {
+            None
+        };
 
         // num_windows is stored as (count − 1) in 2 bits. Raw values 0–2 give
         // 1–3 windows; raw value 3 (4 windows) exceeds the array capacity and
@@ -212,40 +229,38 @@ impl Hdr10PlusMetadata {
             *window = Self::decode_window(&mut r)?;
         }
 
-        let mastering_display_actual_peak_luminance_flag = r.read_bool()?;
-        let mastering_display_actual_peak_luminance =
-            if mastering_display_actual_peak_luminance_flag {
-                Some(Self::decode_actual_peak_luminance(&mut r)?)
-            } else {
-                None
-            };
+        // mastering_display_actual_peak_luminance_flag
+        let mastering_display_actual_peak_luminance = if r.read_bool()? {
+            Some(Self::decode_actual_peak_luminance(&mut r)?)
+        } else {
+            None
+        };
 
         // Tone-mapping data is read in a second pass over the windows.
         for window in windows.windows.iter_mut().take(num_windows as usize) {
-            let tone_mapping_flag = r.read_bool()?;
-            window.tone_mapping_flag = tone_mapping_flag;
-            if tone_mapping_flag {
+            if r.read_bool()? {
                 let x = r.read_u16(12)?;
                 let y = r.read_u16(12)?;
-                window.knee_point = Some(KneePoint { x, y });
                 let num_anchors = r.read_u8(4)?;
                 if num_anchors > 9 {
                     return Err(DecodeError::MalformedPayload);
                 }
-                window.bezier_curve_anchors.count = num_anchors;
-                for anchor in window
-                    .bezier_curve_anchors
-                    .anchors
-                    .iter_mut()
-                    .take(num_anchors as usize)
-                {
+                let mut anchors = BezierAnchors {
+                    count: num_anchors,
+                    ..Default::default()
+                };
+                for anchor in anchors.anchors.iter_mut().take(num_anchors as usize) {
                     *anchor = r.read_u16(10)?;
                 }
+                window.tone_mapping = Some(ToneMapping {
+                    knee_point: KneePoint { x, y },
+                    bezier_curve_anchors: anchors,
+                });
             }
         }
 
-        let color_saturation_mapping_flag = r.read_bool()?;
-        let color_saturation_weight = if color_saturation_mapping_flag {
+        // color_saturation_mapping_flag
+        let color_saturation_weight = if r.read_bool()? {
             Some(r.read_u8(6)?)
         } else {
             None
@@ -254,14 +269,10 @@ impl Hdr10PlusMetadata {
         Ok(Hdr10PlusMetadata {
             application_identifier,
             application_mode,
-            scene_frame_switching_flag,
             targeted_system_display_maximum_luminance,
-            targeted_system_display_actual_peak_luminance_flag,
             targeted_system_display_actual_peak_luminance,
             windows,
-            mastering_display_actual_peak_luminance_flag,
             mastering_display_actual_peak_luminance,
-            color_saturation_mapping_flag,
             color_saturation_weight,
         })
     }
@@ -272,6 +283,11 @@ impl Hdr10PlusMetadata {
         let num_rows = r.read_u8(5)?;
         let num_cols = r.read_u8(5)?;
         let mut entries = [[0u8; 25]; 25];
+        // The 5-bit fields reach 31; reading fewer entries than declared would misalign
+        // everything after the table.
+        if usize::from(num_rows) > entries.len() || usize::from(num_cols) > entries.len() {
+            return Err(DecodeError::MalformedPayload);
+        }
         for row in entries.iter_mut().take(num_rows as usize) {
             for entry in row.iter_mut().take(num_cols as usize) {
                 *entry = r.read_u8(4)?;
@@ -286,69 +302,104 @@ impl Hdr10PlusMetadata {
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf`.
-    pub(crate) fn encode(&self) -> ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize) {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
+    /// value cannot be written.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.application_identifier, 8);
-        w.write_u8(self.application_mode, 8);
-        if self.application_mode == 1 {
-            w.write_bool(self.scene_frame_switching_flag);
+        match self.application_mode {
+            ApplicationMode::SceneBased => w.write_u8(APPLICATION_MODE_SCENE_BASED, 8),
+            ApplicationMode::FrameBased {
+                scene_frame_switching_flag,
+            } => {
+                w.write_u8(APPLICATION_MODE_FRAME_BASED, 8);
+                w.write_bool(scene_frame_switching_flag);
+            }
+            ApplicationMode::Other(raw) => {
+                // The two defined modes have their own variants.
+                if matches!(
+                    raw,
+                    APPLICATION_MODE_SCENE_BASED | APPLICATION_MODE_FRAME_BASED
+                ) {
+                    w.reject("application_mode");
+                }
+                w.write_u8(raw, 8);
+            }
         }
         w.write_u8(0, 2); // 2 reserved bits
 
-        w.write_u32(self.targeted_system_display_maximum_luminance, 27);
-        w.write_bool(self.targeted_system_display_actual_peak_luminance_flag);
+        w.write_field(
+            "targeted_system_display_maximum_luminance",
+            self.targeted_system_display_maximum_luminance,
+            27,
+        );
+        w.write_bool(self.targeted_system_display_actual_peak_luminance.is_some());
         if let Some(ref lum) = self.targeted_system_display_actual_peak_luminance {
             Self::encode_actual_peak_luminance(&mut w, lum);
         }
 
-        debug_assert!(
-            (1..=3).contains(&self.windows.count),
-            "windows.count must be 1–3"
-        );
-        w.write_u8(self.windows.count - 1, 2); // stored as count − 1
-        for win in self.windows.windows[..self.windows.count as usize].iter() {
+        // Stored as count − 1, so there is no way to write none.
+        let count = usize::from(self.windows.count);
+        if !(1..=self.windows.windows.len()).contains(&count) {
+            return Err(EncodeError::FieldOutOfRange {
+                field: "windows.count",
+            });
+        }
+        let (windows, unused) = self.windows.windows.split_at(count);
+        w.require_empty("windows", unused);
+        w.write_u8(self.windows.count - 1, 2);
+        for win in windows {
             Self::encode_window(&mut w, win);
         }
 
-        w.write_bool(self.mastering_display_actual_peak_luminance_flag);
+        w.write_bool(self.mastering_display_actual_peak_luminance.is_some());
         if let Some(ref lum) = self.mastering_display_actual_peak_luminance {
             Self::encode_actual_peak_luminance(&mut w, lum);
         }
 
         // Tone-mapping second pass.
-        for win in self.windows.windows[..self.windows.count as usize].iter() {
-            w.write_bool(win.tone_mapping_flag);
-            if win.tone_mapping_flag {
-                if let Some(ref kp) = win.knee_point {
-                    w.write_u16(kp.x, 12);
-                    w.write_u16(kp.y, 12);
-                }
-                w.write_u8(win.bezier_curve_anchors.count, 4);
-                for &anchor in win.bezier_curve_anchors.anchors
-                    [..win.bezier_curve_anchors.count as usize]
-                    .iter()
-                {
-                    w.write_u16(anchor, 10);
+        for win in windows {
+            w.write_bool(win.tone_mapping.is_some());
+            if let Some(ref tm) = win.tone_mapping {
+                w.write_field("knee_point.x", tm.knee_point.x.into(), 12);
+                w.write_field("knee_point.y", tm.knee_point.y.into(), 12);
+                let anchors = &tm.bezier_curve_anchors;
+                let count = w.write_count(
+                    "bezier_curve_anchors.count",
+                    anchors.count,
+                    4,
+                    anchors.anchors.len(),
+                );
+                w.require_empty("bezier_curve_anchors.anchors", &anchors.anchors[count..]);
+                for &anchor in &anchors.anchors[..count] {
+                    w.write_field("bezier_curve_anchors.anchors", anchor.into(), 10);
                 }
             }
         }
 
-        w.write_bool(self.color_saturation_mapping_flag);
+        w.write_bool(self.color_saturation_weight.is_some());
         if let Some(weight) = self.color_saturation_weight {
-            w.write_u8(weight, 6);
+            w.write_field("color_saturation_weight", weight.into(), 6);
         }
 
-        w.finish()
+        match w.error {
+            Some(error) => Err(error),
+            None => Ok(w.finish()),
+        }
     }
 
     fn encode_actual_peak_luminance(w: &mut BitWriter, lum: &ActualPeakLuminance) {
-        w.write_u8(lum.num_rows, 5);
-        w.write_u8(lum.num_cols, 5);
-        for row in lum.entries.iter().take(lum.num_rows as usize) {
-            for &entry in row.iter().take(lum.num_cols as usize) {
-                w.write_u8(entry, 4);
+        let capacity = lum.entries.len();
+        let rows = w.write_count("actual_peak_luminance.num_rows", lum.num_rows, 5, capacity);
+        let cols = w.write_count("actual_peak_luminance.num_cols", lum.num_cols, 5, capacity);
+        for row in &lum.entries[rows..] {
+            w.require_empty("actual_peak_luminance.entries", row);
+        }
+        for row in &lum.entries[..rows] {
+            w.require_empty("actual_peak_luminance.entries", &row[cols..]);
+            for &entry in &row[..cols] {
+                w.write_field("actual_peak_luminance.entries", entry.into(), 4);
             }
         }
     }
@@ -366,15 +417,41 @@ impl Hdr10PlusMetadata {
         w.write_u16(win.semiminor_axis_external_ellipse, 16);
         w.write_bool(win.overlap_process_option);
         for &v in win.maxscl.iter() {
-            w.write_u32(v, 17);
+            w.write_field("maxscl", v, 17);
         }
-        w.write_u32(win.average_maxrgb, 17);
-        w.write_u8(win.distribution_maxrgb.count, 4);
-        for i in 0..win.distribution_maxrgb.count as usize {
-            w.write_u8(win.distribution_maxrgb.percentages[i], 7);
-            w.write_u32(win.distribution_maxrgb.percentiles[i], 17);
+        w.write_field("average_maxrgb", win.average_maxrgb, 17);
+        let distribution = &win.distribution_maxrgb;
+        let count = w.write_count(
+            "distribution_maxrgb.count",
+            distribution.count,
+            4,
+            distribution.percentages.len(),
+        );
+        w.require_empty(
+            "distribution_maxrgb.percentages",
+            &distribution.percentages[count..],
+        );
+        w.require_empty(
+            "distribution_maxrgb.percentiles",
+            &distribution.percentiles[count..],
+        );
+        for i in 0..count {
+            w.write_field(
+                "distribution_maxrgb.percentages",
+                distribution.percentages[i].into(),
+                7,
+            );
+            w.write_field(
+                "distribution_maxrgb.percentiles",
+                distribution.percentiles[i],
+                17,
+            );
         }
-        w.write_u16(win.fraction_bright_pixels, 10);
+        w.write_field(
+            "fraction_bright_pixels",
+            win.fraction_bright_pixels.into(),
+            10,
+        );
     }
 
     fn decode_window(r: &mut BitReader<'_>) -> Result<Hdr10PlusWindow, DecodeError> {
@@ -420,10 +497,8 @@ impl Hdr10PlusMetadata {
             average_maxrgb,
             distribution_maxrgb,
             fraction_bright_pixels,
-            // tone_mapping fields are filled in the second pass in decode()
-            tone_mapping_flag: false,
-            knee_point: None,
-            bezier_curve_anchors: BezierAnchors::default(),
+            // filled in the second pass in decode()
+            tone_mapping: None,
         })
     }
 }

@@ -1,3 +1,29 @@
+/// A value that cannot be written as given.
+///
+/// [`into_packets`](crate::encode::IntoPackets::into_packets) returns it in place of
+/// packets: nothing is sent rather than something other than the value.
+// Serialize only, as the warning types: the field names are `&'static str`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EncodeError {
+    /// A value wider than its bit field, a count that exceeds its table, a mode that names
+    /// a variant with its own representation, or an unknown format's payload longer than the
+    /// 2200 bytes a sequence decodes into.
+    FieldOutOfRange {
+        /// Name of the field.
+        field: &'static str,
+    },
+    /// A table holds something past its count, which would not be written.
+    DataBeyondCount {
+        /// Name of the table.
+        field: &'static str,
+    },
+    /// An [`Unknown`](crate::dynamic_hdr::DynamicHdrInfoFrame::Unknown) Dynamic HDR frame
+    /// in a build without `alloc`, which holds no payload to send.
+    PayloadNotRetained,
+}
+
 /// A hard decode failure.
 ///
 /// Most anomalies encountered while decoding — bad checksum, reserved fields set,

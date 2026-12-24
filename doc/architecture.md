@@ -91,7 +91,7 @@ warning, not an error.
 ### Dynamic HDR InfoFrames
 
 Dynamic HDR (HDMI 2.1) breaks the 31-byte model. The metadata payload — which
-may be in formats including HDR10+ (ETSI TS 103 433) and SL-HDR — can reach several
+may be in formats including HDR10+ and SL-HDR — can reach several
 hundred bytes and is transmitted across a sequence of 29-byte-payload packets. Each
 packet in the sequence carries a subset of the metadata; the receiver reassembles them in
 order. The packet header structure is the same as traditional InfoFrames; the payload
@@ -119,16 +119,17 @@ All InfoFrame types implement an `IntoPackets` trait that yields an iterator of
 pub trait IntoPackets {
     type Iter: Iterator<Item = [u8; 31]>;
     type Warning;
-    fn into_packets(self) -> Decoded<Self::Iter, Self::Warning>;
+    fn into_packets(self) -> Result<Decoded<Self::Iter, Self::Warning>, EncodeError>;
 }
 ```
 
-`into_packets` mirrors the decode path: it returns `Decoded<Iter, Warning>` so that
+`into_packets` mirrors the decode path: a value that cannot be written is an `EncodeError`,
+with no packets; otherwise it returns `Decoded<Iter, Warning>` so that
 encode-time anomalies (field values outside the defined range) are surfaced as warnings
 rather than silently discarded. The transmission loop:
 
 ```rust
-let encoded = frame.into_packets();
+let encoded = frame.into_packets()?;
 for warning in encoded.iter_warnings() {
     // handle encode warnings
 }
@@ -422,7 +423,7 @@ mirror the state written to SCDC registers by culvert and plumbob.
 ### Dynamic HDR InfoFrame
 
 Carries per-frame or per-scene dynamic tone mapping metadata for formats including HDR10+
-(ETSI TS 103 433) and SL-HDR. Unlike all other InfoFrame types, the payload is variable
+and SL-HDR. Unlike all other InfoFrame types, the payload is variable
 length and spans multiple 29-byte-payload packets transmitted in sequence.
 
 The Dynamic HDR InfoFrame introduces additional packet-level structure: each packet
@@ -471,8 +472,10 @@ The `alloc` feature (implied by `std`) has two concrete effects on the API:
    `extension` field only in `alloc`/`std` builds; in bare builds extension bytes are
    consumed and discarded during decode.
 
-All other encode and decode behaviour — including full HDR10+ and SL-HDR parsing — is
-identical across all three build tiers.
+Decoding warns with `DynamicHdrWarning::DataNotRetained` for each of these, and
+`into_packets` returns `EncodeError::PayloadNotRetained` for an `Unknown` frame. All other
+encode and decode behaviour — including HDR10+ and SL-HDR field parsing — is identical
+across all three build tiers.
 
 A `serde` feature flag (optional, no implied `std`) enables `Serialize` and `Deserialize`
 on all public types, matching the convention of the sibling crates. It has no effect on
