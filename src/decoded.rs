@@ -24,31 +24,27 @@
 ///
 /// # Warning storage
 ///
-/// The internal storage layout depends on the active feature flags:
-///
-/// - With `alloc` or `std`: warnings are stored in a `Vec<W>`, with no cap.
-/// - Without either: warnings are stored in a fixed `[Option<W>; 8]` array.
-///   Warnings beyond the 8-slot cap are silently dropped. A packet with many reserved
-///   bytes set draws more than 8; each decoder pushes the anomalies that matter most
-///   first.
+/// The storage is private, and the API is the same in every build. With `alloc` or `std`
+/// every warning is kept. Without them eight are: a packet with many reserved bytes set
+/// draws more, each decoder pushes the anomalies that matter most first, and
+/// [`warnings_dropped`](Decoded::warnings_dropped) counts the rest.
 pub struct Decoded<T, W> {
     /// The decoded frame.
     pub value: T,
 
-    /// Warnings produced during decoding (alloc / std builds).
     #[cfg(any(feature = "alloc", feature = "std"))]
-    pub warnings: alloc::vec::Vec<W>,
-
-    /// Warnings produced during decoding (bare no_std builds).
+    warnings: alloc::vec::Vec<W>,
     #[cfg(not(any(feature = "alloc", feature = "std")))]
-    pub warnings: [Option<W>; 8],
-
-    /// Number of valid entries in `warnings` (bare no_std builds only).
-    ///
-    /// Warnings beyond index `num_warnings - 1` are `None` and must not be read.
+    warnings: [Option<W>; CAPACITY],
+    /// How many of `warnings` are in use.
     #[cfg(not(any(feature = "alloc", feature = "std")))]
-    pub num_warnings: usize,
+    held: usize,
+    dropped: u16,
 }
+
+/// How many warnings are kept without `alloc`.
+#[cfg(not(any(feature = "alloc", feature = "std")))]
+const CAPACITY: usize = 8;
 
 impl<T, W> Decoded<T, W> {
     /// Construct a `Decoded` with no warnings.
@@ -58,23 +54,27 @@ impl<T, W> Decoded<T, W> {
             #[cfg(any(feature = "alloc", feature = "std"))]
             warnings: alloc::vec::Vec::new(),
             #[cfg(not(any(feature = "alloc", feature = "std")))]
-            warnings: [const { None }; 8],
+            warnings: [const { None }; CAPACITY],
             #[cfg(not(any(feature = "alloc", feature = "std")))]
-            num_warnings: 0,
+            held: 0,
+            dropped: 0,
         }
     }
 
     /// Append a warning.
     ///
-    /// In bare `no_std` builds, warnings beyond the 8-slot cap are silently dropped.
+    /// In bare `no_std` builds, one past the eighth is counted and not kept.
     pub(crate) fn push_warning(&mut self, warning: W) {
         #[cfg(any(feature = "alloc", feature = "std"))]
         self.warnings.push(warning);
 
         #[cfg(not(any(feature = "alloc", feature = "std")))]
-        if self.num_warnings < 8 {
-            self.warnings[self.num_warnings] = Some(warning);
-            self.num_warnings += 1;
+        match self.warnings.get_mut(self.held) {
+            Some(slot) => {
+                *slot = Some(warning);
+                self.held += 1;
+            }
+            None => self.dropped = self.dropped.saturating_add(1),
         }
     }
 
@@ -88,6 +88,7 @@ impl<T, W> Decoded<T, W> {
         warn_fn: impl Fn(W) -> V,
     ) -> Decoded<U, V> {
         let mut out = Decoded::new(frame_fn(self.value));
+        out.dropped = self.dropped;
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         for w in self.warnings {
@@ -95,19 +96,16 @@ impl<T, W> Decoded<T, W> {
         }
 
         #[cfg(not(any(feature = "alloc", feature = "std")))]
-        {
-            let n = self.num_warnings;
-            for (i, opt) in self.warnings.into_iter().enumerate() {
-                if i >= n {
-                    break;
-                }
-                if let Some(w) = opt {
-                    out.push_warning(warn_fn(w));
-                }
-            }
+        for w in self.warnings.into_iter().flatten() {
+            out.push_warning(warn_fn(w));
         }
 
         out
+    }
+
+    /// How many warnings there was no room to keep: 0 with `alloc` or `std`.
+    pub fn warnings_dropped(&self) -> u16 {
+        self.dropped
     }
 
     /// Iterate over all warnings produced during decoding.
@@ -125,28 +123,22 @@ impl<T, W> Decoded<T, W> {
     /// recorded. If no warnings were produced, the iterator is empty.
     #[cfg(not(any(feature = "alloc", feature = "std")))]
     pub fn iter_warnings(&self) -> impl Iterator<Item = &W> {
-        self.warnings[..self.num_warnings]
-            .iter()
-            .filter_map(|w| w.as_ref())
+        self.warnings[..self.held].iter().flatten()
     }
 }
 
-#[cfg(any(feature = "alloc", feature = "std"))]
 impl<T: core::fmt::Debug, W: core::fmt::Debug> core::fmt::Debug for Decoded<T, W> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        struct Warnings<'a, T, W>(&'a Decoded<T, W>);
+        impl<T, W: core::fmt::Debug> core::fmt::Debug for Warnings<'_, T, W> {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.debug_list().entries(self.0.iter_warnings()).finish()
+            }
+        }
         f.debug_struct("Decoded")
             .field("value", &self.value)
-            .field("warnings", &self.warnings)
-            .finish()
-    }
-}
-
-#[cfg(not(any(feature = "alloc", feature = "std")))]
-impl<T: core::fmt::Debug, W: core::fmt::Debug> core::fmt::Debug for Decoded<T, W> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Decoded")
-            .field("value", &self.value)
-            .field("warnings", &&self.warnings[..self.num_warnings])
+            .field("warnings", &Warnings(self))
+            .field("warnings_dropped", &self.dropped)
             .finish()
     }
 }

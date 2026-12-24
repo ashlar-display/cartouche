@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that the standard or a rule does not allow, with the value and the HDR10+ window.
   `FieldOutOfRange` is what cannot be written at all.
 - `DecodeError::MalformedPayload` says why, in `fault` (`PayloadFault`).
+- `Decoded::warnings` and `Decoded::num_warnings` are private: read warnings with
+  `iter_warnings()`. Without `alloc`, `warnings_dropped()` counts those past the eighth,
+  which 0.4.0 dropped with no sign.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field
   is cleared.

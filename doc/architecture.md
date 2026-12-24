@@ -290,35 +290,19 @@ cost; the duplication is intentional.
 
 ### Warning storage in `Decoded<T, W>`
 
-`Decoded<T, W>` stores warnings in a feature-gated layout that mirrors piaf's
-`ParsedEdidRef`:
+`Decoded<T, W>` keeps its warnings private, as every crate of the stack does: a feature may
+change the storage, never the API. Cargo turns a feature on for every crate of a build once
+one asks, so a public field whose type depended on `alloc` would stop a `no_std` user's
+code compiling.
 
 ```rust
-// alloc / std builds
-#[cfg(any(feature = "alloc", feature = "std"))]
-pub warnings: Vec<W>,
-
-// bare no_std builds
-#[cfg(not(any(feature = "alloc", feature = "std")))]
-pub warnings: [Option<W>; 8],
-#[cfg(not(any(feature = "alloc", feature = "std")))]
-pub num_warnings: usize,
+pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
+pub fn warnings_dropped(&self) -> u16;
 ```
 
-Access is always through `iter_warnings()`, which has two cfg'd implementations with
-identical signatures from the caller's perspective:
-
-```rust
-#[cfg(any(feature = "alloc", feature = "std"))]
-pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
-
-#[cfg(not(any(feature = "alloc", feature = "std")))]
-pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
-```
-
-In bare `no_std` builds, warnings beyond the 8-slot capacity are silently dropped. A
-packet with many reserved bytes set draws more than 8; each decoder pushes the anomalies
-that matter most first.
+With `alloc` the storage is a `Vec<W>` and nothing is dropped. Without it eight warnings are
+kept and the rest counted: a packet with many reserved bytes set draws more than 8, and
+each decoder pushes the anomalies that matter most first.
 
 Unlike piaf's alloc build, which uses a type-erased `Arc<dyn Error + Send + Sync>` to
 keep the warning channel open for extension handlers, cartouche uses `Vec<W>` directly.

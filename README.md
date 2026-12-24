@@ -169,9 +169,9 @@ no lifetime parameters.
 | `alloc` | no      | Enables `alloc` without `std`; `Decoded<T,W>` uses `Vec<W>` |
 | `serde` | no      | Derives `Serialize`/`Deserialize` on all public types        |
 
-Without `alloc` or `std`, `Decoded<T, W>` stores up to 8 warnings in a fixed
-`[Option<W>; 8]` array. Access is always through `iter_warnings()`, which is portable
-across all build configurations.
+Without `alloc` or `std`, `Decoded<T, W>` keeps up to 8 warnings in a fixed
+array: `warnings_dropped()` counts any past that. The API, `iter_warnings()` and
+`warnings_dropped()`, is the same in every build.
 
 ## `no_std` builds
 
