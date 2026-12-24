@@ -101,13 +101,10 @@ Top-level fields:
 | `application_mode`                                       | 8    | 0 = scene-based, 1 = frame-based; others warn      |
 | `scene_frame_switching_flag`                             | 1    | Present in bitstream only when `application_mode == 1` |
 | `targeted_system_display_maximum_luminance`              | 27   | cd/m²                                              |
-| `targeted_system_display_actual_peak_luminance_flag`     | 1    |                                                    |
-| `targeted_system_display_actual_peak_luminance`          | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
+| `targeted_system_display_actual_peak_luminance`          | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
 | `windows`                                                | —    | 1–3 windows; see `Hdr10PlusWindows`                |
-| `mastering_display_actual_peak_luminance_flag`           | 1    |                                                    |
-| `mastering_display_actual_peak_luminance`                | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
-| `color_saturation_mapping_flag`                          | 1    |                                                    |
-| `color_saturation_weight`                                | 6    | `None` when flag is `false`                        |
+| `mastering_display_actual_peak_luminance`                | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
+| `color_saturation_weight`                                | 6    | `Some` when the `color_saturation_mapping_flag` bit is set |
 
 ### `Hdr10PlusWindows`
 

@@ -589,7 +589,6 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
         application_mode: 0x01,
         scene_frame_switching_flag: true,
         targeted_system_display_maximum_luminance: 2000,
-        targeted_system_display_actual_peak_luminance_flag: true,
         targeted_system_display_actual_peak_luminance: Some(ActualPeakLuminance {
             num_rows: 2,
             num_cols: 2,
@@ -623,13 +622,11 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
                 Hdr10PlusWindow::default(),
             ],
         },
-        mastering_display_actual_peak_luminance_flag: true,
         mastering_display_actual_peak_luminance: Some(ActualPeakLuminance {
             num_rows: 1,
             num_cols: 1,
             entries: mast_entries,
         }),
-        color_saturation_mapping_flag: true,
         color_saturation_weight: Some(42),
     };
     (payload, expected)
@@ -699,7 +696,6 @@ fn make_minimal_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) 
         application_mode: 0x00,
         scene_frame_switching_flag: false,
         targeted_system_display_maximum_luminance: 1000,
-        targeted_system_display_actual_peak_luminance_flag: false,
         targeted_system_display_actual_peak_luminance: None,
         windows: Hdr10PlusWindows {
             count: 1,
@@ -709,9 +705,7 @@ fn make_minimal_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) 
                 Hdr10PlusWindow::default(),
             ],
         },
-        mastering_display_actual_peak_luminance_flag: false,
         mastering_display_actual_peak_luminance: None,
-        color_saturation_mapping_flag: false,
         color_saturation_weight: None,
     };
     (payload, expected)
@@ -1468,15 +1462,12 @@ fn hdr10plus_max_size_encode_no_panic() {
         application_mode: 1,
         scene_frame_switching_flag: true,
         targeted_system_display_maximum_luminance: 0x07FF_FFFF,
-        targeted_system_display_actual_peak_luminance_flag: true,
         targeted_system_display_actual_peak_luminance: Some(make_apl()),
         windows: Hdr10PlusWindows {
             count: 3,
             windows: [make_window(), make_window(), make_window()],
         },
-        mastering_display_actual_peak_luminance_flag: true,
         mastering_display_actual_peak_luminance: Some(make_apl()),
-        color_saturation_mapping_flag: true,
         color_saturation_weight: Some(0x3F),
     };
 

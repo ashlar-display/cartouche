@@ -11,11 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
   replaced by one field, `tone_mapping: Option<ToneMapping>`.
+- `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,
+  `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
+  removed: the flag written is whether the matching `Option` is `Some`.
 
 ### Fixed
 
-- HDR10+ encoding of a window with the tone-mapping flag set and no knee point wrote a
-  bitstream that decoded wrongly. That state can no longer be expressed.
+- HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
+  announces disagreed (the knee point, either actual peak luminance table, the colour
+  saturation weight). Those states can no longer be expressed.
 
 ### Internal
 

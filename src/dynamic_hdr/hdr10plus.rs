@@ -18,24 +18,16 @@ pub struct Hdr10PlusMetadata {
     pub scene_frame_switching_flag: bool,
     /// Maximum luminance of the targeted system display, in cd/m² (27 bits).
     pub targeted_system_display_maximum_luminance: u32,
-    /// Whether the targeted system display actual peak luminance table is
-    /// present (1 bit).
-    pub targeted_system_display_actual_peak_luminance_flag: bool,
-    /// Targeted system display actual peak luminance table.
-    /// `None` when the flag above is `false`.
+    /// Targeted system display actual peak luminance table. `Some` when
+    /// `targeted_system_display_actual_peak_luminance_flag` is set.
     pub targeted_system_display_actual_peak_luminance: Option<ActualPeakLuminance>,
     /// Tone-mapping window data (1–3 windows).
     pub windows: Hdr10PlusWindows,
-    /// Whether the mastering display actual peak luminance table is present
-    /// (1 bit).
-    pub mastering_display_actual_peak_luminance_flag: bool,
-    /// Mastering display actual peak luminance table.
-    /// `None` when the flag above is `false`.
+    /// Mastering display actual peak luminance table. `Some` when
+    /// `mastering_display_actual_peak_luminance_flag` is set.
     pub mastering_display_actual_peak_luminance: Option<ActualPeakLuminance>,
-    /// Whether colour saturation mapping is present (1 bit).
-    pub color_saturation_mapping_flag: bool,
-    /// Colour saturation weight (6 bits). `None` when
-    /// `color_saturation_mapping_flag` is `false`.
+    /// Colour saturation weight (6 bits). `Some` when
+    /// `color_saturation_mapping_flag` is set.
     pub color_saturation_weight: Option<u8>,
 }
 
@@ -194,13 +186,12 @@ impl Hdr10PlusMetadata {
 
         let targeted_system_display_maximum_luminance = r.read_u32(27)?;
 
-        let targeted_system_display_actual_peak_luminance_flag = r.read_bool()?;
-        let targeted_system_display_actual_peak_luminance =
-            if targeted_system_display_actual_peak_luminance_flag {
-                Some(Self::decode_actual_peak_luminance(&mut r)?)
-            } else {
-                None
-            };
+        // targeted_system_display_actual_peak_luminance_flag
+        let targeted_system_display_actual_peak_luminance = if r.read_bool()? {
+            Some(Self::decode_actual_peak_luminance(&mut r)?)
+        } else {
+            None
+        };
 
         // num_windows is stored as (count − 1) in 2 bits. Raw values 0–2 give
         // 1–3 windows; raw value 3 (4 windows) exceeds the array capacity and
@@ -218,13 +209,12 @@ impl Hdr10PlusMetadata {
             *window = Self::decode_window(&mut r)?;
         }
 
-        let mastering_display_actual_peak_luminance_flag = r.read_bool()?;
-        let mastering_display_actual_peak_luminance =
-            if mastering_display_actual_peak_luminance_flag {
-                Some(Self::decode_actual_peak_luminance(&mut r)?)
-            } else {
-                None
-            };
+        // mastering_display_actual_peak_luminance_flag
+        let mastering_display_actual_peak_luminance = if r.read_bool()? {
+            Some(Self::decode_actual_peak_luminance(&mut r)?)
+        } else {
+            None
+        };
 
         // Tone-mapping data is read in a second pass over the windows.
         for window in windows.windows.iter_mut().take(num_windows as usize) {
@@ -249,8 +239,8 @@ impl Hdr10PlusMetadata {
             }
         }
 
-        let color_saturation_mapping_flag = r.read_bool()?;
-        let color_saturation_weight = if color_saturation_mapping_flag {
+        // color_saturation_mapping_flag
+        let color_saturation_weight = if r.read_bool()? {
             Some(r.read_u8(6)?)
         } else {
             None
@@ -261,12 +251,9 @@ impl Hdr10PlusMetadata {
             application_mode,
             scene_frame_switching_flag,
             targeted_system_display_maximum_luminance,
-            targeted_system_display_actual_peak_luminance_flag,
             targeted_system_display_actual_peak_luminance,
             windows,
-            mastering_display_actual_peak_luminance_flag,
             mastering_display_actual_peak_luminance,
-            color_saturation_mapping_flag,
             color_saturation_weight,
         })
     }
@@ -303,7 +290,7 @@ impl Hdr10PlusMetadata {
         w.write_u8(0, 2); // 2 reserved bits
 
         w.write_u32(self.targeted_system_display_maximum_luminance, 27);
-        w.write_bool(self.targeted_system_display_actual_peak_luminance_flag);
+        w.write_bool(self.targeted_system_display_actual_peak_luminance.is_some());
         if let Some(ref lum) = self.targeted_system_display_actual_peak_luminance {
             Self::encode_actual_peak_luminance(&mut w, lum);
         }
@@ -317,7 +304,7 @@ impl Hdr10PlusMetadata {
             Self::encode_window(&mut w, win);
         }
 
-        w.write_bool(self.mastering_display_actual_peak_luminance_flag);
+        w.write_bool(self.mastering_display_actual_peak_luminance.is_some());
         if let Some(ref lum) = self.mastering_display_actual_peak_luminance {
             Self::encode_actual_peak_luminance(&mut w, lum);
         }
@@ -336,7 +323,7 @@ impl Hdr10PlusMetadata {
             }
         }
 
-        w.write_bool(self.color_saturation_mapping_flag);
+        w.write_bool(self.color_saturation_weight.is_some());
         if let Some(weight) = self.color_saturation_weight {
             w.write_u8(weight, 6);
         }
