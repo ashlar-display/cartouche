@@ -139,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   length of 24, decodes to `InfoFramePacket::DolbyVisionVsif`.
 - `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
   name and build them.
+- `Display` for every warning type.
 
 ### Fixed
 
