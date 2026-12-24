@@ -1,8 +1,8 @@
-/// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
-///
 /// The static metadata descriptor ID, 3 bits of PB2.
 const MAX_DESCRIPTOR_ID: u8 = 0x07;
 
+/// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
+///
 /// Identifies the transfer function applied to the content. This governs how
 /// the sink maps signal values to display luminance.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -1,5 +1,3 @@
-/// Audio coding type (CT field, PB1 bits 7–4).
-///
 /// The channel counts CC can say; CC 0 is [`ChannelCount::ReferToStream`].
 const CHANNEL_COUNTS: core::ops::RangeInclusive<u8> = 2..=8;
 // The layout of PB1 and PB5 and the LFE codes, as these write or name them:
@@ -40,6 +38,8 @@ const LFE_LEVEL: u8 = 0x03;
 /// The coding extension type, 5 bits of PB3.
 const MAX_CODING_EXT: u8 = 0x1F;
 
+/// Audio coding type (CT field, PB1 bits 7–4).
+///
 /// Identifies the audio format being transmitted. `ReferToStream` defers to
 /// the audio bitstream's own header; this is the common case for compressed
 /// formats.
