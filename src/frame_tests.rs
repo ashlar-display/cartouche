@@ -49,6 +49,7 @@ fn audio_variant_produces_one_packet() {
         sample_size: SampleSize::Bits16,
         coding_ext: 0,
         channel_allocation: 0,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::NoInfo,
         downmix_inhibit: false,
     });

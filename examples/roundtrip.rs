@@ -78,6 +78,7 @@ fn audio_round_trip() {
         sample_size: SampleSize::Bits24,
         coding_ext: 0,
         channel_allocation: 0x13,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::Plus10Db,
         downmix_inhibit: true,
     };

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The Audio InfoFrame is read and written where senders put its fields. 0.4.0 had the coding
+  type one bit low (AC-3 went out as LPCM), the LFE playback level where the level shift
+  value belongs, and its codes for 0 dB and +10 dB swapped.
+- `AudioInfoFrame` has `level_shift`.
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
   hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
   `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static

@@ -10,6 +10,7 @@ fn default_frame() -> AudioInfoFrame {
         sample_size: SampleSize::Bits24,
         coding_ext: 0,
         channel_allocation: 0x13, // FL FR LFE FC RL RR RLC RRC
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::Ref0Db,
         downmix_inhibit: true,
     }
@@ -66,7 +67,7 @@ fn reserved_bit_warning() {
         .value
         .next()
         .unwrap();
-    packet[4] |= 0x80; // set reserved bit 7 of PB1
+    packet[4] |= 0x08; // set reserved bit 3 of PB1
     // Recompute checksum to isolate the reserved-bit warning.
     let sum: u8 = packet[..31].iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -74,7 +75,7 @@ fn reserved_bit_warning() {
     assert!(
         decoded
             .iter_warnings()
-            .any(|w| matches!(w, AudioWarning::ReservedFieldNonZero { byte: 4, bit: 7 }))
+            .any(|w| matches!(w, AudioWarning::ReservedFieldNonZero { byte: 4, bit: 3 }))
     );
 }
 
@@ -86,8 +87,8 @@ fn unknown_lfe_playback_level_warns_and_falls_back() {
         .value
         .next()
         .unwrap();
-    // LSV occupies PB5 bits [6:3]; set value 0x0F (15) which is out of range.
-    packet[8] = (packet[8] & 0x87) | (0x0F << 3);
+    // The LFE level is PB5 bits [1:0]; code 3 is not defined.
+    packet[8] |= 0x03;
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
@@ -95,7 +96,7 @@ fn unknown_lfe_playback_level_warns_and_falls_back() {
         w,
         AudioWarning::UnknownEnumValue {
             field: "lfe_playback_level",
-            raw: 15
+            raw: 3
         }
     )));
     assert_eq!(decoded.value.lfe_playback_level, LfePlaybackLevel::NoInfo);
@@ -161,6 +162,7 @@ fn lfe_playback_levels_round_trip() {
         LfePlaybackLevel::Ref0Db,
     ] {
         let frame = AudioInfoFrame {
+            level_shift: 0,
             lfe_playback_level: lsv,
             ..default_frame()
         };
@@ -216,14 +218,14 @@ fn reserved_pb5_bits_warning() {
         .value
         .next()
         .unwrap();
-    packet[8] |= 0x01; // set reserved bit 0 of PB5
+    packet[8] |= 0x04; // set reserved bit 2 of PB5
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
     assert!(
         decoded
             .iter_warnings()
-            .any(|w| matches!(w, AudioWarning::ReservedFieldNonZero { byte: 8, bit: 0 }))
+            .any(|w| matches!(w, AudioWarning::ReservedFieldNonZero { byte: 8, bit: 2 }))
     );
 }
 
@@ -236,6 +238,7 @@ fn refer_to_stream_fields_round_trip() {
         sample_size: SampleSize::ReferToStream,
         coding_ext: 0,
         channel_allocation: 0,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::NoInfo,
         downmix_inhibit: false,
     };
@@ -256,6 +259,7 @@ fn audio_info_frame_round_trip() {
         sample_size: SampleSize::Bits24,
         coding_ext: 0,
         channel_allocation: 0x0B,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::Plus10Db,
         downmix_inhibit: true,
     };
@@ -357,4 +361,40 @@ fn a_header_no_sender_writes_is_warned_of() {
             "{version} {length}"
         );
     }
+}
+
+/// A packet put together by hand from what senders write: coding type in PB1's high
+/// nibble, and in PB5 the inhibit flag, the level shift value and the LFE level.
+#[test]
+fn a_sender_s_packet_is_read_and_written() {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x84, 1, 10]);
+    packet[4] = 0x21; // AC-3, two channels
+    packet[5] = 0x0D; // 48 kHz, 16 bits
+    packet[8] = 0x80 | 5 << 3 | 2; // inhibited, 5 dB down, LFE at +10 dB
+    packet[3] = crate::checksum::expected_checksum(&packet);
+
+    let decoded = AudioInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.iter_warnings().count(), 0);
+    let frame = decoded.value.clone();
+    assert_eq!(frame.coding_type, AudioCodingType::Ac3);
+    assert_eq!(frame.channel_count, ChannelCount::Count(2));
+    assert!(frame.downmix_inhibit);
+    assert_eq!(frame.level_shift, 5);
+    assert_eq!(frame.lfe_playback_level, LfePlaybackLevel::Plus10Db);
+    assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
+}
+
+#[test]
+fn a_level_shift_over_4_bits_is_refused() {
+    let frame = AudioInfoFrame {
+        level_shift: 16,
+        ..default_frame()
+    };
+    assert_eq!(
+        frame.into_packets().map(|_| ()).unwrap_err(),
+        crate::error::EncodeError::FieldOutOfRange {
+            field: "level_shift"
+        }
+    );
 }
