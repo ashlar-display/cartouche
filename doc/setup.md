@@ -114,6 +114,7 @@ cargo +nightly fuzz run audio
 cargo +nightly fuzz run hdr_static
 cargo +nightly fuzz run hdmi_forum_vsi
 cargo +nightly fuzz run dynamic_hdr
+cargo +nightly fuzz run data_island
 ```
 
 See [`doc/testing.md`](testing.md) for long-campaign workflows and corpus management.

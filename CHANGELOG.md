@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `decode` returned `Ok(Unknown)` for every type-0x83 packet and every Vendor-Specific
+  InfoFrame with the HDMI OUI. It now returns their own variants (see Added), and an error
+  for one of another version or too short for its content.
+- `InfoFrame::Unknown` and `InfoFramePacket::Unknown` hold the whole 31-byte `packet` in
+  place of `type_code`, `version` and `payload`, which dropped the length and checksum
+  bytes. Encoding sends it unchanged and no longer computes a length or checksum.
 - `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
   replaced by one field, `tone_mapping: Option<ToneMapping>`.
 - `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,
@@ -29,6 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `decode_packet`, for data island packets of any type, and the General Control Packet
+  (`data_island::GeneralControl`, type 0x03). `Warning` gains
+  `GeneralControl`, `AudioClockRegeneration`, `Acp`, `Isrc`, `GamutMetadata`, `Spd` and
+  `HdmiVsi`; `InfoFrame` gains `Spd` and `HdmiVsi`.
+- The Audio Clock Regeneration packet (`data_island::AudioClockRegeneration`, type 0x01).
+- The ACP, ISRC1 and ISRC2 packets (types 0x04 to 0x06), and `decode_packet_with` to choose
+  the order of ISRC1's flags.
+- The gamut metadata packet (`data_island::GamutMetadata`, type 0x0A).
+- The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
+  type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
+  `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.
+- The HDMI 1.4 Vendor-Specific InfoFrame (`hdmi_vsi::HdmiVsi`): `HDMI_VIC` and 3D. It
+  decoded to `Unknown` before. Dolby Vision's frame, which has the same OUI and a
+  length of 24, decodes to `InfoFramePacket::DolbyVisionVsif`.
 - `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns
@@ -42,7 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `decode_sequence` took the total length and the format identifier from the first packet,
   however garbled. It takes them from the first Dynamic HDR packet whose checksum verifies.
-
+- The `expected` value of every `ChecksumMismatch` warning was wrong: it was computed
+  from bytes that included the checksum received and left out the last one.
 - `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
   buffer and went on appending later ones. It now returns the new
   `DecodeError::PayloadTooLong`.

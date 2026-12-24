@@ -1,8 +1,10 @@
 //! Encoding and decoding for HDMI InfoFrames.
 //!
-//! `cartouche` encodes and decodes the five HDMI 2.1 InfoFrame types: AVI, Audio,
-//! HDR Static Metadata, HDMI Forum Vendor-Specific, and Dynamic HDR. It is a pure
-//! encoding/decoding library with no I/O and no allocation requirement.
+//! `cartouche` encodes and decodes HDMI InfoFrames (AVI, Audio, HDR Static Metadata, Source
+//! Product Description, the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames, and Dynamic
+//! HDR) and the other data island packets that describe or control the stream
+//! ([`data_island`]). It is a pure encoding/decoding library with no I/O and no allocation
+//! requirement.
 //!
 //! # Features
 //!
@@ -49,14 +51,23 @@ pub mod avi;
 pub mod dynamic_hdr;
 /// The [`HdmiForumVsi`](hdmi_forum_vsi::HdmiForumVsi) type.
 pub mod hdmi_forum_vsi;
+/// The [`HdmiVsi`](hdmi_vsi::HdmiVsi) type: the HDMI 1.4 Vendor-Specific InfoFrame.
+pub mod hdmi_vsi;
 /// The [`HdrStaticInfoFrame`](hdr_static::HdrStaticInfoFrame) type.
 pub mod hdr_static;
+
+/// The [`SpdInfoFrame`](spd::SpdInfoFrame) type.
+pub mod spd;
 
 /// The [`InfoFrame`](frame::InfoFrame) and [`InfoFramePacket`](frame::InfoFramePacket) enums.
 pub mod frame;
 
 mod decode;
 pub use decode::decode;
+
+/// [`decode_packet`] and the data island packets that are not InfoFrames.
+pub mod data_island;
+pub use data_island::{decode_packet, decode_packet_with};
 
 // Compiles and runs the README's examples as doctests.
 #[cfg(doctest)]

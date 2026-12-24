@@ -26,8 +26,9 @@ InfoFrames from a configuration and validates frames against it with the same ru
 
 cartouche covers:
 
-- all five HDMI 2.1 InfoFrame types: AVI, Audio, HDR Static Metadata, HDMI Forum
-  Vendor-Specific, and Dynamic HDR,
+- the AVI, Audio, HDR Static Metadata, Source Product Description, HDMI 1.4 and HDMI Forum
+  Vendor-Specific, and Dynamic HDR InfoFrames,
+- the other data island packets ([data-island.md](data-island.md)),
 - encoding every type to its wire packet representation,
 - decoding every type from wire packet bytes,
 - a unified `IntoPackets` encoding interface that works for both single-packet and
@@ -36,9 +37,6 @@ cartouche covers:
   without discarding the decoded frame,
 - checksum computation on encode and verification on decode,
 - an `InfoFrame` top-level enum covering all known types and an `Unknown` catch-all.
-
-Planned (see [`roadmap.md`](roadmap.md)): the scope widens from InfoFrames to the data
-island packets that describe or control the stream, and `Unknown` keeps every byte.
 
 The following are out of scope:
 
@@ -190,17 +188,19 @@ pub enum InfoFrame {
     Avi(AviInfoFrame),
     Audio(AudioInfoFrame),
     HdrStatic(HdrStaticInfoFrame),
+    Spd(SpdInfoFrame),
+    HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
     DynamicHdr(DynamicHdrInfoFrame),
-    Unknown { type_code: u8, version: u8, payload: [u8; 27] },
+    Unknown { packet: [u8; 31] },
 }
 ```
 
 `InfoFrame` implements `IntoPackets`. Dispatching over the enum gives a uniform encoding
 path regardless of frame type.
 
-`Unknown` carries the raw bytes of the payload unmodified. Nothing is discarded. The
-`payload` field is 27 bytes (maximum traditional InfoFrame payload).
+`Unknown` carries the whole 31-byte packet and sends it unmodified. Nothing is discarded or
+recomputed.
 
 ---
 
@@ -215,14 +215,19 @@ pub enum InfoFramePacket {
     Avi(AviInfoFrame),
     Audio(AudioInfoFrame),
     HdrStatic(HdrStaticInfoFrame),
+    Spd(SpdInfoFrame),
+    AmdFreeSync { packet: [u8; 31] },
+    HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
+    DolbyVisionVsif { packet: [u8; 31] },
     DynamicHdrFragment(DynamicHdrFragment),
-    Unknown { type_code: u8, version: u8, payload: [u8; 27] },
+    Unknown { packet: [u8; 31] },
 }
 ```
 
-For all single-packet types the variant holds the fully decoded frame, identical to
-what the per-type `decode` method returns. For Dynamic HDR, the variant holds a
+`AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and hold
+the whole packet. The other single-packet variants hold the fully decoded frame, identical
+to what the per-type `decode` method returns. For Dynamic HDR, the variant holds a
 `DynamicHdrFragment` — a single packet's worth of metadata — because a full
 `DynamicHdrInfoFrame` cannot be assembled from one packet.
 
@@ -267,8 +272,8 @@ field; the byte is always derived, never round-tripped from user data.
 ### Unknown type codes
 
 A packet whose type code does not correspond to a known InfoFrame type decodes to
-`InfoFrame::Unknown`. The type code, version, and raw payload bytes are preserved. The
-checksum is still verified and a warning attached if it fails.
+`InfoFramePacket::Unknown`, which holds all 31 bytes. Nothing in it is read, so no checksum
+is verified and no warning attached.
 
 ### Out-of-range field values
 
@@ -285,7 +290,8 @@ input buffer is always exactly `[u8; 31]`, truncation is not a buffer-overrun ch
 it is a validity check on the `length` field itself: if `length > 27` (the maximum
 payload capacity of a 31-byte packet) the packet cannot be decoded. For a single packet
 this is the one hard error, `DecodeError::Truncated { claimed: u8 }`, and all other
-anomalies are warnings. Assembling a Dynamic HDR sequence has errors of its own
+anomalies are warnings; an SPD or HDMI 1.4 Vendor-Specific InfoFrame of another version, or
+too short for its content, is also an error. Assembling a Dynamic HDR sequence has errors of its own
 ([dynamic-hdr.md](dynamic-hdr.md#errors)).
 
 ### Warning types
@@ -354,9 +360,9 @@ pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
 pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
 ```
 
-In bare `no_std` builds, warnings beyond the 8-slot capacity are silently dropped. In
-practice no InfoFrame decode path produces more than a handful of warnings; this limit
-is a safeguard, not an expected boundary.
+In bare `no_std` builds, warnings beyond the 8-slot capacity are silently dropped. A
+packet with many reserved bytes set draws more than 8; each decoder pushes the anomalies
+that matter most first.
 
 Unlike piaf's alloc build, which uses a type-erased `Arc<dyn Error + Send + Sync>` to
 keep the warning channel open for extension handlers, cartouche uses `Vec<W>` directly.
@@ -486,19 +492,20 @@ encoding or decoding behaviour.
 
 ## Design Principles
 
-- **Complete coverage.** All five InfoFrame types are implemented. Every field specified
-  in the standard is represented. No field is omitted because it seems niche or unlikely
+- **Complete coverage.** Every field of an InfoFrame or packet that public sources document
+  is represented, and bytes they do not explain are carried as they are. No field is omitted because it seems niche or unlikely
   to be needed. What is relevant to the caller is the caller's decision, not cartouche's.
 - **Typed fields, not raw bytes.** Every InfoFrame field is a named, typed Rust value.
   Color spaces are enums, not integers. VICs are 7-bit wire values; out-of-range values
   produce an encode warning rather than being silently truncated. Raw
-  bytes appear only in `Unknown` variants, where they are preserved exactly because the
-  type is not understood.
+  bytes appear only where public sources do not say what they mean, and there they are
+  preserved exactly, except after a reserved HDMI video format, where non-zero bytes are
+  warned about and not kept.
 - **Warnings without data loss.** Anomalous input (bad checksum, reserved field,
   out-of-range value) produces a warning, not an error. On decode the warning is attached
   to the returned frame; on encode it is attached to the returned `Decoded`. The caller
-  receives the data and the warning; nothing is silently discarded. Truncation is the
-  only hard error.
+  receives the data and the warning. The hard errors are a packet no frame can be made of:
+  a length or version that cannot be read.
 - **Checksum is a wire detail.** The checksum byte is computed from the rest of the
   frame on encode and verified on decode. It is not a field in the typed struct; callers
   do not set or read it. It is always correct on encode; a mismatch on decode is reported

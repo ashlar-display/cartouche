@@ -153,10 +153,7 @@ fn decode_vsif_unknown_oui_is_unknown() {
     let result = decode(&packet).unwrap();
     assert!(matches!(
         result.value,
-        InfoFramePacket::Unknown {
-            type_code: 0x81,
-            ..
-        }
+        InfoFramePacket::Unknown { packet: kept } if kept == packet
     ));
 }
 
@@ -199,10 +196,7 @@ fn decode_unknown_type_code() {
     let result = decode(&packet).unwrap();
     assert!(matches!(
         result.value,
-        InfoFramePacket::Unknown {
-            type_code: 0x55,
-            ..
-        }
+        InfoFramePacket::Unknown { packet: kept } if kept == packet
     ));
 }
 
@@ -229,15 +223,15 @@ fn decode_unknown_payload_round_trips() {
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let result = decode(&packet).unwrap();
-    if let InfoFramePacket::Unknown {
-        type_code,
-        version,
-        payload,
-    } = result.value
-    {
-        assert_eq!(type_code, 0xAB);
-        assert_eq!(version, 0x03);
-        assert_eq!(&payload[..], &packet[4..31]);
+    if let InfoFramePacket::Unknown { packet: kept } = result.value {
+        assert_eq!(kept, packet);
+        // Sending it again gives the same bytes, length and checksum included.
+        let sent = crate::frame::InfoFrame::Unknown { packet: kept }
+            .into_packets()
+            .unwrap()
+            .value
+            .next();
+        assert_eq!(sent, Some(packet));
     } else {
         panic!("expected Unknown variant");
     }
@@ -407,11 +401,7 @@ mod serde_tests {
         use crate::dynamic_hdr::DynamicHdrFragment;
         use crate::frame::InfoFramePacket;
 
-        let p = InfoFramePacket::Unknown {
-            type_code: 0xAB,
-            version: 0x01,
-            payload: [0xCC; 27],
-        };
+        let p = InfoFramePacket::Unknown { packet: [0xCC; 31] };
         let json = serde_json::to_string(&p).unwrap();
         let back: InfoFramePacket = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);
@@ -427,5 +417,42 @@ mod serde_tests {
         let json = serde_json::to_string(&p).unwrap();
         let back: InfoFramePacket = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);
+    }
+}
+
+/// `expected` is the checksum the packet should have carried, whatever it carried
+/// instead, and with the last byte counted.
+#[test]
+fn checksum_mismatch_reports_the_checksum_that_would_verify() {
+    use crate::warn::{
+        AudioWarning, AviWarning, DynamicHdrWarning, HdmiForumVsiWarning, HdrStaticWarning,
+    };
+
+    for type_code in [0x82u8, 0x84, 0x87, 0x81, 0x20] {
+        let mut packet = [0u8; 31];
+        packet[0] = type_code;
+        packet[1] = 0x01;
+        packet[2] = 8;
+        packet[4..7].copy_from_slice(&[0xD8, 0x5D, 0xC4]); // used by the VSIF only
+        packet[30] = 0x5A;
+        let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+        let right = 0u8.wrapping_sub(sum);
+        packet[3] = right.wrapping_add(7);
+        let found = packet[3];
+        let expected = right;
+        let decoded = decode(&packet).unwrap();
+        let wanted = match type_code {
+            0x82 => Warning::Avi(AviWarning::ChecksumMismatch { expected, found }),
+            0x84 => Warning::Audio(AudioWarning::ChecksumMismatch { expected, found }),
+            0x87 => Warning::HdrStatic(HdrStaticWarning::ChecksumMismatch { expected, found }),
+            0x81 => {
+                Warning::HdmiForumVsi(HdmiForumVsiWarning::ChecksumMismatch { expected, found })
+            }
+            _ => Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { expected, found }),
+        };
+        assert!(
+            decoded.iter_warnings().any(|w| *w == wanted),
+            "type {type_code:#x}"
+        );
     }
 }

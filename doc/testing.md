@@ -47,13 +47,14 @@ Two invariants must hold for any 31-byte input:
 2. **Round-trip identity** — for any well-formed frame, `decode(frame.into_packets().next())
    == frame` (modulo checksum, which is always recomputed on encode).
 
-Five fuzz targets live in `fuzz/fuzz_targets/`, one per InfoFrame type:
+The fuzz targets live in `fuzz/fuzz_targets/`:
 
 - `avi` — exercises `AviInfoFrame::decode`
 - `audio` — exercises `AudioInfoFrame::decode`
 - `hdr_static` — exercises `HdrStaticInfoFrame::decode`
 - `hdmi_forum_vsi` — exercises `HdmiForumVsi::decode`
 - `dynamic_hdr` — exercises `DynamicHdrInfoFrame::decode_sequence`
+- `data_island` — exercises `decode_packet`, every packet and InfoFrame it reaches
 
 All targets are set up using `cargo-fuzz` with libFuzzer. `cargo-fuzz` requires nightly;
 the library itself stays on stable.
@@ -89,7 +90,7 @@ The corpus is cached between runs. Crash artifacts are uploaded automatically on
 
 After each deep run, each target uploads its minimised corpus as a workflow artifact. A
 final `update-corpus` job assembles all corpora and opens a `ci/fuzz-corpus` PR if any
-corpus file changed — one PR per deep run covering all five targets.
+corpus file changed — one PR per deep run covering every target.
 
 ## Builds
 
@@ -116,8 +117,9 @@ values.
 
 The test suite reflects that balance:
 
-- For a single packet `DecodeError::Truncated` is the only hard failure; everything else
-  returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
+- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD and
+  HDMI 1.4 Vendor-Specific InfoFrames, another version or a length too short for the
+  content; everything else returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
   frame can be made of it.
 - Round-trip tests cover every field variant to confirm that no information is lost or
   corrupted in the encode/decode cycle.

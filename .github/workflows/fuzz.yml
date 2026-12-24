@@ -25,4 +25,4 @@ jobs:
       pull-requests: write # the corpus PR
     uses: ashlar-display/.github/.github/workflows/fuzz.yml@34142235261e94b590112ecd04a9f02c2044a14e # v1.4.2
     with:
-      targets: '["avi", "audio", "hdr_static", "hdmi_forum_vsi", "dynamic_hdr"]'
+      targets: '["avi", "audio", "hdr_static", "hdmi_forum_vsi", "dynamic_hdr", "data_island"]'

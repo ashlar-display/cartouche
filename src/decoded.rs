@@ -28,9 +28,9 @@
 ///
 /// - With `alloc` or `std`: warnings are stored in a `Vec<W>`, with no cap.
 /// - Without either: warnings are stored in a fixed `[Option<W>; 8]` array.
-///   Warnings beyond the 8-slot cap are silently dropped. In practice no
-///   InfoFrame decode path produces more than a handful of warnings; this
-///   limit is a safeguard, not an expected boundary.
+///   Warnings beyond the 8-slot cap are silently dropped. A packet with many reserved
+///   bytes set draws more than 8; each decoder pushes the anomalies that matter most
+///   first.
 pub struct Decoded<T, W> {
     /// The decoded frame.
     pub value: T,

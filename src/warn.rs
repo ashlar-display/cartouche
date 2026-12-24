@@ -222,6 +222,178 @@ pub enum DynamicHdrWarning {
     },
 }
 
+/// Warnings produced while decoding or encoding a General Control Packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GeneralControlWarning {
+    /// Both `Set_AVMUTE` and `Clear_AVMUTE` are set.
+    BothAvMuteFlags,
+    /// A packing phase is given while the colour depth is not indicated, with which
+    /// senders give 0.
+    PhaseWithoutDepth {
+        /// The packing phase.
+        phase: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// A subpacket differs from the first, which is the one read.
+    SubpacketsDiffer {
+        /// The subpacket, 1 to 3.
+        subpacket: u8,
+    },
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet; in the first subpacket for a
+        /// body byte.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding an Audio Clock Regeneration packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AudioClockRegenerationWarning {
+    /// A subpacket differs from the first, which is the one read.
+    SubpacketsDiffer {
+        /// The subpacket, 1 to 3.
+        subpacket: u8,
+    },
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet; in the first subpacket for a
+        /// body byte.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding an ACP packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AcpWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding an ISRC1 or ISRC2 packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IsrcWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding a gamut metadata packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GamutMetadataWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding or encoding a Source Product Description InfoFrame.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SpdWarning {
+    /// The packet checksum did not verify.
+    ChecksumMismatch {
+        /// The checksum value that would have verified correctly.
+        expected: u8,
+        /// The checksum value found in the packet.
+        found: u8,
+    },
+    /// The frame is longer than its content.
+    LongerThanContent {
+        /// The value of the `length` field.
+        length: u8,
+        /// The length the content needs.
+        content: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// A name has a byte with bit 7 set, which not every reader keeps.
+    HighBitSet {
+        /// Name of the field.
+        field: &'static str,
+    },
+    /// Bytes after the content were not zero.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding or encoding an HDMI 1.4 Vendor-Specific InfoFrame.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HdmiVsiWarning {
+    /// The packet checksum did not verify.
+    ChecksumMismatch {
+        /// The checksum value that would have verified correctly.
+        expected: u8,
+        /// The checksum value found in the packet.
+        found: u8,
+    },
+    /// The frame is longer than its content.
+    LongerThanContent {
+        /// The value of the `length` field.
+        length: u8,
+        /// The length the content needs.
+        content: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// Reserved bits, or bytes after the content, were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -240,10 +412,24 @@ pub enum Warning {
     Avi(AviWarning),
     /// A warning from decoding an Audio InfoFrame.
     Audio(AudioWarning),
+    /// A warning from decoding a Source Product Description InfoFrame.
+    Spd(SpdWarning),
     /// A warning from decoding an HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticWarning),
     /// A warning from decoding an HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsiWarning),
+    /// A warning from decoding an HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsiWarning),
     /// A warning from decoding a Dynamic HDR InfoFrame.
     DynamicHdr(DynamicHdrWarning),
+    /// A warning from decoding a General Control Packet.
+    GeneralControl(GeneralControlWarning),
+    /// A warning from decoding an Audio Clock Regeneration packet.
+    AudioClockRegeneration(AudioClockRegenerationWarning),
+    /// A warning from decoding an ACP packet.
+    Acp(AcpWarning),
+    /// A warning from decoding an ISRC1 or ISRC2 packet.
+    Isrc(IsrcWarning),
+    /// A warning from decoding a gamut metadata packet.
+    GamutMetadata(GamutMetadataWarning),
 }

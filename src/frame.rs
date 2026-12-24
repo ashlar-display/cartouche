@@ -5,7 +5,9 @@ use crate::dynamic_hdr::{DynamicHdrFragment, DynamicHdrInfoFrame, DynamicHdrIter
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
+use crate::hdmi_vsi::HdmiVsi;
 use crate::hdr_static::HdrStaticInfoFrame;
+use crate::spd::SpdInfoFrame;
 use crate::warn::Warning;
 
 /// An InfoFrame ready for encoding.
@@ -19,9 +21,8 @@ use crate::warn::Warning;
 /// payload may span multiple packets. For all other types a single 31-byte
 /// packet is produced.
 ///
-/// The `Unknown` variant preserves every byte of the payload unmodified,
-/// allowing round-trip handling of type codes not recognised by this version
-/// of `cartouche`.
+/// The `Unknown` variant holds a whole packet and sends it unmodified, allowing round-trip
+/// handling of packets not recognised by this version of `cartouche`.
 ///
 /// # Stack size
 ///
@@ -38,24 +39,22 @@ pub enum InfoFrame {
     Avi(AviInfoFrame),
     /// An Audio InfoFrame.
     Audio(AudioInfoFrame),
+    /// A Source Product Description InfoFrame.
+    Spd(SpdInfoFrame),
     /// An HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticInfoFrame),
     /// An HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsi),
+    /// An HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsi),
     /// A Dynamic HDR InfoFrame (multi-packet).
     DynamicHdr(DynamicHdrInfoFrame),
-    /// A packet with an unrecognised type code.
+    /// A packet that is not recognised.
     ///
-    /// The `payload` field carries all 27 potential payload bytes verbatim.
-    /// The checksum is recomputed on encode; the stored bytes are not assumed
-    /// to be valid.
+    /// It is sent as it is: nothing is recomputed, so a checksum in it is the caller's.
     Unknown {
-        /// The type code byte from the packet header.
-        type_code: u8,
-        /// The version byte from the packet header.
-        version: u8,
-        /// The raw payload bytes (up to 27).
-        payload: [u8; 27],
+        /// The whole packet; byte 0 is the type code.
+        packet: [u8; 31],
     },
 }
 
@@ -63,10 +62,10 @@ pub enum InfoFrame {
 /// type.
 ///
 /// The decode-path top-level type, returned by [`decode`](crate::decode).
-/// For all single-packet InfoFrame types the variant holds the fully decoded
-/// frame. For Dynamic HDR — whose payload spans multiple packets — the variant
-/// holds a [`DynamicHdrFragment`] carrying this packet's contribution to the
-/// sequence.
+/// `AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and
+/// hold the whole packet. The other single-packet variants hold the fully decoded frame.
+/// For Dynamic HDR — whose payload spans multiple packets — the variant holds a
+/// [`DynamicHdrFragment`] carrying this packet's contribution to the sequence.
 ///
 /// Once a complete sequence of Dynamic HDR fragments has been collected, pass
 /// the raw packets to `DynamicHdrInfoFrame::decode_sequence` to assemble the
@@ -79,22 +78,34 @@ pub enum InfoFramePacket {
     Avi(AviInfoFrame),
     /// A decoded Audio InfoFrame.
     Audio(AudioInfoFrame),
+    /// A decoded Source Product Description InfoFrame.
+    Spd(SpdInfoFrame),
+    /// AMD's FreeSync data, which travels under the SPD type code. Its content is not
+    /// read; [`InfoFrame::Unknown`] sends it again unchanged.
+    AmdFreeSync {
+        /// The whole packet.
+        packet: [u8; 31],
+    },
     /// A decoded HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticInfoFrame),
     /// A decoded HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsi),
+    /// A decoded HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsi),
+    /// Dolby Vision's Vendor-Specific InfoFrame, which has the HDMI OUI and a length of 24.
+    /// Its content is not read; [`InfoFrame::Unknown`] sends it again unchanged.
+    /// [`HdmiVsi::decode`] reads the video format it also carries.
+    DolbyVisionVsif {
+        /// The whole packet.
+        packet: [u8; 31],
+    },
     /// One packet from a Dynamic HDR sequence.
     DynamicHdrFragment(DynamicHdrFragment),
-    /// A packet with an unrecognised type code.
-    ///
-    /// The `payload` field carries all 27 potential payload bytes verbatim.
+    /// A packet that is not recognised: an unknown type code, or a Vendor-Specific
+    /// InfoFrame with an unknown OUI.
     Unknown {
-        /// The type code byte from the packet header.
-        type_code: u8,
-        /// The version byte from the packet header.
-        version: u8,
-        /// The raw payload bytes (up to 27).
-        payload: [u8; 27],
+        /// The whole packet; byte 0 is the type code.
+        packet: [u8; 31],
     },
 }
 
@@ -139,6 +150,10 @@ impl IntoPackets for InfoFrame {
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::Audio,
             ),
+            InfoFrame::Spd(f) => f.into_packets()?.wrap(
+                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
+                Warning::Spd,
+            ),
             InfoFrame::HdrStatic(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::HdrStatic,
@@ -147,29 +162,17 @@ impl IntoPackets for InfoFrame {
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::HdmiForumVsi,
             ),
+            InfoFrame::HdmiVsi(f) => f.into_packets()?.wrap(
+                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
+                Warning::HdmiVsi,
+            ),
             InfoFrame::DynamicHdr(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Dynamic(iter)),
                 Warning::DynamicHdr,
             ),
-            InfoFrame::Unknown {
-                type_code,
-                version,
-                payload,
-            } => {
-                let mut hp = [0u8; 30];
-                hp[0] = type_code;
-                hp[1] = version;
-                hp[2] = 27;
-                hp[3..30].copy_from_slice(&payload);
-                let checksum = crate::checksum::compute_checksum(&hp);
-                let mut packet = [0u8; 31];
-                packet[..3].copy_from_slice(&hp[..3]);
-                packet[3] = checksum;
-                packet[4..].copy_from_slice(&hp[3..]);
-                Decoded::new(InfoFrameIter(InfoFrameIterInner::Single(Some(
-                    SinglePacketIter::new(packet),
-                ))))
-            }
+            InfoFrame::Unknown { packet } => Decoded::new(InfoFrameIter(
+                InfoFrameIterInner::Single(Some(SinglePacketIter::new(packet))),
+            )),
         })
     }
 }

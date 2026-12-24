@@ -1544,7 +1544,8 @@ fn slhdr_max_size_encode_no_panic() {
 // Serde round-trip tests
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "serde")]
+// The tests build their values with helpers that need a heap.
+#[cfg(all(feature = "serde", any(feature = "alloc", feature = "std")))]
 mod serde_tests {
     use super::*;
 
