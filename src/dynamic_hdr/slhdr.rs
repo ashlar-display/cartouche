@@ -69,7 +69,7 @@ pub struct SlHdrBody {
     /// The repetition period (17 bits) that a message with
     /// `terminal_provider_oriented_code_message_idc` 1 has in place of the persistence
     /// flag, and no other message has. ETSI TS 103 433-1 has no message idc 1: the layout
-    /// is Amlogic's (`CoreELEC/common_drivers` 44c281f0, `amprime_sl.c`).
+    /// is Amlogic's (`CoreELEC/common_drivers` 44c281f0, `amprime_sl.c:712-718`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub repetition_period: u32,
     /// Present when `original_picture_info_present_flag` is set.
