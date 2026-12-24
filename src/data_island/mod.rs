@@ -73,7 +73,10 @@ pub struct PacketOptions {
 ///
 /// # Errors
 ///
-/// Returns [`DecodeError::Truncated`] for an InfoFrame whose `packet[2]` is over 27.
+/// Only an InfoFrame can fail, with the errors of [`decode`](crate::decode):
+/// [`DecodeError::Truncated`] when `packet[2]` is over 27, and
+/// [`DecodeError::UnsupportedVersion`] or [`DecodeError::LengthTooShort`] for an SPD or
+/// HDMI 1.4 Vendor-Specific InfoFrame that cannot be read.
 pub fn decode_packet(packet: &[u8; 31]) -> Result<Decoded<DataIslandPacket, Warning>, DecodeError> {
     decode_packet_with(packet, PacketOptions::default())
 }
