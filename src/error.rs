@@ -74,3 +74,55 @@ pub enum DecodeError {
     /// requires.
     MalformedPayload,
 }
+
+impl core::fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            Self::FieldOutOfRange { field } => write!(f, "{field} cannot be written as given"),
+            Self::OutsideStandard {
+                field,
+                value,
+                window,
+            } => {
+                f.write_str(field)?;
+                if let Some(value) = value {
+                    write!(f, " {value}")?;
+                }
+                if let Some(window) = window {
+                    write!(f, " in window {window}")?;
+                }
+                f.write_str(" is outside the standard or a rule of the options")
+            }
+            Self::DataBeyondCount { field } => write!(f, "{field} holds data past its count"),
+            Self::BufferTooSmall { needed } => {
+                write!(f, "the buffer is too short: {needed} bytes are needed")
+            }
+        }
+    }
+}
+
+impl core::error::Error for EncodeError {}
+
+impl core::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            Self::Truncated { claimed } => {
+                write!(
+                    f,
+                    "the packet claims {claimed} payload bytes, more than it holds"
+                )
+            }
+            Self::UnsupportedVersion { found } => write!(f, "version {found} cannot be read"),
+            Self::LengthTooShort { length, needed } => {
+                write!(f, "length {length} is shorter than the {needed} needed")
+            }
+            Self::MalformedPayload => f.write_str("the metadata is too short or inconsistent"),
+        }
+    }
+}
+
+impl core::error::Error for DecodeError {}
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod tests;
