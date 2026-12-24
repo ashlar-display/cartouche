@@ -312,8 +312,8 @@ impl AviInfoFrame {
             });
         }
 
-        // What senders write: torvalds/linux 4dce97c6 drivers/video/hdmi.c:1570-1573 (version
-        // 2, length 13), Xilinx/embeddedsw 5aebf0de .../xv_hdmic.c:1035-1050 and
+        // What senders write: torvalds/linux 4dce97c6 drivers/video/hdmi.c:63-64 and 128-130
+        // (version 2, length 13), Xilinx/embeddedsw 5aebf0de .../xv_hdmic.c:1035-1050 and
         // NVIDIA/open-gpu-kernel-modules a4b95f6a .../nvt_edidext_861.c:2574-2601 (versions
         // 1 to 4).
         let version = packet[1];
