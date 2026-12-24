@@ -2504,3 +2504,15 @@ fn the_first_packet_is_the_header_when_no_checksum_verifies() {
         }
     ));
 }
+
+/// Only a short sequence is cut at a gap: a complete one out of order is kept whole.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn a_complete_sequence_out_of_order_is_kept_whole() {
+    let packets = [1u8, 0].map(|seq| make_packet(seq, 46, 0x42, &[seq; 23]));
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    let DynamicHdrInfoFrame::Unknown { payload, .. } = decoded.value else {
+        panic!("an unknown format");
+    };
+    assert_eq!(payload.len(), 46);
+}
