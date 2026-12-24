@@ -12,9 +12,6 @@ use crate::warn::EmpWarning;
 // drivers/gpu/drm/amd/display/dc/hpo/dcn401/dcn401_hpo_frl_stream_encoder.c:543-591, and
 // CoreELEC/common_drivers@44c281f03228
 // drivers/media/vout/hdmitx21/hw/hdmi_tx_pktmgmt.c:289-296.
-/// The organization ID and data set tag of the set.
-const ORGANIZATION_ID: u8 = 1;
-const DATA_SET_TAG: u16 = 2;
 /// Bytes in a picture parameter set.
 const PPS_LEN: usize = 128;
 /// The data bytes of the set: the PPS and four 16-bit values.
@@ -58,6 +55,11 @@ impl Default for Cvtem {
 }
 
 impl Cvtem {
+    /// The set's organization ID, for telling it from other sets.
+    pub const ORGANIZATION_ID: u8 = 1;
+    /// Its data set tag.
+    pub const DATA_SET_TAG: u16 = 2;
+
     /// The header most senders give this set: sync and VFR; new and end clear.
     ///
     /// One sender gives organization ID 0, data set tag 0 and new: change the header and
@@ -67,8 +69,8 @@ impl Cvtem {
         EmpSetHeader {
             sync: true,
             vfr: true,
-            organization_id: ORGANIZATION_ID,
-            data_set_tag: DATA_SET_TAG,
+            organization_id: Self::ORGANIZATION_ID,
+            data_set_tag: Self::DATA_SET_TAG,
             ..EmpSetHeader::default()
         }
     }

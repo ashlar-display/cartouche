@@ -11,9 +11,6 @@ use crate::warn::EmpWarning;
 // drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c:103-120 and 723-754;
 // NVIDIA/open-gpu-kernel-modules@a4b95f6a2db0 src/common/modeset/timing/nvt_edidext_861.c:3070-3099;
 // CoreELEC/common_drivers@44c281f03228 drivers/media/vout/hdmitx21/hdmi_tx_vrr.c:910-1034.
-/// The organization ID and data set tag of the set.
-const ORGANIZATION_ID: u8 = 1;
-const DATA_SET_TAG: u16 = 1;
 /// MD0 bit 0.
 const VRR_ENABLE: u8 = 0x01;
 /// MD0 bit 1.
@@ -108,6 +105,11 @@ impl Default for Vtem {
 }
 
 impl Vtem {
+    /// The set's organization ID, for telling it from other sets.
+    pub const ORGANIZATION_ID: u8 = 1;
+    /// Its data set tag.
+    pub const DATA_SET_TAG: u16 = 1;
+
     /// The header most senders give this set: VFR; sync for QMS only; new and end clear.
     ///
     /// Senders differ on new, end, and the sync of the set that turns VRR off: change the
@@ -117,8 +119,8 @@ impl Vtem {
         EmpSetHeader {
             vfr: true,
             sync: self.qms_enable,
-            organization_id: ORGANIZATION_ID,
-            data_set_tag: DATA_SET_TAG,
+            organization_id: Self::ORGANIZATION_ID,
+            data_set_tag: Self::DATA_SET_TAG,
             ..EmpSetHeader::default()
         }
     }
@@ -246,8 +248,8 @@ impl Vtem {
         let header = EmpSetHeader::from_bytes(bytes);
         if !packet.first
             || !packet.last
-            || header.organization_id != ORGANIZATION_ID
-            || header.data_set_tag != DATA_SET_TAG
+            || header.organization_id != Self::ORGANIZATION_ID
+            || header.data_set_tag != Self::DATA_SET_TAG
         {
             return Ok(None);
         }
