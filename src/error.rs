@@ -1,15 +1,16 @@
 /// A value that cannot be written as given.
 ///
 /// [`into_packets`](crate::encode::IntoPackets::into_packets) returns it in place of
-/// packets: nothing is sent rather than something other than the value.
+/// packets, and the `encode` methods of the HDR10+ and SL-HDR metadata in place of bytes:
+/// nothing is written rather than something other than the value.
 // Serialize only, as the warning types: the field names are `&'static str`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
     /// A value wider than its bit field, a count that exceeds its table, a mode that names
-    /// a variant with its own representation, or an unknown format's payload longer than the
-    /// 2200 bytes a sequence decodes into.
+    /// a variant with its own representation, or, in HDR10+ and SL-HDR metadata, a value
+    /// that the format's standard or a rule in the options does not allow.
     FieldOutOfRange {
         /// Name of the field.
         field: &'static str,

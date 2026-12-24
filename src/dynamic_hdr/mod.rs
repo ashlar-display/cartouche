@@ -17,7 +17,7 @@ pub use crate::dynamic_hdr::slhdr::{
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
-/// Maximum byte length of an assembled Dynamic HDR metadata payload.
+/// Maximum byte length of HDR10+ or SL-HDR metadata.
 ///
 /// Sized for a worst-case SL-HDR mode-1 + max extension fields populated: approximately 2107 bytes.
 pub(crate) const MAX_DYNAMIC_HDR_PAYLOAD: usize = 2200;
