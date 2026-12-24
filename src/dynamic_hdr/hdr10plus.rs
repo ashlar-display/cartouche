@@ -8,6 +8,8 @@ use crate::warn::DynamicHdrWarning;
 /// HDR10+ dynamic metadata (ETSI TS 103 433-1, format identifier `0x04`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Hdr10PlusMetadata {
     /// Application-specific identifier (8 bits).
     pub application_identifier: u8,
@@ -47,6 +49,8 @@ pub struct Hdr10PlusWindows {
 /// Tone-mapping parameters for one window.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Hdr10PlusWindow {
     /// Upper-left corner X coordinate (16 bits).
     pub upper_left_corner_x: u16,

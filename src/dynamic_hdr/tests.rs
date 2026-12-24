@@ -1546,6 +1546,29 @@ fn slhdr_max_size_encode_no_panic() {
 mod serde_tests {
     use super::*;
 
+    // -- Data written by an earlier release ----------------------------------
+
+    /// A removed field is refused: reading past it would drop what it said.
+    #[test]
+    fn a_field_the_type_no_longer_has_is_refused() {
+        let meta = SlHdrMetadata {
+            itu_t_t35_country_code: 0xB5,
+            terminal_provider_code: 0x003C,
+            terminal_provider_oriented_code_message_idc: 0x01,
+            sl_hdr_mode_value_minus1: 0,
+            sl_hdr_spec_major_version_idc: 1,
+            sl_hdr_spec_minor_version_idc: 0,
+            body: None,
+        };
+        let mut old = serde_json::to_value(&meta).unwrap();
+        old["sl_hdr_cancel_flag"] = true.into();
+        assert!(serde_json::from_value::<SlHdrMetadata>(old).is_err());
+
+        let mut window = serde_json::to_value(Hdr10PlusWindow::default()).unwrap();
+        window["tone_mapping_flag"] = false.into();
+        assert!(serde_json::from_value::<Hdr10PlusWindow>(window).is_err());
+    }
+
     // -- SlHdrTable127 (manual impl) ----------------------------------------
 
     #[test]

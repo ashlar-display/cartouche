@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
   removed: the flag written is whether the matching `Option` is `Some`.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
+- With the `serde` feature, Dynamic HDR metadata serialized by 0.4.0 does not deserialize:
+  a type that lost a field refuses unknown fields, so that nothing is dropped unnoticed.
 
 ### Added
 

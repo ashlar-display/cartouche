@@ -9,6 +9,8 @@ use crate::warn::DynamicHdrWarning;
 /// `0x02`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Data naming a field this type no longer has is refused, not read with that field dropped.
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SlHdrMetadata {
     /// `itu_t_t35_country_code` (8 bits).
     pub itu_t_t35_country_code: u8,
