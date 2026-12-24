@@ -3,7 +3,7 @@
 use super::*;
 use crate::encode::IntoPackets;
 use crate::error::EncodeError;
-use crate::warn::GeneralControlWarning;
+use crate::warn::{EmpWarning, GeneralControlWarning};
 
 /// A packet with `header` and the same subpacket four times.
 fn repeated(header: [u8; 3], subpacket: [u8; 7]) -> [u8; 31] {
@@ -539,4 +539,60 @@ fn type_0x20_is_unknown() {
         decode_packet(&packet).unwrap().value,
         DataIslandPacket::Unknown { packet }
     );
+}
+
+/// A body whose bytes differ, so that a shifted copy shows.
+fn counting_body() -> [u8; 28] {
+    core::array::from_fn(|i| i as u8 + 1)
+}
+
+fn emp(header: [u8; 3]) -> (EmpPacket, Decoded<DataIslandPacket, Warning>, [u8; 31]) {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&header);
+    packet[3..].copy_from_slice(&counting_body());
+    let decoded = decode_packet(&packet).unwrap();
+    let DataIslandPacket::ExtendedMetadata(value) = decoded.value else {
+        panic!(
+            "expected an Extended Metadata Packet, got {:?}",
+            decoded.value
+        );
+    };
+    (value, decoded, packet)
+}
+
+#[test]
+fn extended_metadata_packet_fields_are_in_the_header() {
+    for (hb1, first, last) in [
+        (0x00, false, false),
+        (0x80, true, false),
+        (0x40, false, true),
+        (0xC0, true, true),
+    ] {
+        // HB2 is over 27, which in an InfoFrame would be a truncated length.
+        let (value, decoded, packet) = emp([0x7F, hb1, 0xFF]);
+        let expected = EmpPacket {
+            first,
+            last,
+            sequence_index: 0xFF,
+            body: counting_body(),
+        };
+        assert_eq!(value, expected, "HB1 {hb1:#04x}");
+        assert!(decoded.iter_warnings().next().is_none());
+        assert_eq!(send(expected), packet);
+    }
+}
+
+#[test]
+fn extended_metadata_reserved_bits_are_warned_and_not_sent_back() {
+    let (value, decoded, _) = emp([0x7F, 0xBF, 3]);
+    assert!(value.first && !value.last);
+    assert_eq!(value.sequence_index, 3);
+    let mut warnings = decoded.iter_warnings();
+    let expected = Warning::Emp(EmpWarning::ReservedBitsSet {
+        byte: 1,
+        bits: 0x3F,
+    });
+    assert_eq!(warnings.next(), Some(&expected));
+    assert_eq!(warnings.next(), None);
+    assert_eq!(send(value)[1], 0x80);
 }

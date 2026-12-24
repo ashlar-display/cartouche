@@ -312,6 +312,69 @@ pub enum GeneralControlWarning {
     },
 }
 
+/// Warnings about Extended Metadata Packets and the sets in them.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EmpWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+    /// Sets still open when another began were dropped, since the last set returned.
+    DroppedSets {
+        /// How many.
+        count: u16,
+    },
+    /// Packets were not the next of their set.
+    OutOfOrder {
+        /// The sequence index that was due, the first time.
+        expected: u16,
+        /// The one that came instead.
+        found: u8,
+        /// How many packets were out of order.
+        count: u16,
+    },
+    /// The last packet came before all the data.
+    Incomplete {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+    /// The packets ended with no last packet.
+    Unfinished {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+    /// Bytes after the data were not zero.
+    DataAfterLength,
+    /// Reserved bits of a set's data were set.
+    ReservedDataBitsSet {
+        /// Zero-indexed byte position within the data.
+        index: u16,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+    /// A set's data was longer than its layout; the rest is not read.
+    LongerThanContent {
+        /// The data's length.
+        length: usize,
+    },
+    /// Variable refresh rate and quick media switching were both on.
+    VrrWithQms,
+    /// A fast vactive factor was given with quick media switching.
+    FvaWithQms,
+    /// A video timing set of length 0, which says that nothing is on, has a feature on in
+    /// its bytes.
+    FeatureInEmptySet,
+}
+
 /// Warnings produced while decoding an Audio Clock Regeneration packet.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -516,6 +579,8 @@ pub enum Warning {
     GeneralControl(GeneralControlWarning),
     /// A warning from decoding an Audio Clock Regeneration packet.
     AudioClockRegeneration(AudioClockRegenerationWarning),
+    /// A warning from decoding an Extended Metadata Packet.
+    Emp(EmpWarning),
     /// A warning from decoding an ACP packet.
     Acp(AcpWarning),
     /// A warning from decoding an ISRC1 or ISRC2 packet.

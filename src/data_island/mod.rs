@@ -14,14 +14,29 @@ use crate::warn::Warning;
 mod audio_clock;
 pub use audio_clock::AudioClockRegeneration;
 
+mod cvtem;
+pub use cvtem::Cvtem;
+
 mod content;
 pub use content::{Acp, Isrc1, Isrc2, IsrcFlagOrder};
+
+mod emp;
+pub use emp::EmpPacket;
+
+mod emp_assembler;
+pub use emp_assembler::{BrokenSets, EmpAssembler, EmpAssemblerOptions};
+
+mod emp_set;
+pub use emp_set::{DataSetType, EmpEncodeOptions, EmpPadding, EmpSet, EmpSetHeader, EmpSetIter};
 
 mod gamut;
 pub use gamut::GamutMetadata;
 
 mod general_control;
 pub use general_control::{GcpColorDepth, GeneralControl};
+
+mod vtem;
+pub use vtem::{Vtem, VtemEmptyWhen, VtemEncodeOptions, VtemPacket};
 
 /// Types from here up are InfoFrames.
 const FIRST_INFOFRAME_TYPE: u8 = 0x80;
@@ -50,6 +65,8 @@ pub enum DataIslandPacket {
     Isrc2(Isrc2),
     /// A gamut metadata packet.
     GamutMetadata(GamutMetadata),
+    /// One Extended Metadata Packet of a set.
+    ExtendedMetadata(EmpPacket),
     /// A packet of a type below 0x80 that is not recognised. Sending it with
     /// [`InfoFrame::Unknown`](crate::frame::InfoFrame::Unknown) gives the same bytes.
     Unknown {
@@ -92,6 +109,9 @@ pub fn decode_packet_with(
     options: PacketOptions,
 ) -> Result<Decoded<DataIslandPacket, Warning>, DecodeError> {
     match packet[0] {
+        emp::TYPE_CODE => {
+            Ok(EmpPacket::decode(packet).wrap(DataIslandPacket::ExtendedMetadata, Warning::Emp))
+        }
         gamut::TYPE_CODE => Ok(GamutMetadata::decode(packet)
             .wrap(DataIslandPacket::GamutMetadata, Warning::GamutMetadata)),
         content::ACP_TYPE_CODE => Ok(Acp::decode(packet).wrap(DataIslandPacket::Acp, Warning::Acp)),

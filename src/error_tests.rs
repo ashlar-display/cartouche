@@ -90,3 +90,39 @@ fn each_error_says_what_is_wrong() {
         says(&DecodeError::MalformedPayload { fault }, expected);
     }
 }
+
+#[test]
+fn each_assembly_error_says_what_is_wrong() {
+    let (length, received) = (50, 21);
+    for (error, expected) in [
+        (
+            EmpAssemblyError::BufferTooSmall { needed: 136 },
+            "the set needs 136 bytes",
+        ),
+        (
+            EmpAssemblyError::NoFirstPacket { sequence_index: 3 },
+            "packet 3 of a set with no first packet",
+        ),
+        (
+            EmpAssemblyError::OutOfOrder {
+                expected: 1,
+                found: 2,
+            },
+            "packet 2 where 1 was due",
+        ),
+        (
+            EmpAssemblyError::Incomplete { length, received },
+            "the last packet came after 21 of 50 bytes",
+        ),
+        (
+            EmpAssemblyError::Unfinished { length, received },
+            "no last packet, after 21 of 50 bytes",
+        ),
+        (
+            EmpAssemblyError::DroppedSets { count: 2 },
+            "sets dropped: 2",
+        ),
+    ] {
+        says(&error, expected);
+    }
+}
