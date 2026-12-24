@@ -1,5 +1,6 @@
 use display_types::cea861::hdmi_vic_to_mode;
 
+use crate::decode::MAX_LENGTH;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::{DecodeError, EncodeError};
@@ -24,8 +25,6 @@ const PB6: usize = 9;
 const LENGTH_TO_PB4: u8 = 4;
 const LENGTH_TO_PB5: u8 = 5;
 const LENGTH_TO_PB6: u8 = 6;
-/// The longest a frame can be.
-const MAX_LENGTH: u8 = 27;
 
 /// PB4 bits 5 to 7: the video format.
 const FORMAT_SHIFT: u8 = 5;

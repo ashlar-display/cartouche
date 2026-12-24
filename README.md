@@ -24,7 +24,7 @@ requirement.
 InfoFrames are the auxiliary metadata packets transmitted in the data island periods of an
 HDMI signal. The AVI InfoFrame signals color space and colorimetry; the HDR InfoFrames
 carry mastering metadata; the HDMI Forum VSI signals
-ALLM, VRR, and DSC state.
+ALLM, the deep colour indication and the 3D format.
 
 ## Usage
 

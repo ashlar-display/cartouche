@@ -18,8 +18,7 @@ use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 use cartouche::encode::IntoPackets;
 use cartouche::hdmi_forum_vsi::HdmiForumVsi;
 use cartouche::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
-use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
-use display_types::{ColorFormat, HdmiForumFrl};
+use display_types::ColorFormat;
 
 fn main() {
     avi_round_trip();
@@ -131,21 +130,9 @@ fn hdr_static_round_trip() {
 fn hdmi_forum_vsi_round_trip() {
     let original = HdmiForumVsi {
         allm: true,
-        frl_rate: HdmiForumFrl::Rate12Gbps4Lanes,
-        fapa_start_location: false,
-        fva: false,
-        vrr_en: true,
-        m_const: false,
-        qms_en: false,
-        neg_mvrr: false,
-        m_vrr: 120,
-        dsc_1p2: true,
-        dsc_native_420: false,
-        dsc_all_bpc: false,
-        dsc_max_frl_rate: HdmiForumFrl::Rate6Gbps4Lanes,
-        dsc_max_slices: HdmiDscMaxSlices::Slices8At340Mhz,
-        dsc_10bpc: true,
-        dsc_12bpc: false,
+        deep_color: None,
+        three_d: None,
+        padding: 0,
     };
 
     let packet = original

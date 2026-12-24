@@ -187,6 +187,14 @@ pub enum HdmiForumVsiWarning {
         /// The bits set.
         bits: u8,
     },
+    /// The header version, the version byte or the length is one that no surveyed sender
+    /// writes. The frame is decoded all the same.
+    UnexpectedHeader {
+        /// `"version"`, `"data_version"` or `"length"`.
+        field: &'static str,
+        /// The byte found.
+        found: u8,
+    },
 }
 
 /// Warnings produced while decoding HDR10+ or SL-HDR metadata.

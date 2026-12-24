@@ -10,6 +10,9 @@ use crate::hdr10plus_vsif::{HDR10PLUS_OUI, Hdr10PlusVsif};
 use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
 use crate::warn::{HdmiVsiWarning, Warning};
 
+/// The longest an `InfoFrame` can be, PB1 to PB27.
+pub(crate) const MAX_LENGTH: u8 = 27;
+
 /// Type code constants for known InfoFrame types.
 ///
 /// These are the values of byte 0 in the 31-byte wire packet header.
@@ -64,7 +67,7 @@ pub(crate) mod type_code {
 /// [`DecodeError::LengthTooShort`].
 pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, DecodeError> {
     let length = packet[2];
-    if length > 27 {
+    if length > MAX_LENGTH {
         return Err(DecodeError::Truncated { claimed: length });
     }
 

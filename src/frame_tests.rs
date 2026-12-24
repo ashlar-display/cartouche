@@ -8,8 +8,7 @@ use crate::avi::{
 };
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
-use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
-use display_types::{ColorFormat, HdmiForumFrl};
+use display_types::ColorFormat;
 
 #[test]
 fn avi_variant_produces_one_packet() {
@@ -82,21 +81,9 @@ fn hdr_static_variant_produces_one_packet() {
 fn hdmi_forum_vsi_variant_produces_one_packet() {
     let frame = InfoFrame::HdmiForumVsi(HdmiForumVsi {
         allm: false,
-        frl_rate: HdmiForumFrl::NotSupported,
-        fapa_start_location: false,
-        fva: false,
-        vrr_en: false,
-        m_const: false,
-        qms_en: false,
-        neg_mvrr: false,
-        m_vrr: 0,
-        dsc_1p2: false,
-        dsc_native_420: false,
-        dsc_all_bpc: false,
-        dsc_max_frl_rate: HdmiForumFrl::NotSupported,
-        dsc_max_slices: HdmiDscMaxSlices::NotSupported,
-        dsc_10bpc: false,
-        dsc_12bpc: false,
+        deep_color: None,
+        three_d: None,
+        padding: 0,
     });
     let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");

@@ -12,8 +12,7 @@ use crate::error::DecodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
 use crate::warn::Warning;
-use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
-use display_types::{ColorFormat, HdmiForumFrl};
+use display_types::ColorFormat;
 
 fn avi_packet() -> [u8; 31] {
     AviInfoFrame {
@@ -85,21 +84,9 @@ fn hdr_static_packet() -> [u8; 31] {
 fn hdmi_forum_vsi_packet() -> [u8; 31] {
     HdmiForumVsi {
         allm: true,
-        frl_rate: HdmiForumFrl::NotSupported,
-        fapa_start_location: false,
-        fva: false,
-        vrr_en: false,
-        m_const: false,
-        qms_en: false,
-        neg_mvrr: false,
-        m_vrr: 0,
-        dsc_1p2: false,
-        dsc_native_420: false,
-        dsc_all_bpc: false,
-        dsc_max_frl_rate: HdmiForumFrl::NotSupported,
-        dsc_max_slices: HdmiDscMaxSlices::NotSupported,
-        dsc_10bpc: false,
-        dsc_12bpc: false,
+        deep_color: None,
+        three_d: None,
+        padding: 0,
     }
     .into_packets()
     .unwrap()
@@ -311,7 +298,7 @@ mod serde_tests {
 
         // HdmiForumVsiWarning
         let w = HdmiForumVsiWarning::UnknownEnumValue {
-            field: "frl_rate",
+            field: "deep_color",
             raw: 9,
         };
         assert!(serde_json::to_string(&w).is_ok());

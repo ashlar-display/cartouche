@@ -1,5 +1,6 @@
 use display_types::ColorFormat;
 
+use crate::decode::MAX_LENGTH;
 use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -276,7 +277,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
@@ -312,8 +313,8 @@ impl AviInfoFrame {
             });
         }
 
-        // What senders write: torvalds/linux 4dce97c6 drivers/video/hdmi.c:1570-1573 (version
-        // 2, length 13), Xilinx/embeddedsw 5aebf0de .../xv_hdmic.c:1035-1050 and
+        // What senders write: torvalds/linux 4dce97c6 drivers/video/hdmi.c:63-64 and 128-130
+        // (version 2, length 13), Xilinx/embeddedsw 5aebf0de .../xv_hdmic.c:1035-1050 and
         // NVIDIA/open-gpu-kernel-modules a4b95f6a .../nvt_edidext_861.c:2574-2601 (versions
         // 1 to 4).
         let version = packet[1];
