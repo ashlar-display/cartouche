@@ -448,13 +448,19 @@ impl SlHdrMetadata {
             push_warning(DynamicHdrWarning::DataNotRetained { field: "payload" });
         }
 
-        let gamut_mapping = if known
+        let has_block = known
             && slhdr_gamut::has_gamut_mapping(
                 target_picture_info.as_ref().map(|info| info.primaries),
                 src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
                 options,
                 push_warning,
-            ) {
+            )
+            .unwrap_or_else(|| {
+                push_warning(DynamicHdrWarning::MasteringGamutAssumed);
+                // Taken as wide, unless the message ends here.
+                sl_hdr_extension_present_flag || r.remaining_bits() >= 8
+            });
+        let gamut_mapping = if has_block {
             Some(slhdr_gamut::decode(r, push_warning)?)
         } else {
             None
@@ -711,13 +717,19 @@ impl SlHdrMetadata {
             SlHdrPayload::Unknown(_) => {}
         }
 
-        let enabled = slhdr_gamut::has_gamut_mapping(
+        let expected = slhdr_gamut::has_gamut_mapping(
             body.target_picture_info.as_ref().map(|info| info.primaries),
             body.src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
             options,
             &mut |_| {},
         );
-        if body.gamut_mapping.is_some() != enabled {
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        let extended = body.extension.is_some();
+        #[cfg(not(any(feature = "alloc", feature = "std")))]
+        let extended = false;
+        let present = body.gamut_mapping.is_some();
+        // Unstated, a message without a block reads back only if nothing follows it.
+        if expected.map_or(!present && extended, |expected| present != expected) {
             w.reject("gamut_mapping");
         }
         if let Some(ref block) = body.gamut_mapping {

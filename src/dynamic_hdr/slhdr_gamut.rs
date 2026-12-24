@@ -68,8 +68,12 @@ pub enum MasteringGamut {
 pub struct SlHdrOptions {
     /// The mastering display's gamut, from its own metadata. Only used for a message with
     /// a BT.709 target and no source mastering display information, which needs it to say
-    /// whether it has a gamut mapping block. `None`: taken as [`MasteringGamut::Wide`],
-    /// with a warning when a decoder has to.
+    /// whether it has a gamut mapping block.
+    ///
+    /// `None`: a decoder reads a block if the message has an extension or bytes left for
+    /// one, and warns; an encoder writes a block it is given, and a message without one
+    /// if it has no extension. With an extension and no block, only stating the gamut here
+    /// reads the message right.
     pub mastering_gamut: Option<MasteringGamut>,
 }
 
@@ -159,38 +163,34 @@ fn is_bt709(display: [u16; 8]) -> bool {
 }
 
 /// Whether a message has the block: its target picture is BT.709 and its mastering display
-/// is wider. Without a target picture the two are the same.
+/// is wider. Without a target picture the two are the same. `None` when neither the message
+/// nor `options` says what the display is.
 ///
 /// `target_primaries` is `target_picture_primaries`; `source` the source mastering display
-/// values, if the message has them. `assume` is called when neither they nor `options` say
-/// what the display is.
+/// values, if the message has them. `warn` hears of a target of unknown primaries.
 pub(super) fn has_gamut_mapping(
     target_primaries: Option<u8>,
     source: Option<[u16; 8]>,
     options: SlHdrOptions,
-    assume: &mut impl FnMut(DynamicHdrWarning),
-) -> bool {
+    warn: &mut impl FnMut(DynamicHdrWarning),
+) -> Option<bool> {
     match target_primaries {
         Some(PRIMARIES_BT709) => {}
-        Some(PRIMARIES_BT2020) | None => return false,
+        Some(PRIMARIES_BT2020) | None => return Some(false),
         // The standard says nothing of other values.
         Some(raw) => {
-            assume(DynamicHdrWarning::UnknownEnumValue {
+            warn(DynamicHdrWarning::UnknownEnumValue {
                 field: "target_picture_primaries",
                 raw,
             });
-            return false;
+            return Some(false);
         }
     }
     match source {
-        Some(display) => !is_bt709(display),
-        None => match options.mastering_gamut {
-            Some(gamut) => gamut == MasteringGamut::Wide,
-            None => {
-                assume(DynamicHdrWarning::MasteringGamutAssumed);
-                true
-            }
-        },
+        Some(display) => Some(!is_bt709(display)),
+        None => options
+            .mastering_gamut
+            .map(|gamut| gamut == MasteringGamut::Wide),
     }
 }
 

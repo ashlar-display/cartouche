@@ -198,9 +198,13 @@ than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturatio
 BT.709 (`target_picture_info.primaries` 1) and the mastering display's gamut is wider. The
 source mastering display values say the gamut, by which of BT.709, BT.2020 and P3-D65 they
 are closest to. A message without them leaves it to other metadata: `decode_with` and
-`encode_with` take it in `SlHdrOptions::mastering_gamut`. Unstated, it is taken as wider
-than BT.709, and `decode` warns that it did. `encode` refuses a block that does not follow
-this rule.
+`encode_with` take it in `SlHdrOptions::mastering_gamut`. `encode` refuses a block that does
+not follow this rule.
+
+Unstated, `decode` warns, and reads a block if the message has an extension or bytes left
+for one. With an extension and no block that is wrong, and nothing in the message shows it:
+state the gamut where it is known. `encode` then takes a block or none, but not an extension
+without a block.
 
 | `SlHdrGamutMapping` | `gamut_mapping_mode` |
 |---------------------|----------------------|

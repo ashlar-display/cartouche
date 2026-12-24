@@ -357,3 +357,33 @@ fn a_message_cut_short_is_malformed() {
         );
     }
 }
+
+/// A block-less message, from a BT.709 mastering display the message does not describe.
+#[test]
+fn an_unstated_gamut_reads_no_block_where_the_message_ends() {
+    let mut metadata = decode(&PLAIN, WIDE);
+    metadata.body.as_mut().unwrap().gamut_mapping = None;
+    let (bytes, len) = metadata.encode_buffer(NARROW).unwrap();
+    assert_eq!(
+        warnings(&bytes[..len], SlHdrOptions::default()),
+        [Some(DynamicHdrWarning::MasteringGamutAssumed), None]
+    );
+    let decoded = SlHdrMetadata::decode(&bytes[..len], &mut |_| {}).unwrap();
+    assert_eq!(decoded, metadata);
+    let mut out = [0; MAX_METADATA_LEN];
+    assert_eq!(decoded.encode(&mut out), Ok(len));
+    assert_eq!(out[..len], bytes[..len]);
+}
+
+/// With an extension after it, a missing block could not be told from a present one.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn an_unstated_gamut_refuses_an_extension_without_a_block() {
+    let mut metadata = decode(&PRESET_EXTENDED, WIDE);
+    metadata.body.as_mut().unwrap().gamut_mapping = None;
+    assert_eq!(
+        encode(&metadata, SlHdrOptions::default()),
+        refused("gamut_mapping")
+    );
+    assert!(encode(&metadata, NARROW).is_ok());
+}
