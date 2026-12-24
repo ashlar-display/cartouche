@@ -5,6 +5,12 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::AviWarning;
 
+// The widest value each field holds.
+/// VIC, 7 bits of PB4.
+const MAX_VIC: u8 = 0x7F;
+/// R3..R0 of PB2 and PR3..PR0 of PB5.
+const MAX_NIBBLE: u8 = 0x0F;
+
 /// Bar data presence flags (B field, PB1 bits 3–2).
 ///
 /// Indicates which bar data fields in PB6–PB13 carry valid measurements.
@@ -345,7 +351,7 @@ impl AviInfoFrame {
                 PictureAspectRatio::NoData
             }
         };
-        decoded.value.active_format_aspect_ratio = pb2 & 0x0F;
+        decoded.value.active_format_aspect_ratio = pb2 & MAX_NIBBLE;
 
         // PB3 (byte 6): IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
         let pb3 = packet[6];
@@ -385,7 +391,7 @@ impl AviInfoFrame {
         if pb4 & 0x80 != 0 {
             decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
         }
-        decoded.value.vic = pb4 & 0x7F;
+        decoded.value.vic = pb4 & MAX_VIC;
 
         // PB5 (byte 8): YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let pb5 = packet[8];
@@ -407,7 +413,7 @@ impl AviInfoFrame {
             2 => ItContentType::Cinema,
             _ => ItContentType::Game,
         };
-        decoded.value.pixel_repetition = pb5 & 0x0F;
+        decoded.value.pixel_repetition = pb5 & MAX_NIBBLE;
 
         // PB6–PB13 (bytes 9–16): bar data.
         // Only present when length is sufficient; left at the zero default otherwise.
@@ -436,7 +442,19 @@ impl IntoPackets for AviInfoFrame {
         self,
     ) -> Result<crate::decoded::Decoded<SinglePacketIter, AviWarning>, crate::error::EncodeError>
     {
-        let vic = self.vic;
+        for (value, max, field) in [
+            (self.vic, MAX_VIC, "vic"),
+            (
+                self.active_format_aspect_ratio,
+                MAX_NIBBLE,
+                "active_format_aspect_ratio",
+            ),
+            (self.pixel_repetition, MAX_NIBBLE, "pixel_repetition"),
+        ] {
+            if value > max {
+                return Err(crate::error::EncodeError::FieldOutOfRange { field });
+            }
+        }
         let mut hp = [0u8; 30];
         hp[0] = 0x82; // type code (AVI)
         hp[1] = 0x02; // version
@@ -477,7 +495,7 @@ impl IntoPackets for AviInfoFrame {
             PictureAspectRatio::FourByThree => 1,
             PictureAspectRatio::SixteenByNine => 2,
         };
-        hp[4] = (c_raw << 6) | (m_raw << 4) | (self.active_format_aspect_ratio & 0x0F);
+        hp[4] = (c_raw << 6) | (m_raw << 4) | self.active_format_aspect_ratio;
 
         // PB3: IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
         let ec_raw: u8 = match self.extended_colorimetry {
@@ -504,7 +522,7 @@ impl IntoPackets for AviInfoFrame {
         hp[5] = ((self.it_content as u8) << 7) | (ec_raw << 4) | (q_raw << 2) | sc_raw;
 
         // PB4: rsvd[7]|VIC[6:0]
-        hp[6] = self.vic & 0x7F;
+        hp[6] = self.vic;
 
         // PB5: YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let yq_raw: u8 = match self.ycc_quantization {
@@ -517,7 +535,7 @@ impl IntoPackets for AviInfoFrame {
             ItContentType::Cinema => 2,
             ItContentType::Game => 3,
         };
-        hp[7] = (yq_raw << 6) | (cn_raw << 4) | (self.pixel_repetition & 0x0F);
+        hp[7] = (yq_raw << 6) | (cn_raw << 4) | self.pixel_repetition;
 
         // PB6–PB13: bar data (little-endian u16 pairs).
         let [lo, hi] = self.top_bar.to_le_bytes();
@@ -540,14 +558,7 @@ impl IntoPackets for AviInfoFrame {
         packet[3] = checksum;
         packet[4..].copy_from_slice(&hp[3..]);
 
-        let mut result = crate::decoded::Decoded::new(SinglePacketIter::new(packet));
-        if vic > 127 {
-            result.push_warning(AviWarning::UnknownEnumValue {
-                field: "vic",
-                raw: vic,
-            });
-        }
-        Ok(result)
+        Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }
 }
 

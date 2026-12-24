@@ -178,3 +178,16 @@ fn hdmi_forum_vsi_round_trip() {
     let back: HdmiForumVsi = serde_json::from_str(&json).unwrap();
     assert_eq!(vsi, back);
 }
+
+#[test]
+fn an_over_wide_m_vrr_is_refused() {
+    let mut frame = full_frame();
+    frame.m_vrr = 0x0FFF;
+    assert!(frame.clone().into_packets().is_ok());
+    frame.m_vrr = 0x1000;
+    let field = "m_vrr";
+    assert_eq!(
+        frame.into_packets().err(),
+        Some(crate::error::EncodeError::FieldOutOfRange { field })
+    );
+}

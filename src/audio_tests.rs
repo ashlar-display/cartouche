@@ -263,3 +263,29 @@ fn audio_info_frame_round_trip() {
     let back: AudioInfoFrame = serde_json::from_str(&json).unwrap();
     assert_eq!(frame, back);
 }
+
+/// A value its field cannot say is refused, not clamped or masked.
+#[test]
+fn values_the_fields_cannot_say_are_refused() {
+    let refused = |frame: AudioInfoFrame, field| {
+        assert_eq!(
+            frame.into_packets().err(),
+            Some(crate::error::EncodeError::FieldOutOfRange { field })
+        );
+    };
+    for count in [0, 1, 9, 255] {
+        let mut frame = default_frame();
+        frame.channel_count = ChannelCount::Count(count);
+        refused(frame, "channel_count");
+    }
+    for count in [2, 8] {
+        let mut frame = default_frame();
+        frame.channel_count = ChannelCount::Count(count);
+        assert!(frame.into_packets().is_ok(), "{count}");
+    }
+    let mut frame = default_frame();
+    frame.coding_ext = 31;
+    assert!(frame.clone().into_packets().is_ok());
+    frame.coding_ext = 32;
+    refused(frame, "coding_ext");
+}

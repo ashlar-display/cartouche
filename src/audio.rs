@@ -1,5 +1,10 @@
 /// Audio coding type (CT field, PB1 bits 6–3).
 ///
+/// The channel counts CC can say; CC 0 is [`ChannelCount::ReferToStream`].
+const CHANNEL_COUNTS: core::ops::RangeInclusive<u8> = 2..=8;
+/// The coding extension type, 5 bits of PB3.
+const MAX_CODING_EXT: u8 = 0x1F;
+
 /// Identifies the audio format being transmitted. `ReferToStream` defers to
 /// the audio bitstream's own header; this is the common case for compressed
 /// formats.
@@ -51,10 +56,7 @@ pub enum ChannelCount {
     /// Explicit channel count (CC = 1–7).
     ///
     /// The stored value is the actual number of channels (2–8). On the wire
-    /// the CC field carries `count - 1`. Values outside 2–8 are clamped on
-    /// encode: `Count(0)` or `Count(1)` encode as CC = 0, which is
-    /// indistinguishable from [`ReferToStream`](Self::ReferToStream);
-    /// `Count(n)` for n > 8 encodes as CC = 7 (eight channels).
+    /// the CC field carries `count - 1`, and encoding refuses a count outside 2–8.
     Count(u8),
 }
 
@@ -262,7 +264,7 @@ impl AudioInfoFrame {
                 decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 6, bit });
             }
         }
-        decoded.value.coding_ext = pb3 & 0x1F;
+        decoded.value.coding_ext = pb3 & MAX_CODING_EXT;
 
         // PB4 (byte 7): channel allocation
         decoded.value.channel_allocation = packet[7];
@@ -323,8 +325,18 @@ impl IntoPackets for AudioInfoFrame {
         let cc: u8 = match self.channel_count {
             ChannelCount::ReferToStream => 0,
             // Actual channel count n (2–8) encodes as n-1 on the wire.
-            ChannelCount::Count(n) => (n.saturating_sub(1)).min(7),
+            ChannelCount::Count(n) if CHANNEL_COUNTS.contains(&n) => n - 1,
+            ChannelCount::Count(_) => {
+                return Err(crate::error::EncodeError::FieldOutOfRange {
+                    field: "channel_count",
+                });
+            }
         };
+        if self.coding_ext > MAX_CODING_EXT {
+            return Err(crate::error::EncodeError::FieldOutOfRange {
+                field: "coding_ext",
+            });
+        }
 
         let sf: u8 = match self.sample_freq {
             SampleFrequency::ReferToStream => 0,
@@ -358,7 +370,7 @@ impl IntoPackets for AudioInfoFrame {
         hp[2] = 0x0A; // length = 10
         hp[3] = (ct << 3) | (cc & 0x07); // PB1
         hp[4] = (sf << 2) | (ss & 0x03); // PB2
-        hp[5] = self.coding_ext & 0x1F; // PB3
+        hp[5] = self.coding_ext; // PB3
         hp[6] = self.channel_allocation; // PB4
         hp[7] = ((self.downmix_inhibit as u8) << 7) | (lsv << 3); // PB5
         // PB6–PB10 (hp[8]–hp[12]) are reserved; already zero.

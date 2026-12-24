@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
+  hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
+  `vic` (over 127, which warned and sent another code), `active_format_aspect_ratio` and
+  `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
+  `descriptor_id`; HDMI Forum VSI `m_vrr`.
 - The type-0x20 Dynamic HDR InfoFrame is removed: no surveyed source sends it. Gone are
   `DynamicHdrInfoFrame`, `DynamicHdrFragment`, `DynamicHdrIter`, the `DynamicHdr` variants
   of `InfoFrame`, `Warning` and `InfoFramePacket::DynamicHdrFragment`, the

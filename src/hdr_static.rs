@@ -1,5 +1,8 @@
 /// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
 ///
+/// The static metadata descriptor ID, 3 bits of PB1.
+const MAX_DESCRIPTOR_ID: u8 = 0x07;
+
 /// Identifies the transfer function applied to the content. This governs how
 /// the sink maps signal values to display luminance.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -132,7 +135,7 @@ impl HdrStaticInfoFrame {
             }
         }
         let eotf_raw = pb1 & 0x07;
-        let descriptor_id = (pb1 >> 3) & 0x07;
+        let descriptor_id = (pb1 >> 3) & MAX_DESCRIPTOR_ID;
 
         decoded.value.eotf = match eotf_raw {
             0 => Eotf::TraditionalGammaSdr,
@@ -244,7 +247,12 @@ impl IntoPackets for HdrStaticInfoFrame {
                 descriptor_id,
                 data,
             } => {
-                hp[3] = ((descriptor_id & 0x07) << 3) | (eotf_raw & 0x07);
+                if descriptor_id > MAX_DESCRIPTOR_ID {
+                    return Err(crate::error::EncodeError::FieldOutOfRange {
+                        field: "descriptor_id",
+                    });
+                }
+                hp[3] = (descriptor_id << 3) | (eotf_raw & 0x07);
                 hp[4..30].copy_from_slice(&data);
             }
         }

@@ -175,3 +175,23 @@ fn hdr_static_info_frame_round_trip() {
     let back: HdrStaticInfoFrame = serde_json::from_str(&json).unwrap();
     assert_eq!(frame, back);
 }
+
+#[test]
+fn an_over_wide_descriptor_id_is_refused() {
+    let mut frame = type1_frame();
+    let data = [0; 26];
+    frame.metadata = StaticMetadata::Unknown {
+        descriptor_id: 7,
+        data,
+    };
+    assert!(frame.clone().into_packets().is_ok());
+    frame.metadata = StaticMetadata::Unknown {
+        descriptor_id: 8,
+        data,
+    };
+    let field = "descriptor_id";
+    assert_eq!(
+        frame.into_packets().err(),
+        Some(crate::error::EncodeError::FieldOutOfRange { field })
+    );
+}

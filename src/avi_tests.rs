@@ -310,25 +310,28 @@ fn unknown_picture_aspect_ratio_warns() {
     );
 }
 
+/// A value too wide for its field is refused, not cut to fit.
 #[test]
-fn vic_out_of_range_warns_on_encode() {
-    // VIC is a 7-bit field; values > 127 are truncated on the wire and
-    // should produce an UnknownEnumValue warning.
-    let frame = AviInfoFrame {
-        vic: 200,
-        ..full_frame()
-    };
-    let mut encoded = frame.into_packets().unwrap();
-    assert!(encoded.iter_warnings().any(|w| matches!(
-        w,
-        AviWarning::UnknownEnumValue {
-            field: "vic",
-            raw: 200
-        }
-    )));
-    // Wire value is 200 & 0x7F = 72.
-    let packet = encoded.value.next().unwrap();
-    assert_eq!(packet[7] & 0x7F, 72);
+fn over_wide_values_are_refused() {
+    type Change = fn(&mut AviInfoFrame, u8);
+    // (field, the widest value, its setter)
+    let cases: [(&str, u8, Change); 3] = [
+        ("vic", 127, |f, v| f.vic = v),
+        ("active_format_aspect_ratio", 15, |f, v| {
+            f.active_format_aspect_ratio = v
+        }),
+        ("pixel_repetition", 15, |f, v| f.pixel_repetition = v),
+    ];
+    for (field, widest, set) in cases {
+        let mut frame = full_frame();
+        set(&mut frame, widest);
+        assert!(frame.clone().into_packets().is_ok(), "{field}");
+        set(&mut frame, widest + 1);
+        assert_eq!(
+            frame.into_packets().err(),
+            Some(crate::error::EncodeError::FieldOutOfRange { field })
+        );
+    }
 }
 
 #[test]
