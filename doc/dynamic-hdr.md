@@ -41,10 +41,11 @@ let mut chunk_sum: u16 = 0;
 for wire_packet in incoming {
     let decoded = decode(&wire_packet)?;
     if let InfoFramePacket::DynamicHdrFragment(frag) = decoded.value {
-        total_bytes.get_or_insert(frag.total_bytes);
+        // The first packet's value: a later one that is garbled must not end collection.
+        let expected = *total_bytes.get_or_insert(frag.total_bytes);
         chunk_sum += frag.chunk_len as u16;
         raw_packets.push(wire_packet);
-        if chunk_sum >= frag.total_bytes {
+        if chunk_sum >= expected {
             break;
         }
     }
