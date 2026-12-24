@@ -303,3 +303,26 @@ fn a_packet_that_contradicts_its_length_of_0_is_warned() {
     assert_eq!(Vtem::decode_packet(&on).unwrap().unwrap().value.length, 4);
     packet_warnings(&on, &[]);
 }
+
+#[test]
+fn a_packet_an_assembler_would_refuse_is_warned() {
+    let mut packet = lone(&[0x04, 0, 1, 0, 1, 0, 21]);
+    packet_warnings(&packet, &[EmpWarning::LongerThanContent { length: 21 }]);
+    packet.body[6] = 22;
+    packet.sequence_index = 7;
+    packet_warnings(
+        &packet,
+        &[
+            EmpWarning::LongerThanContent { length: 22 },
+            EmpWarning::Incomplete {
+                length: 22,
+                received: 21,
+            },
+            EmpWarning::OutOfOrder {
+                expected: 0,
+                found: 7,
+                count: 1,
+            },
+        ],
+    );
+}

@@ -295,6 +295,20 @@ impl Vtem {
         if length > DATA_LEN {
             decoded.push_warning(EmpWarning::LongerThanContent { length });
         }
+        // What an assembler would refuse: more data than one packet holds, or an index.
+        if length > data.len() {
+            decoded.push_warning(EmpWarning::Incomplete {
+                length: field,
+                received: data.len() as u16,
+            });
+        }
+        if packet.sequence_index != 0 {
+            decoded.push_warning(EmpWarning::OutOfOrder {
+                expected: 0,
+                found: packet.sequence_index,
+                count: 1,
+            });
+        }
         // The base timing is expected past a length of 0; nothing else is.
         if data
             .iter()
