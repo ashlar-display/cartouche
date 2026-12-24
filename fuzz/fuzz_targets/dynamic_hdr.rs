@@ -36,9 +36,14 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
-    if let Ok(first) = SlHdrMetadata::decode(data, &mut |_| {}) {
-        let len = first.encode(&mut out).expect("a decoded value encodes");
-        let second = SlHdrMetadata::decode(&out[..len], &mut |_| {}).expect("it decodes");
-        assert_eq!(first, second, "round-trip mismatch");
+    let mut warned = false;
+    if let Ok(first) = SlHdrMetadata::decode(data, &mut |_| warned = true) {
+        match first.encode(&mut out) {
+            Ok(len) => {
+                let second = SlHdrMetadata::decode(&out[..len], &mut |_| {}).expect("it decodes");
+                assert_eq!(first, second, "round-trip mismatch");
+            }
+            Err(error) => assert!(warned, "a clean value does not encode: {error:?}"),
+        }
     }
 });

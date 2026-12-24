@@ -169,20 +169,22 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 | `shadow_gain_control`                          | 8    |                                  |
 | `highlight_gain_control`                       | 8    |                                  |
 | `mid_tone_width_adjustment_factor`             | 8    |                                  |
-| `tone_mapping_output_fine_tuning`              | —    | Up to 15 (x, y) byte pairs; see `SlHdrTable15` |
-| `saturation_gain`                              | —    | Up to 15 (x, y) byte pairs; see `SlHdrTable15` |
+| `tone_mapping_output_fine_tuning`              | —    | Up to 10 (x, y) byte pairs; see `SlHdrTable15` |
+| `saturation_gain`                              | —    | Up to 6 (x, y) byte pairs; see `SlHdrTable15` |
 
 ### `SlHdrMode1`
 
 | Field                       | Bits | Notes                                                         |
 |-----------------------------|------|---------------------------------------------------------------|
-| `luminance_mapping`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
-| `colour_correction`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
+| `luminance_mapping`         | —    | Up to 65 (x, y) u16 pairs; see `SlHdrTable127`              |
+| `colour_correction`         | —    | Up to 65 (x, y) u16 pairs; see `SlHdrTable127`              |
 
 ### `SlHdrTable15` / `SlHdrTable127`
 
 Both tables use a `count` field (4 bits for `SlHdrTable15`, 7 bits for `SlHdrTable127`)
-and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries are
+and parallel `x` / `y` arrays; only `[..count]` is valid. ETSI TS 103 433-1 allows fewer entries
+than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturation_gain` and
+65 for each mode-1 table. `decode` warns about more and `encode` refuses them. `SlHdrTable15` entries are
 `u8`; `SlHdrTable127` entries are `u16`.
 
 `SlHdrTable127::x` is `None` when the table is sampled uniformly: its

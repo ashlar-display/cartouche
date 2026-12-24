@@ -116,6 +116,26 @@ const PAYLOAD_MODE_TONE_MAPPING: u8 = 0;
 /// `sl_hdr_payload_mode` of the luminance/colour mapping tables.
 const PAYLOAD_MODE_LUMINANCE_MAPPING: u8 = 1;
 
+// The counts ETSI TS 103 433-1 V1.4.1 allows (clause A.2.2.4), below what their fields hold.
+const MAX_FINE_TUNING_POINTS: u8 = 10;
+const MAX_SATURATION_GAIN_POINTS: u8 = 6;
+const MAX_CURVE_POINTS: u8 = 65;
+
+/// Warn about a count over `max`. The entries are still read.
+fn check_count(
+    field: &'static str,
+    count: u8,
+    max: u8,
+    push_warning: &mut impl FnMut(DynamicHdrWarning),
+) {
+    if count > max {
+        push_warning(DynamicHdrWarning::ValueOutOfRange {
+            field,
+            value: count.into(),
+        });
+    }
+}
+
 impl SlHdrPayload {
     /// The `sl_hdr_payload_mode` written for this payload.
     fn mode(&self) -> u8 {
@@ -141,10 +161,9 @@ pub struct SlHdrMode0 {
     pub highlight_gain_control: u8,
     /// `mid_tone_width_adjustment_factor` (8 bits).
     pub mid_tone_width_adjustment_factor: u8,
-    /// `tone_mapping_output_fine_tuning` table (up to 15 entries; count is 4
-    /// bits).
+    /// `tone_mapping_output_fine_tuning` table (up to 10 entries).
     pub tone_mapping_output_fine_tuning: SlHdrTable15,
-    /// `saturation_gain` table (up to 15 entries; count is 4 bits).
+    /// `saturation_gain` table (up to 6 entries).
     pub saturation_gain: SlHdrTable15,
 }
 
@@ -154,9 +173,9 @@ pub struct SlHdrMode0 {
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SlHdrMode1 {
-    /// Luminance mapping table (up to 127 entries; count is 7 bits).
+    /// Luminance mapping table (up to 65 entries).
     pub luminance_mapping: SlHdrTable127,
-    /// Colour correction table (up to 127 entries; count is 7 bits).
+    /// Colour correction table (up to 65 entries).
     pub colour_correction: SlHdrTable127,
 }
 
@@ -316,8 +335,10 @@ impl SlHdrMetadata {
         }
 
         let payload = match sl_hdr_payload_mode {
-            PAYLOAD_MODE_TONE_MAPPING => SlHdrPayload::Mode0(Self::decode_mode0(r)?),
-            PAYLOAD_MODE_LUMINANCE_MAPPING => SlHdrPayload::Mode1(Self::decode_mode1(r)?),
+            PAYLOAD_MODE_TONE_MAPPING => SlHdrPayload::Mode0(Self::decode_mode0(r, push_warning)?),
+            PAYLOAD_MODE_LUMINANCE_MAPPING => {
+                SlHdrPayload::Mode1(Self::decode_mode1(r, push_warning)?)
+            }
             other => {
                 push_warning(DynamicHdrWarning::UnknownEnumValue {
                     field: "sl_hdr_payload_mode",
@@ -371,7 +392,10 @@ impl SlHdrMetadata {
         })
     }
 
-    fn decode_mode0(r: &mut BitReader<'_>) -> Result<SlHdrMode0, DecodeError> {
+    fn decode_mode0(
+        r: &mut BitReader<'_>,
+        push_warning: &mut impl FnMut(DynamicHdrWarning),
+    ) -> Result<SlHdrMode0, DecodeError> {
         let tone_mapping_input_signal_black_level_offset = r.read_u8(8)?;
         let tone_mapping_input_signal_white_level_offset = r.read_u8(8)?;
         let shadow_gain_control = r.read_u8(8)?;
@@ -380,6 +404,18 @@ impl SlHdrMetadata {
 
         let ftm_count = r.read_u8(4)?;
         let sg_count = r.read_u8(4)?;
+        check_count(
+            "tone_mapping_output_fine_tuning.count",
+            ftm_count,
+            MAX_FINE_TUNING_POINTS,
+            push_warning,
+        );
+        check_count(
+            "saturation_gain.count",
+            sg_count,
+            MAX_SATURATION_GAIN_POINTS,
+            push_warning,
+        );
         let mut tone_mapping_output_fine_tuning = SlHdrTable15 {
             count: ftm_count,
             ..Default::default()
@@ -408,9 +444,24 @@ impl SlHdrMetadata {
         })
     }
 
-    fn decode_mode1(r: &mut BitReader<'_>) -> Result<SlHdrMode1, DecodeError> {
+    fn decode_mode1(
+        r: &mut BitReader<'_>,
+        push_warning: &mut impl FnMut(DynamicHdrWarning),
+    ) -> Result<SlHdrMode1, DecodeError> {
         let luminance_mapping = Self::decode_table127(r)?;
+        check_count(
+            "luminance_mapping.count",
+            luminance_mapping.count,
+            MAX_CURVE_POINTS,
+            push_warning,
+        );
         let colour_correction = Self::decode_table127(r)?;
+        check_count(
+            "colour_correction.count",
+            colour_correction.count,
+            MAX_CURVE_POINTS,
+            push_warning,
+        );
 
         Ok(SlHdrMode1 {
             luminance_mapping,
@@ -570,7 +621,13 @@ impl SlHdrMetadata {
             4,
             tuning.x.len(),
         );
+        if tuning.count > MAX_FINE_TUNING_POINTS {
+            w.reject("tone_mapping_output_fine_tuning.count");
+        }
         let gain = &m.saturation_gain;
+        if gain.count > MAX_SATURATION_GAIN_POINTS {
+            w.reject("saturation_gain.count");
+        }
         let gain_count = w.write_count("saturation_gain.count", gain.count, 4, gain.x.len());
         w.require_empty(
             "tone_mapping_output_fine_tuning.x",
@@ -593,13 +650,16 @@ impl SlHdrMetadata {
     }
 
     fn encode_mode1(w: &mut BitWriter, m: &SlHdrMode1) {
-        Self::encode_table127(w, &m.luminance_mapping);
-        Self::encode_table127(w, &m.colour_correction);
+        Self::encode_table127(w, "luminance_mapping.count", &m.luminance_mapping);
+        Self::encode_table127(w, "colour_correction.count", &m.colour_correction);
     }
 
-    fn encode_table127(w: &mut BitWriter, table: &SlHdrTable127) {
+    fn encode_table127(w: &mut BitWriter, field: &'static str, table: &SlHdrTable127) {
         w.write_bool(table.x.is_none()); // uniform sampling flag
-        let count = w.write_count("table.count", table.count, 7, table.y.len());
+        if table.count > MAX_CURVE_POINTS {
+            w.reject(field);
+        }
+        let count = w.write_count(field, table.count, 7, table.y.len());
         if let Some(ref x) = table.x {
             w.require_empty("table.x", &x[count..]);
         }

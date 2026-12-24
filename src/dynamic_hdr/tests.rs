@@ -632,11 +632,15 @@ fn slhdr_mode0_round_trip() {
 #[test]
 #[cfg(any(feature = "alloc", feature = "std"))]
 fn slhdr_max_size_encode_no_panic() {
-    // 127-entry mode-1 tables, both non-uniform (x + y per entry).
-    let make_table = || SlHdrTable127 {
-        count: 127,
-        x: Some([0xFFFF; 127]),
-        y: [0xFFFF; 127],
+    // Full mode-1 tables, both non-uniform (x + y per entry).
+    let make_table = || {
+        let mut values = [0; 127];
+        values[..65].fill(0xFFFF);
+        SlHdrTable127 {
+            count: 65,
+            x: Some(values),
+            y: values,
+        }
     };
 
     let body = SlHdrBody {
@@ -958,13 +962,13 @@ fn each_slhdr_check_refuses() {
             Range {
                 field: "tone_mapping_output_fine_tuning.count",
             },
-            |m| mode0(m).tone_mapping_output_fine_tuning.count = 16,
+            |m| mode0(m).tone_mapping_output_fine_tuning.count = 11,
         ),
         (
             Range {
                 field: "saturation_gain.count",
             },
-            |m| mode0(m).saturation_gain.count = 16,
+            |m| mode0(m).saturation_gain.count = 7,
         ),
         (
             Beyond {
@@ -992,9 +996,9 @@ fn each_slhdr_check_refuses() {
         ),
         (
             Range {
-                field: "table.count",
+                field: "luminance_mapping.count",
             },
-            |m| table(m).count = 128,
+            |m| table(m).count = 66,
         ),
         (Beyond { field: "table.x" }, |m| {
             let mut x = [0; 127];
@@ -1043,5 +1047,61 @@ fn slhdr_data_beyond_a_count_is_refused() {
         Err(EncodeError::DataBeyondCount {
             field: "saturation_gain.y"
         })
+    );
+}
+
+/// A count over the standard's limit is read with a warning; at the limit it is silent.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn slhdr_counts_over_the_limits_are_warned() {
+    // A mode-0 message up to its counts, followed by as many pairs as they declare.
+    let mode0 = |tuning: u8, gain: u8| {
+        let (bytes, mut meta) = make_slhdr_full_body_payload();
+        let body = meta.body.as_mut().unwrap();
+        body.payload = SlHdrPayload::Mode0(SlHdrMode0::default());
+        let (empty, len) = meta.encode_buffer().unwrap();
+        assert!(len < bytes.len());
+        let mut out = empty[..len].to_vec();
+        out[len - 1] = tuning << 4 | gain;
+        out.resize(len + 2 * usize::from(tuning + gain), 0);
+        out
+    };
+    let mode1 = |luminance: u8, colour: u8| {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        let body = meta.body.as_mut().unwrap();
+        body.payload = SlHdrPayload::Mode1(SlHdrMode1::default());
+        let (empty, len) = meta.encode_buffer().unwrap();
+        // Two uniformly sampled tables: a flag and count, then that many values.
+        let mut out = empty[..len - 2].to_vec();
+        for count in [luminance, colour] {
+            out.push(0x80 | count);
+            out.resize(out.len() + 2 * usize::from(count), 0);
+        }
+        out
+    };
+    let warned = |bytes: &[u8]| {
+        let mut fields = alloc::vec::Vec::new();
+        SlHdrMetadata::decode(bytes, &mut |w| match w {
+            DynamicHdrWarning::ValueOutOfRange { field, value } => fields.push((field, value)),
+            other => panic!("{other:?}"),
+        })
+        .unwrap();
+        fields
+    };
+    assert_eq!(warned(&mode0(10, 6)), []);
+    assert_eq!(
+        warned(&mode0(11, 7)),
+        [
+            ("tone_mapping_output_fine_tuning.count", 11),
+            ("saturation_gain.count", 7),
+        ]
+    );
+    assert_eq!(warned(&mode1(65, 65)), []);
+    assert_eq!(
+        warned(&mode1(66, 67)),
+        [
+            ("luminance_mapping.count", 66),
+            ("colour_correction.count", 67),
+        ]
     );
 }
