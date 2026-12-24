@@ -2,8 +2,9 @@
 //! stream.
 //!
 //! A packet is 31 bytes: the three header bytes HB0 to HB2, then 28 body bytes, without
-//! error correction. Below type 0x80 there is no version, length or checksum; the body is
-//! four subpackets of seven bytes.
+//! error correction. Types from 0x80 are InfoFrames, with a version, a length and a
+//! checksum, and so is the Dynamic HDR type 0x20. The other packets below 0x80 have none of
+//! the three; their body is four subpackets of seven bytes.
 
 use crate::decoded::Decoded;
 use crate::error::DecodeError;

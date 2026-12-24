@@ -130,7 +130,8 @@ they are carried as they are.
 **Typed fields, not raw bytes.** Color spaces are enums, not integers. VICs are 7-bit
 wire values; out-of-range values produce an encode warning rather than being silently
 truncated. Raw bytes appear only where public sources do not say
-what they mean, and there they are preserved exactly.
+what they mean, and there they are preserved exactly. A reserved HDMI video format keeps its
+code; what follows it is not kept, and non-zero bytes there are warned about.
 
 **Warnings without data loss.** Anomalous values (bad checksum, reserved field,
 out-of-range value) produce a warning rather than an error. On decode the warning is attached to

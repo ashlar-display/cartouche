@@ -62,10 +62,10 @@ pub enum InfoFrame {
 /// type.
 ///
 /// The decode-path top-level type, returned by [`decode`](crate::decode).
-/// For all single-packet InfoFrame types the variant holds the fully decoded
-/// frame. For Dynamic HDR — whose payload spans multiple packets — the variant
-/// holds a [`DynamicHdrFragment`] carrying this packet's contribution to the
-/// sequence.
+/// `AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and
+/// hold the whole packet. The other single-packet variants hold the fully decoded frame.
+/// For Dynamic HDR — whose payload spans multiple packets — the variant holds a
+/// [`DynamicHdrFragment`] carrying this packet's contribution to the sequence.
 ///
 /// Once a complete sequence of Dynamic HDR fragments has been collected, pass
 /// the raw packets to `DynamicHdrInfoFrame::decode_sequence` to assemble the

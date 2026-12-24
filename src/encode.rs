@@ -1,7 +1,7 @@
 /// A one-shot iterator that yields a single 31-byte wire packet.
 ///
-/// Used as the [`IntoPackets::Iter`] type for all single-packet InfoFrame
-/// types (AVI, Audio, HDR Static Metadata, HDMI Forum VSI).
+/// Used as the [`IntoPackets::Iter`] type for every InfoFrame and data island packet that
+/// takes one packet.
 pub struct SinglePacketIter(Option<[u8; 31]>);
 
 impl SinglePacketIter {
@@ -20,9 +20,8 @@ impl Iterator for SinglePacketIter {
 
 /// Yields one or more 31-byte wire packets representing an InfoFrame.
 ///
-/// Traditional InfoFrame types (AVI, Audio, HDR Static Metadata, HDMI Forum VSI)
-/// yield exactly one packet. Dynamic HDR yields as many packets as the metadata
-/// payload requires.
+/// Dynamic HDR yields as many packets as the metadata
+/// payload requires; every other type yields exactly one packet.
 ///
 /// The iterator owns the frame — `into_packets` moves `self`. Callers that need
 /// to retain the frame after encoding should clone before calling.
