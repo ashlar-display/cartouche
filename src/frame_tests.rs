@@ -113,7 +113,7 @@ fn hdmi_forum_vsi_variant_produces_one_packet() {
 #[cfg(any(feature = "alloc", feature = "std"))]
 fn dynamic_hdr_empty_payload_yields_no_packets() {
     let frame = InfoFrame::DynamicHdr(DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: vec![],
     });
     assert!(frame.into_packets().unwrap().value.next().is_none());

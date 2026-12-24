@@ -483,6 +483,11 @@ impl IntoPackets for DynamicHdrInfoFrame {
                 #[cfg(any(feature = "alloc", feature = "std"))]
                 payload,
             } => {
+                // The two parsed formats have their own variants: decoding these packets
+                // would not give `Unknown` back.
+                if matches!(format_id, FORMAT_SL_HDR | FORMAT_HDR10_PLUS) {
+                    return Err(EncodeError::FieldOutOfRange { field: "format_id" });
+                }
                 #[cfg(any(feature = "alloc", feature = "std"))]
                 {
                     if payload.len() > MAX_DYNAMIC_HDR_PAYLOAD {

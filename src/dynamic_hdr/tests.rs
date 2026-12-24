@@ -431,7 +431,7 @@ fn into_packets_seq_nums_sequential() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0u8; 50],
     };
     for (expected_seq, packet) in frame.into_packets().unwrap().value.enumerate() {
@@ -446,7 +446,7 @@ fn into_packets_total_bytes_consistent() {
 
     let payload_len: u16 = 50;
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0u8; payload_len as usize],
     };
     for packet in frame.into_packets().unwrap().value {
@@ -461,7 +461,7 @@ fn into_packets_all_checksums_valid() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0xABu8; 50],
     };
     for packet in frame.into_packets().unwrap().value {
@@ -477,7 +477,7 @@ fn into_packets_final_partial_chunk() {
 
     // 24 bytes → 2 packets: first full (23 bytes), second partial (1 byte).
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![0xFFu8; 24],
     };
     let packets: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
@@ -497,7 +497,7 @@ fn into_packets_empty_payload_yields_no_packets() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
-        format_id: 0x04,
+        format_id: 0x7E,
         payload: alloc::vec![],
     };
     assert!(frame.into_packets().unwrap().value.next().is_none());
@@ -1708,7 +1708,7 @@ mod serde_tests {
         let frag = DynamicHdrFragment {
             seq_num: 2,
             total_bytes: 46,
-            format_id: 0x04,
+            format_id: 0x7E,
             chunk: [0xAB; 23],
             chunk_len: 23,
         };
@@ -1948,4 +1948,16 @@ fn data_not_retained_without_alloc_is_warned() {
             .iter_warnings()
             .any(|w| *w == DynamicHdrWarning::DataNotRetained { field: "extension" })
     );
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_with_a_parsed_format_identifier_is_refused() {
+    for format_id in [0x02, 0x04] {
+        let frame = DynamicHdrInfoFrame::Unknown {
+            format_id,
+            payload: alloc::vec![1],
+        };
+        assert_eq!(refused_field(frame), "format_id");
+    }
 }

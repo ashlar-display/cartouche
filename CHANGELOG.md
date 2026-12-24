@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now returns `EncodeError::DataBeyondCount`.
 - Without `alloc`, encoding a Dynamic HDR `Unknown` frame yielded no packets and said
   nothing. `into_packets` now returns `EncodeError::PayloadNotRetained`.
+- A Dynamic HDR `Unknown` frame could encode to packets that decode as something else: with
+  the format identifier of SL-HDR or HDR10+, or a payload longer than decoding holds. Both
+  are now `EncodeError::FieldOutOfRange`.
 - Without `alloc`, decoding dropped an SL-HDR extension, or an unknown format's payload,
   without a warning. It now warns with `DynamicHdrWarning::DataNotRetained`.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
