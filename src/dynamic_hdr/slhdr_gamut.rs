@@ -1,7 +1,7 @@
 //! The gamut mapping block of SL-HDR information (ETSI TS 103 433-1 V1.4.1, clauses
 //! A.2.2.3 and A.2.2.5), and the rule for whether a message has one.
 
-use super::{BitReader, BitWriter};
+use super::{BitReader, BitWriter, ValueLimits};
 use crate::error::DecodeError;
 use crate::warn::DynamicHdrWarning;
 
@@ -16,6 +16,7 @@ const UNSPECIFIED_MODES: core::ops::RangeInclusive<u8> = 64..=127;
 const SATURATION_INACTIVE: u8 = 0;
 const SATURATION_GLOBAL: u8 = 1;
 const SATURATION_PER_COLOUR: u8 = 2;
+const SATURATION_RESERVED: u8 = 3;
 
 // The values of the other mode fields that have data after them.
 const LIGHTNESS_WEIGHTED: u8 = 3;
@@ -30,9 +31,8 @@ const MODE_BITS: u8 = 2;
 const RATIO_BITS: u8 = 3;
 const CHROMA_PARAM_BITS: u8 = 2;
 
-/// `target_picture_primaries` of a BT.709 and of a BT.2020 picture (clause A.2.3.4.2).
+/// `target_picture_primaries` of a BT.709 picture (clause A.2.3.4.2).
 const PRIMARIES_BT709: u8 = 1;
-const PRIMARIES_BT2020: u8 = 9;
 
 /// The mastering display values of clause A.2.3.3.3, Table A.4: x and y of the three
 /// primaries in the order the message sends them, then of the white point.
@@ -75,6 +75,8 @@ pub struct SlHdrOptions {
     /// if it has no extension. With an extension and no block, only stating the gamut here
     /// reads the message right.
     pub mastering_gamut: Option<MasteringGamut>,
+    /// Which values `encode` refuses.
+    pub limits: ValueLimits,
 }
 
 /// The gamut mapping block.
@@ -133,7 +135,7 @@ pub enum SlHdrSaturationMapping {
     Global(SlHdrSaturationRatios),
     /// Mode 2: ratios for red, magenta, blue, cyan, green and yellow.
     PerColour([SlHdrSaturationRatios; 6]),
-    /// Mode 3, which the standard does not define. It is read and not written.
+    /// Mode 3, which the standard does not define.
     Reserved,
 }
 
@@ -167,24 +169,14 @@ fn is_bt709(display: [u16; 8]) -> bool {
 /// nor `options` says what the display is.
 ///
 /// `target_primaries` is `target_picture_primaries`; `source` the source mastering display
-/// values, if the message has them. `warn` hears of a target of unknown primaries.
+/// values, if the message has them. A target of other primaries than BT.709 has none.
 pub(super) fn has_gamut_mapping(
     target_primaries: Option<u8>,
     source: Option<[u16; 8]>,
     options: SlHdrOptions,
-    warn: &mut impl FnMut(DynamicHdrWarning),
 ) -> Option<bool> {
-    match target_primaries {
-        Some(PRIMARIES_BT709) => {}
-        Some(PRIMARIES_BT2020) | None => return Some(false),
-        // The standard says nothing of other values.
-        Some(raw) => {
-            warn(DynamicHdrWarning::UnknownEnumValue {
-                field: "target_picture_primaries",
-                raw,
-            });
-            return Some(false);
-        }
+    if target_primaries != Some(PRIMARIES_BT709) {
+        return Some(false);
     }
     match source {
         Some(display) => Some(!is_bt709(display)),
@@ -308,23 +300,24 @@ fn decode_colours_if(
     Ok(Some(values))
 }
 
-pub(super) fn encode(w: &mut BitWriter, block: &SlHdrGamutMapping) {
+pub(super) fn encode(w: &mut BitWriter, block: &SlHdrGamutMapping, limits: ValueLimits) {
+    let strict = limits == ValueLimits::Standard;
     match block {
         SlHdrGamutMapping::Mode(mode) => {
             // Mode 1 without its parameters cannot be read back.
-            if *mode == MODE_PARAMETERS || !defined_mode(*mode) {
+            if *mode == MODE_PARAMETERS || (strict && !defined_mode(*mode)) {
                 w.reject("gamut_mapping_mode");
             }
             w.write_u8(*mode, 8);
         }
         SlHdrGamutMapping::Parameters(params) => {
             w.write_u8(MODE_PARAMETERS, 8);
-            encode_params(w, params);
+            encode_params(w, params, strict);
         }
     }
 }
 
-fn encode_params(w: &mut BitWriter, params: &SlHdrGamutParams) {
+fn encode_params(w: &mut BitWriter, params: &SlHdrGamutParams, strict: bool) {
     match params.saturation {
         SlHdrSaturationMapping::Inactive => w.write_u8(SATURATION_INACTIVE, MODE_BITS),
         SlHdrSaturationMapping::Global(ratios) => {
@@ -337,7 +330,12 @@ fn encode_params(w: &mut BitWriter, params: &SlHdrGamutParams) {
                 encode_ratios(w, ratios);
             }
         }
-        SlHdrSaturationMapping::Reserved => w.reject("sat_mapping_mode"),
+        SlHdrSaturationMapping::Reserved => {
+            if strict {
+                w.reject("sat_mapping_mode");
+            }
+            w.write_u8(SATURATION_RESERVED, MODE_BITS);
+        }
     }
 
     w.write_field(

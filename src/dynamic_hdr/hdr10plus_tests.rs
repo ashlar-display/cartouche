@@ -1,5 +1,5 @@
 use super::hdr10plus::*;
-use super::{MAX_DYNAMIC_HDR_PAYLOAD, MAX_METADATA_LEN};
+use super::{MAX_DYNAMIC_HDR_PAYLOAD, MAX_METADATA_LEN, ValueLimits};
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
@@ -11,35 +11,48 @@ const FULL: [u8; 71] = [
     0x81, 0xE0, 0x01, 0x50, 0x00, 0xB0, 0x00, 0x5C, 0x00, 0x30, 0x00, 0xCC, 0x42, 0xF1, 0x27, 0x89,
     0x1A, 0x2B, 0x12, 0xAB, 0x55, 0x18, 0x40,
 ];
-const MINIMAL: [u8; 22] = [
+const MINIMAL: [u8; 49] = [
     0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x24, 0x08, 0x00, 0x00, 0x28, 0x00, 0x00, 0x50, 0x00, 0x00, 0xC8, 0x00, 0x01,
+    0x90, 0x00, 0x02, 0x58, 0x00, 0x02, 0xD0, 0x00, 0x02, 0xF8, 0x00, 0x03, 0x18, 0x00, 0x00, 0x00,
+    0x00,
 ];
-const PER_MESSAGE: [u8; 52] = [
-    0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x80, 0x19, 0x40, 0x19, 0x80, 0x19, 0xC0, 0x1A, 0x00,
+const PER_MESSAGE: [u8; 79] = [
+    0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x00, 0x80, 0x19, 0x40, 0x19, 0x80, 0x19, 0xC0, 0x1A, 0x00,
     0x1A, 0x40, 0x1A, 0x9A, 0xC0, 0x1B, 0x00, 0x1B, 0x40, 0x1B, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x03, 0x08,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x12, 0x04, 0x00, 0x00, 0x14, 0x00, 0x00, 0x28, 0x00, 0x00,
+    0x64, 0x00, 0x00, 0xC8, 0x00, 0x01, 0x2C, 0x00, 0x01, 0x68, 0x00, 0x01, 0x7C, 0x00, 0x01, 0x8C,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x08,
 ];
-const PER_WINDOW: [u8; 52] = [
-    0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x01, 0x80, 0x19, 0x40, 0x19, 0x80, 0x19, 0xC0, 0x1A, 0x00,
+const PER_WINDOW: [u8; 79] = [
+    0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x00, 0x80, 0x19, 0x40, 0x19, 0x80, 0x19, 0xC0, 0x1A, 0x00,
     0x1A, 0x40, 0x1A, 0x9A, 0xC0, 0x1B, 0x00, 0x1B, 0x40, 0x1B, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x06, 0x10,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x12, 0x04, 0x00, 0x00, 0x14, 0x00, 0x00, 0x28, 0x00, 0x00,
+    0x64, 0x00, 0x00, 0xC8, 0x00, 0x01, 0x2C, 0x00, 0x01, 0x68, 0x00, 0x01, 0x7C, 0x00, 0x01, 0x8C,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x10,
 ];
-const EVERY_WINDOW: [u8; 41] = [
+const EVERY_WINDOW: [u8; 68] = [
     0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04, 0x00, 0x40, 0x19, 0x40, 0x19, 0x80, 0x19, 0xC0, 0x1A, 0x00,
     0x1A, 0x40, 0x1A, 0x9A, 0xC0, 0x1B, 0x00, 0x1B, 0x40, 0x1B, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x12, 0x04, 0x00, 0x00, 0x14, 0x00, 0x00, 0x28, 0x00, 0x00,
+    0x64, 0x00, 0x00, 0xC8, 0x00, 0x01, 0x2C, 0x00, 0x01, 0x68, 0x00, 0x01, 0x7C, 0x00, 0x01, 0x8C,
+    0x00, 0x00, 0x00, 0x00,
 ];
 
-const PER_MESSAGE_LAYOUT: Hdr10PlusLayout = Hdr10PlusLayout {
+const PER_MESSAGE_LAYOUT: Hdr10PlusOptions = Hdr10PlusOptions {
     window_geometry: WindowGeometryLayout::AfterFirstWindow,
     saturation_weight: SaturationWeightLayout::PerMessage,
+    limits: ValueLimits::Standard,
 };
-const EVERY_WINDOW_LAYOUT: Hdr10PlusLayout = Hdr10PlusLayout {
+const EVERY_WINDOW_LAYOUT: Hdr10PlusOptions = Hdr10PlusOptions {
     window_geometry: WindowGeometryLayout::EveryWindowInVersion0,
     saturation_weight: SaturationWeightLayout::PerWindow,
+    limits: ValueLimits::Standard,
+};
+const ANY_VALUE: Hdr10PlusOptions = Hdr10PlusOptions {
+    window_geometry: WindowGeometryLayout::AfterFirstWindow,
+    saturation_weight: SaturationWeightLayout::PerWindow,
+    limits: ValueLimits::FieldWidths,
 };
 
 fn geometry(k: u16) -> WindowGeometry {
@@ -113,26 +126,30 @@ fn full() -> Hdr10PlusMetadata {
     meta
 }
 
-/// Two windows with nothing measured, the second with geometry.
+/// Two windows with nothing measured, the second with geometry, in version 0: version 1
+/// has one window.
 fn two_windows() -> Hdr10PlusMetadata {
-    let mut meta = Hdr10PlusMetadata::default();
+    let mut meta = Hdr10PlusMetadata {
+        application_version: 0,
+        ..Default::default()
+    };
     meta.windows.count = 2;
     meta.windows.windows[1].geometry = Some(geometry(100));
     meta
 }
 
-fn decode(bytes: &[u8], layout: Hdr10PlusLayout) -> Hdr10PlusMetadata {
+fn decode(bytes: &[u8], layout: Hdr10PlusOptions) -> Hdr10PlusMetadata {
     Hdr10PlusMetadata::decode_with(bytes, layout, &mut |w| panic!("{w:?}")).unwrap()
 }
 
-fn assert_bytes(meta: &Hdr10PlusMetadata, layout: Hdr10PlusLayout, bytes: &[u8]) {
+fn assert_bytes(meta: &Hdr10PlusMetadata, layout: Hdr10PlusOptions, bytes: &[u8]) {
     let mut out = [0xAA; MAX_METADATA_LEN];
     let len = meta.encode_with(layout, &mut out).unwrap();
     assert_eq!(&out[..len], bytes);
     assert_eq!(&decode(bytes, layout), meta);
 }
 
-fn encode(meta: &Hdr10PlusMetadata, layout: Hdr10PlusLayout) -> Result<usize, EncodeError> {
+fn encode(meta: &Hdr10PlusMetadata, layout: Hdr10PlusOptions) -> Result<usize, EncodeError> {
     meta.encode_with(layout, &mut [0; MAX_METADATA_LEN])
 }
 
@@ -142,7 +159,7 @@ fn refused(field: &'static str) -> Result<usize, EncodeError> {
 
 /// Whether decoding `meta`'s bytes gives exactly this warning.
 fn warns(meta: &Hdr10PlusMetadata, expected: DynamicHdrWarning) -> bool {
-    let (bytes, len) = meta.encode_buffer(Hdr10PlusLayout::default()).unwrap();
+    let (bytes, len) = meta.encode_buffer(ANY_VALUE).unwrap();
     let mut seen = [false; 2];
     let decoded = Hdr10PlusMetadata::decode(&bytes[..len], &mut |w| {
         seen[usize::from(w != expected)] = true;
@@ -154,7 +171,7 @@ fn warns(meta: &Hdr10PlusMetadata, expected: DynamicHdrWarning) -> bool {
 
 #[test]
 fn a_full_message_has_the_surveyed_layout() {
-    assert_bytes(&full(), Hdr10PlusLayout::default(), &FULL);
+    assert_bytes(&full(), Hdr10PlusOptions::default(), &FULL);
     let mut out = [0; MAX_METADATA_LEN];
     let len = full().encode(&mut out).unwrap();
     assert_eq!(&out[..len], &FULL);
@@ -168,7 +185,7 @@ fn a_full_message_has_the_surveyed_layout() {
 fn the_default_is_a_version_1_message_with_one_window() {
     assert_bytes(
         &Hdr10PlusMetadata::default(),
-        Hdr10PlusLayout::default(),
+        Hdr10PlusOptions::default(),
         &MINIMAL,
     );
 }
@@ -180,14 +197,14 @@ fn one_saturation_weight_per_message_is_a_setting() {
     assert_bytes(&per_message, PER_MESSAGE_LAYOUT, &PER_MESSAGE);
     let mut per_window = two_windows();
     per_window.windows.windows[0].color_saturation_weight = Some(33);
-    assert_bytes(&per_window, Hdr10PlusLayout::default(), &PER_WINDOW);
+    assert_bytes(&per_window, Hdr10PlusOptions::default(), &PER_WINDOW);
     // A weight for a later window has no place in one per message.
     per_window.windows.windows[1].color_saturation_weight = Some(1);
     assert_eq!(
         encode(&per_window, PER_MESSAGE_LAYOUT),
         refused("windows.color_saturation_weight")
     );
-    assert!(encode(&per_window, Hdr10PlusLayout::default()).is_ok());
+    assert!(encode(&per_window, Hdr10PlusOptions::default()).is_ok());
 }
 
 #[test]
@@ -199,7 +216,7 @@ fn geometry_for_every_window_in_version_0_is_a_setting() {
     meta.windows.windows[0].geometry = Some(geometry(100));
     assert_bytes(&meta, EVERY_WINDOW_LAYOUT, &EVERY_WINDOW);
     assert_eq!(
-        encode(&meta, Hdr10PlusLayout::default()),
+        encode(&meta, Hdr10PlusOptions::default()),
         refused("windows.geometry")
     );
     // In version 1 it places geometry as the default does.
@@ -216,7 +233,7 @@ fn a_later_window_needs_geometry() {
     let mut meta = two_windows();
     meta.windows.windows[1].geometry = None;
     assert_eq!(
-        encode(&meta, Hdr10PlusLayout::default()),
+        encode(&meta, Hdr10PlusOptions::default()),
         refused("windows.geometry")
     );
 }
@@ -275,7 +292,7 @@ fn the_anchors_a_version_allows_are_enforced() {
         meta.windows.windows[0].tone_mapping = Some(tone);
         meta
     };
-    let layout = Hdr10PlusLayout::default();
+    let layout = Hdr10PlusOptions::default();
     assert!(encode(&with(0, 15), layout).is_ok());
     assert!(encode(&with(1, 9), layout).is_ok());
     // Nine in version 1 are within range: nothing is warned.
@@ -325,10 +342,10 @@ fn what_cannot_be_parsed_is_malformed() {
             mastering_display_actual_peak_luminance: Some(table(1, 1, &[0])),
             ..Default::default()
         };
-        let (mut bytes, _) = meta.encode_buffer(Hdr10PlusLayout::default()).unwrap();
-        // The sizes follow the header, the count, 28 bits of targeted display, 82 of
+        let (mut bytes, _) = meta.encode_buffer(ANY_VALUE).unwrap();
+        // The sizes follow the header, the count, 28 bits of targeted display, 298 of
         // statistics and the table's flag.
-        for (i, bit) in (169..179).enumerate() {
+        for (i, bit) in (385..395).enumerate() {
             let size = u16::from(rows) << 5 | u16::from(cols);
             let mask = 0x80u8 >> (bit % 8);
             bytes[bit / 8] &= !mask;
@@ -389,7 +406,7 @@ fn a_value_its_field_cannot_hold_is_refused() {
     for (field, change) in cases {
         let mut meta = full();
         change(&mut meta);
-        assert_eq!(encode(&meta, Hdr10PlusLayout::default()), refused(field));
+        assert_eq!(encode(&meta, ANY_VALUE), refused(field));
     }
 }
 
@@ -430,7 +447,7 @@ fn data_beyond_a_count_is_refused() {
         let mut meta = full();
         change(&mut meta);
         assert_eq!(
-            encode(&meta, Hdr10PlusLayout::default()),
+            encode(&meta, Hdr10PlusOptions::default()),
             Err(EncodeError::DataBeyondCount { field })
         );
     }
@@ -462,9 +479,10 @@ fn the_largest_message_round_trips() {
         window.color_saturation_weight = Some(63);
     }
     let mut out = [0; MAX_METADATA_LEN];
-    let len = meta.encode(&mut out).unwrap();
+    let len = meta.encode_with(ANY_VALUE, &mut out).unwrap();
     assert!(len < MAX_DYNAMIC_HDR_PAYLOAD);
-    assert_eq!(decode(&out[..len], Hdr10PlusLayout::default()), meta);
+    let decoded = Hdr10PlusMetadata::decode(&out[..len], &mut |_| {}).unwrap();
+    assert_eq!(decoded, meta);
 }
 
 #[cfg(feature = "serde")]
@@ -482,7 +500,7 @@ fn serde_round_trips_and_refuses_unknown_fields() {
     let mut meta = serde_json::to_value(full()).unwrap();
     meta["application_mode"] = 0.into();
     assert!(serde_json::from_value::<Hdr10PlusMetadata>(meta).is_err());
-    let layout: Hdr10PlusLayout =
+    let layout: Hdr10PlusOptions =
         serde_json::from_str(r#"{"saturation_weight":"PerMessage"}"#).unwrap();
     assert_eq!(layout, PER_MESSAGE_LAYOUT);
 }
@@ -508,4 +526,140 @@ fn bytes_and_padding_left_over_are_warned() {
         warned(&padded),
         Some(DynamicHdrWarning::DataNotRead { bytes: 0 })
     );
+}
+
+/// Each limit of the standard: at it, written and silent; past it, warned, refused, and
+/// written only when the options allow any value.
+#[test]
+fn values_outside_the_standard_are_warned_and_refused() {
+    type Change = fn(&mut Hdr10PlusMetadata, u32);
+    fn window(m: &mut Hdr10PlusMetadata) -> &mut Hdr10PlusWindow {
+        &mut m.windows.windows[0]
+    }
+    fn second(m: &mut Hdr10PlusMetadata) -> &mut WindowGeometry {
+        m.windows.windows[1].geometry.as_mut().unwrap()
+    }
+    // (field, the last value allowed, the first refused)
+    let cases: [(&str, u32, u32, Change); 11] = [
+        (
+            "targeted_system_display_maximum_luminance",
+            10_000,
+            10_001,
+            |m, v| m.targeted_system_display_maximum_luminance = v,
+        ),
+        ("maxscl", 100_000, 100_001, |m, v| window(m).maxscl[2] = v),
+        ("average_maxrgb", 100_000, 100_001, |m, v| {
+            window(m).average_maxrgb = v
+        }),
+        ("distribution_maxrgb.percentages", 100, 101, |m, v| {
+            window(m).distribution_maxrgb.percentages[1] = v as u8
+        }),
+        (
+            "distribution_maxrgb.percentiles",
+            100_000,
+            100_001,
+            |m, v| window(m).distribution_maxrgb.percentiles[1] = v,
+        ),
+        ("fraction_bright_pixels", 1000, 1001, |m, v| {
+            window(m).fraction_bright_pixels = v as u16
+        }),
+        ("rotation_angle", 180, 181, |m, v| {
+            second(m).rotation_angle = v as u8
+        }),
+        ("semimajor_axis_internal_ellipse", 1, 0, |m, v| {
+            second(m).semimajor_axis_internal_ellipse = v as u16
+        }),
+        // Not below the internal one, which is 108.
+        ("semimajor_axis_external_ellipse", 108, 107, |m, v| {
+            second(m).semimajor_axis_external_ellipse = v as u16
+        }),
+        ("semiminor_axis_external_ellipse", 1, 0, |m, v| {
+            second(m).semiminor_axis_external_ellipse = v as u16
+        }),
+        // Ascending: the first percentage is 1 and the third 21.
+        ("distribution_maxrgb.percentages", 20, 1, |m, v| {
+            window(m).distribution_maxrgb.percentages = [0; 15];
+            window(m).distribution_maxrgb.count = 2;
+            window(m).distribution_maxrgb.percentages[..2].copy_from_slice(&[1, v as u8]);
+            window(m).distribution_maxrgb.percentiles = [0; 15];
+        }),
+    ];
+    for (field, allowed, outside, change) in cases {
+        let mut meta = full();
+        change(&mut meta, allowed);
+        let layout = Hdr10PlusOptions::default();
+        assert!(encode(&meta, layout).is_ok(), "{field} {allowed}");
+        change(&mut meta, outside);
+        assert_eq!(encode(&meta, layout), refused(field), "{field} {outside}");
+        let value = outside;
+        assert!(
+            warns(&meta, DynamicHdrWarning::ValueOutOfRange { field, value }),
+            "{field} {outside}"
+        );
+        assert!(encode(&meta, ANY_VALUE).is_ok());
+    }
+}
+
+#[test]
+fn what_version_1_does_not_allow_is_warned_and_refused() {
+    type Change = fn(&mut Hdr10PlusMetadata);
+    let cases: [(&str, Change); 4] = [
+        ("windows.count", |m| {
+            m.windows.count = 2;
+            m.windows.windows[1] = m.windows.windows[0].clone();
+            m.windows.windows[1].geometry = Some(geometry(100));
+        }),
+        ("targeted_system_display_actual_peak_luminance", |m| {
+            m.targeted_system_display_actual_peak_luminance = Some(table(2, 2, &[1; 4]))
+        }),
+        ("mastering_display_actual_peak_luminance", |m| {
+            m.mastering_display_actual_peak_luminance = Some(table(2, 2, &[1; 4]))
+        }),
+        ("color_saturation_weight", |m| {
+            m.windows.windows[0].color_saturation_weight = Some(8)
+        }),
+    ];
+    for (field, change) in cases {
+        let mut meta = Hdr10PlusMetadata::default();
+        change(&mut meta);
+        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        assert!(warns(
+            &meta,
+            DynamicHdrWarning::NotAllowedInVersion { field }
+        ));
+        assert!(encode(&meta, ANY_VALUE).is_ok());
+        // Version 0 may hold each.
+        meta.application_version = 0;
+        assert!(encode(&meta, Hdr10PlusOptions::default()).is_ok());
+    }
+    // Version 1 has exactly nine percentiles.
+    for count in [8, 10] {
+        let mut meta = Hdr10PlusMetadata::default();
+        let distribution = &mut meta.windows.windows[0].distribution_maxrgb;
+        distribution.count = count;
+        distribution.percentages =
+            core::array::from_fn(|i| if i < count.into() { i as u8 } else { 0 });
+        let field = "distribution_maxrgb.count";
+        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        let value = count.into();
+        assert!(warns(
+            &meta,
+            DynamicHdrWarning::ValueOutOfRange { field, value }
+        ));
+    }
+}
+
+/// What is warned about the header and version is refused too.
+#[test]
+fn an_unknown_header_or_version_is_not_written_by_default() {
+    for (field, change) in [("terminal_provider_code", 0), ("application_version", 1)] {
+        let mut meta = Hdr10PlusMetadata::default();
+        if change == 0 {
+            meta.terminal_provider_code = 1;
+        } else {
+            meta.application_version = 2;
+        }
+        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        assert!(encode(&meta, ANY_VALUE).is_ok());
+    }
 }

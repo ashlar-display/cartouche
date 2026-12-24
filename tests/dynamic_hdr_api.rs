@@ -1,6 +1,6 @@
 //! A caller outside the crate can name and build every HDR10+ type.
 use cartouche::dynamic_hdr::{
-    ActualPeakLuminance, BezierAnchors, Hdr10PlusLayout, Hdr10PlusMetadata, Hdr10PlusWindow,
+    ActualPeakLuminance, BezierAnchors, Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusWindow,
     KneePoint, MAX_METADATA_LEN, SaturationWeightLayout, ToneMapping, WindowGeometry,
     WindowGeometryLayout,
 };
@@ -30,9 +30,10 @@ fn hdr10plus_metadata_can_be_built() {
     metadata.windows.count = 2;
     metadata.windows.windows[1] = window;
 
-    let mut layout = Hdr10PlusLayout::default();
+    let mut layout = Hdr10PlusOptions::default();
     layout.window_geometry = WindowGeometryLayout::AfterFirstWindow;
     layout.saturation_weight = SaturationWeightLayout::PerWindow;
+    layout.limits = ValueLimits::FieldWidths;
 
     let mut out = [0; MAX_METADATA_LEN];
     let len = metadata.encode_with(layout, &mut out).unwrap();
@@ -103,3 +104,4 @@ fn an_hdr10plus_vsif_can_be_built() {
     let decoded = cartouche::hdr10plus_vsif::Hdr10PlusVsif::decode(&packet).unwrap();
     assert_eq!(decoded.value, frame);
 }
+use cartouche::dynamic_hdr::ValueLimits;

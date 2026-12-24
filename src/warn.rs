@@ -157,7 +157,12 @@ pub enum DynamicHdrWarning {
         /// Name of the field.
         field: &'static str,
         /// The value found.
-        value: u16,
+        value: u32,
+    },
+    /// Data is there that the message's version does not allow.
+    NotAllowedInVersion {
+        /// Name of the field.
+        field: &'static str,
     },
     /// An SL-HDR message did not say the mastering display's gamut, and the caller did not
     /// either: it was taken as wider than BT.709, and a gamut mapping block was read if the
@@ -175,6 +180,21 @@ pub enum DynamicHdrWarning {
         /// Name of the field.
         field: &'static str,
     },
+}
+
+impl DynamicHdrWarning {
+    /// The field a warning about a value names.
+    pub(crate) fn field(&self) -> &'static str {
+        match self {
+            Self::UnknownEnumValue { field, .. }
+            | Self::UnexpectedHeader { field, .. }
+            | Self::ValueOutOfRange { field, .. }
+            | Self::NotAllowedInVersion { field }
+            | Self::DataNotRetained { field } => field,
+            Self::DataNotRead { .. } => "data",
+            Self::MasteringGamutAssumed => "gamut_mapping",
+        }
+    }
 }
 
 /// Warnings produced while decoding or encoding a General Control Packet.

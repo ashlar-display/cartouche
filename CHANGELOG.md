@@ -30,8 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tone_mapping: Option<ToneMapping>`; `BezierAnchors::anchors` holds 15; the presence flags
   of the peak luminance tables are gone. The HDR10+ types are `#[non_exhaustive]`: build one
   from its `Default` and assign.
-- `SlHdrMetadata` table counts over the limits of ETSI TS 103 433-1 (10, 6 and 65) are
-  refused by `encode` and warned about by `decode`.
+- HDR10+ and SL-HDR values outside their standards' ranges, which 0.4.0 wrote and read in
+  silence, are warned about by `decode` and refused by `encode`, unless the options say
+  `ValueLimits::FieldWidths`. `Hdr10PlusMetadata::default()` is a version 1 message with one
+  window and the nine recommended percentages.
 - The SL-HDR types are `#[non_exhaustive]`: build one from its `Default` and assign.
   `SlHdrBody` and `SlHdrExtension` are exported.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
@@ -57,11 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DynamicHdrWarning` gains `MasteringGamutAssumed`.
 - `DynamicHdrWarning::DataNotRead`: bytes after HDR10+ or SL-HDR metadata, or set padding
   bits, were dropped with no warning.
-- `SlHdrMetadata::decode` warns about a header that is not SL-HDR's.
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
   `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
   `Default` and assign. Its packets decoded as `Unknown` before.
-- `Hdr10PlusLayout`, with `decode_with` and `encode_with`, for the two places HDR10+
+- `ValueLimits`, and `DynamicHdrWarning::NotAllowedInVersion`.
+- `Hdr10PlusOptions`, with `decode_with` and `encode_with`, for the two places HDR10+
   implementations differ. `DynamicHdrWarning` gains `UnexpectedHeader` and
   `ValueOutOfRange`.
 - `decode_packet`, for data island packets of any type, and the General Control Packet

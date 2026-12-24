@@ -46,18 +46,33 @@ window" is sent once for each window before the next field starts.
 | `tone_mapping` | 1 + | Per window: a flag, then the knee point and anchors if set |
 | `color_saturation_weight` | 1 + | Per window, after its `tone_mapping`: a flag, then 6 bits if set |
 
-A header that is not HDR10+'s, a version other than 0 or 1 and more than 9 anchors in
-version 1 are warned and kept as read; `encode` refuses the last.
+### Value limits
 
-### Layout settings
+`decode` warns about what SMPTE ST 2094-40 or the format's header does not allow, and
+`encode` refuses it:
+
+- a header that is not HDR10+'s, or a version other than 0 or 1;
+- targeted maximum luminance over 10000; `maxscl`, average or percentile values over 100000;
+  percentages over 100 or not ascending; fraction of bright pixels over 1000;
+- a rotation angle over 180, a semi-axis of 0, or an external semi-major axis below the
+  internal one;
+- in version 1: other than nine percentiles, more than nine anchors, a second window, a peak
+  luminance table or a saturation weight.
+
+Some senders write content outside these. To pass it on, set
+`options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
+`Hdr10PlusMetadata::default()` is a version 1 message with the nine recommended percentages.
+
+### Settings
 
 Implementations differ in two places. `decode_with` and `encode_with` take a
-`Hdr10PlusLayout`; `decode` and `encode` use its default, which most implementations do.
+`Hdr10PlusOptions`; `decode` and `encode` use its default, which most implementations do.
 
 | Field | Default | Other |
 |-------|---------|-------|
 | `window_geometry` | `AfterFirstWindow` | `EveryWindowInVersion0`: the first window carries geometry too, in version 0 |
 | `saturation_weight` | `PerWindow` | `PerMessage`: one flag and weight after all the tone mapping, held by the first window |
+| `limits` | `Standard` | `FieldWidths`: see [Value limits](#value-limits) |
 
 The two differ only with several windows, or for window geometry in version 0.
 
@@ -117,7 +132,13 @@ Top-level fields:
 | `sl_hdr_spec_minor_version_idc`               | 7    |                                              |
 | `body`                                        | —    | `None` when the `sl_hdr_cancel_flag` bit is set (all parameters cancelled); see `SlHdrBody` |
 
-A header other than these is warned about and kept as read.
+`decode` warns about a header other than these and about values ETSI TS 103 433-1 does not
+allow, and `encode` refuses them unless `SlHdrOptions::limits` is
+`ValueLimits::FieldWidths`: `sl_hdr_mode_value_minus1` over 2; original picture primaries
+other than 1, 9 and 12, or target primaries other than 1 and 9; a mastering maximum under
+125 cd/m²; matrix coefficients over 1023, injection over 8191, k0 over 63 or k1 over 127;
+more table points than allowed, or mode-1 values over 8192 and 8191 (luminance x and y) and
+2048 and 2047 (colour x and y); and reserved gamut mapping modes.
 
 ### `SlHdrBody`
 
@@ -186,7 +207,7 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 Both tables use a `count` field (4 bits for `SlHdrTable15`, 7 bits for `SlHdrTable127`)
 and parallel `x` / `y` arrays; only `[..count]` is valid. ETSI TS 103 433-1 allows fewer entries
 than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturation_gain` and
-65 for each mode-1 table. `decode` warns about more and `encode` refuses them. `SlHdrTable15` entries are
+65 for each mode-1 table (see the value limits above). `SlHdrTable15` entries are
 `u8`; `SlHdrTable127` entries are `u16`.
 
 `SlHdrTable127::x` is `None` when the table is sampled uniformly: its
@@ -242,6 +263,7 @@ The knee point and anchors have two bits fewer than the metadata's.
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
 | `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
 | `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
+| `NotAllowedInVersion { field }` | Data is there that the HDR10+ version does not allow. |
 | `MasteringGamutAssumed` | An SL-HDR message did not say the mastering gamut, and the caller did not either. |
 | `DataNotRead { bytes }` | The data goes on after the metadata, or the last byte's padding is not zero. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |

@@ -1,8 +1,8 @@
 #![no_main]
 
 use cartouche::dynamic_hdr::{
-    Hdr10PlusLayout, Hdr10PlusMetadata, MAX_METADATA_LEN, MasteringGamut, SaturationWeightLayout,
-    SlHdrMetadata, SlHdrOptions, WindowGeometryLayout,
+    Hdr10PlusOptions, Hdr10PlusMetadata, MAX_METADATA_LEN, MasteringGamut, SaturationWeightLayout,
+    SlHdrMetadata, SlHdrOptions, ValueLimits, WindowGeometryLayout,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -18,9 +18,14 @@ fuzz_target!(|data: &[u8]| {
             SaturationWeightLayout::PerWindow,
             SaturationWeightLayout::PerMessage,
         ] {
-            let mut layout = Hdr10PlusLayout::default();
+            let mut layout = Hdr10PlusOptions::default();
             layout.window_geometry = window_geometry;
             layout.saturation_weight = saturation_weight;
+            layout.limits = if data.len() % 2 == 0 {
+                ValueLimits::Standard
+            } else {
+                ValueLimits::FieldWidths
+            };
             let mut warned = false;
             let Ok(first) = Hdr10PlusMetadata::decode_with(data, layout, &mut |_| warned = true)
             else {
@@ -39,6 +44,9 @@ fuzz_target!(|data: &[u8]| {
     for mastering_gamut in [None, Some(MasteringGamut::Bt709), Some(MasteringGamut::Wide)] {
         let mut options = SlHdrOptions::default();
         options.mastering_gamut = mastering_gamut;
+        if data.len() % 2 != 0 {
+            options.limits = ValueLimits::FieldWidths;
+        }
         let mut warned = false;
         let Ok(first) = SlHdrMetadata::decode_with(data, options, &mut |_| warned = true) else {
             continue;

@@ -1,3 +1,4 @@
+use super::ValueLimits;
 use super::{
     MAX_METADATA_LEN, MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrMetadata,
     SlHdrOptions, SlHdrSaturationMapping, SlHdrSaturationRatios,
@@ -37,9 +38,15 @@ const PLAIN: [u8; 35] = [
 
 const WIDE: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
+    limits: ValueLimits::Standard,
+};
+const ANY: SlHdrOptions = SlHdrOptions {
+    mastering_gamut: Some(MasteringGamut::Wide),
+    limits: ValueLimits::FieldWidths,
 };
 const NARROW: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Bt709),
+    limits: ValueLimits::Standard,
 };
 
 fn decode(bytes: &[u8], options: SlHdrOptions) -> SlHdrMetadata {
@@ -172,12 +179,12 @@ fn only_a_bt709_target_has_a_block() {
             Some(primaries) => body.target_picture_info.as_mut().unwrap().primaries = primaries,
             None => body.target_picture_info = None,
         }
-        assert_eq!(encode(&metadata, WIDE), refused("gamut_mapping"));
+        assert_eq!(encode(&metadata, ANY), refused("gamut_mapping"));
         metadata.body.as_mut().unwrap().gamut_mapping = None;
-        let (bytes, len) = metadata.encode_buffer(WIDE).unwrap();
-        let expected = warned.then_some(DynamicHdrWarning::UnknownEnumValue {
+        let (bytes, len) = metadata.encode_buffer(ANY).unwrap();
+        let expected = warned.then_some(DynamicHdrWarning::ValueOutOfRange {
             field: "target_picture_primaries",
-            raw: 2,
+            value: 2,
         });
         assert_eq!(warnings(&bytes[..len], WIDE), [expected, None]);
     }
@@ -191,6 +198,7 @@ fn the_source_display_decides_over_the_caller() {
         primaries: [[v[0], v[1]], [v[2], v[3]], [v[4], v[5]]],
         ref_white_x: v[6],
         ref_white_y: v[7],
+        max_mastering_luminance: 1000,
         ..Default::default()
     };
     let cases = [
@@ -408,7 +416,10 @@ fn what_is_left_unread_is_warned() {
 #[test]
 fn an_all_zero_source_display_says_nothing() {
     let mut metadata = decode(&PLAIN, WIDE);
-    metadata.body.as_mut().unwrap().src_mdcv_info = Some(Default::default());
+    metadata.body.as_mut().unwrap().src_mdcv_info = Some(super::slhdr::SlHdrMdcvInfo {
+        max_mastering_luminance: 1000,
+        ..Default::default()
+    });
     let (bytes, len) = metadata.encode_buffer(WIDE).unwrap();
     assert_eq!(decode(&bytes[..len], WIDE), metadata);
     assert_eq!(

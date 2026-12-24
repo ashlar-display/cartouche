@@ -692,7 +692,12 @@ fn slhdr_max_size_encode_no_panic() {
         body: Some(body),
     };
 
-    meta.encode(&mut [0; MAX_METADATA_LEN]).unwrap();
+    let options = crate::dynamic_hdr::SlHdrOptions {
+        limits: crate::dynamic_hdr::ValueLimits::FieldWidths,
+        ..Default::default()
+    };
+    meta.encode_with(options, &mut [0; MAX_METADATA_LEN])
+        .unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -1155,4 +1160,120 @@ fn nothing_is_read_from_an_unknown_payload() {
         body.k_coefficient_values,
         meta.body.unwrap().k_coefficient_values
     );
+}
+
+/// Each limit of the standard: at it, written; past it, warned, refused, and written only
+/// when the options allow any value.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn slhdr_values_outside_the_standard_are_warned_and_refused() {
+    use crate::dynamic_hdr::{SlHdrOptions, ValueLimits};
+    type Change = fn(&mut SlHdrMetadata, u32);
+    fn body(m: &mut SlHdrMetadata) -> &mut SlHdrBody {
+        m.body.as_mut().unwrap()
+    }
+    /// The colour correction or luminance mapping table of a mode-1 message.
+    fn table(m: &mut SlHdrMetadata, colour: bool) -> &mut SlHdrTable127 {
+        let point = SlHdrTable127 {
+            count: 1,
+            x: Some([0; 127]),
+            y: [0; 127],
+        };
+        if !matches!(body(m).payload, SlHdrPayload::Mode1(_)) {
+            body(m).payload = SlHdrPayload::Mode1(SlHdrMode1 {
+                luminance_mapping: point.clone(),
+                colour_correction: point,
+            });
+        }
+        let SlHdrPayload::Mode1(mode1) = &mut body(m).payload else {
+            panic!("expected Mode1");
+        };
+        if colour {
+            &mut mode1.colour_correction
+        } else {
+            &mut mode1.luminance_mapping
+        }
+    }
+    // (field, the last value allowed, the first refused)
+    let cases: [(&str, u32, u32, Change); 13] = [
+        ("sl_hdr_mode_value_minus1", 2, 3, |m, v| {
+            m.sl_hdr_mode_value_minus1 = v as u8
+        }),
+        ("original_picture_primaries", 12, 2, |m, v| {
+            body(m).original_picture_info.as_mut().unwrap().primaries = v as u8
+        }),
+        ("target_picture_primaries", 9, 12, |m, v| {
+            body(m).target_picture_info.as_mut().unwrap().primaries = v as u8
+        }),
+        ("src_mdcv_max_mastering_luminance", 125, 124, |m, v| {
+            body(m)
+                .src_mdcv_info
+                .as_mut()
+                .unwrap()
+                .max_mastering_luminance = v as u16
+        }),
+        ("matrix_coefficient_value", 1023, 1024, |m, v| {
+            body(m).matrix_coefficient_values[3] = v as u16
+        }),
+        ("chroma_to_luma_injection", 8191, 8192, |m, v| {
+            body(m).chroma_to_luma_injection[1] = v as u16
+        }),
+        ("k_coefficient_value", 63, 64, |m, v| {
+            body(m).k_coefficient_values[0] = v as u8
+        }),
+        ("k_coefficient_value", 127, 128, |m, v| {
+            body(m).k_coefficient_values[1] = v as u8
+        }),
+        ("k_coefficient_value", 255, 255, |m, v| {
+            body(m).k_coefficient_values[2] = v as u8
+        }),
+        ("luminance_mapping.x", 8192, 8193, |m, v| {
+            table(m, false).x.as_mut().unwrap()[0] = v as u16
+        }),
+        ("luminance_mapping.y", 8191, 8192, |m, v| {
+            table(m, false).y[0] = v as u16
+        }),
+        ("colour_correction.x", 2048, 2049, |m, v| {
+            table(m, true).x.as_mut().unwrap()[0] = v as u16
+        }),
+        ("colour_correction.y", 2047, 2048, |m, v| {
+            table(m, true).y[0] = v as u16
+        }),
+    ];
+    let any = SlHdrOptions {
+        limits: ValueLimits::FieldWidths,
+        ..Default::default()
+    };
+    let mut out = [0; MAX_METADATA_LEN];
+    for (field, allowed, outside, change) in cases {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        body(&mut meta)
+            .src_mdcv_info
+            .as_mut()
+            .unwrap()
+            .max_mastering_luminance = 1000;
+        change(&mut meta, allowed);
+        assert!(meta.encode(&mut out).is_ok(), "{field} {allowed}");
+        // k2 has its whole byte.
+        if outside == allowed {
+            continue;
+        }
+        change(&mut meta, outside);
+        assert_eq!(
+            meta.encode(&mut out),
+            Err(EncodeError::FieldOutOfRange { field }),
+            "{field} {outside}"
+        );
+        let len = meta.encode_with(any, &mut out).unwrap();
+        let mut warnings = alloc::vec::Vec::new();
+        let decoded = SlHdrMetadata::decode(&out[..len], &mut |w| warnings.push(w)).unwrap();
+        assert_eq!(decoded, meta, "{field}");
+        assert!(
+            warnings.contains(&DynamicHdrWarning::ValueOutOfRange {
+                field,
+                value: outside
+            }),
+            "{field} {warnings:?}"
+        );
+    }
 }

@@ -1,4 +1,4 @@
-use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, copy_metadata};
+use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, ValueLimits, copy_metadata};
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
@@ -15,8 +15,23 @@ pub const HDR10PLUS_APPLICATION_IDENTIFIER: u8 = 4;
 const LAST_APPLICATION_VERSION: u8 = 1;
 /// The version whose curve has at most [`ANCHORS_IN_VERSION_1`] anchors.
 const VERSION_1: u8 = 1;
-/// SMPTE ST 2094-40:2020 section 8.7.3.2.
+
+// Value limits of SMPTE ST 2094-40:2020.
+/// Sections 8.5.4 and 8.7.3.2.
+const PERCENTILES_IN_VERSION_1: u8 = 9;
 const ANCHORS_IN_VERSION_1: u8 = 9;
+/// 1.0 in steps of 0.00001 (sections 8.3 to 8.5).
+const MAX_LINEAR_VALUE: u32 = 100_000;
+/// Section 8.5.2.
+const MAX_PERCENTAGE: u8 = 100;
+/// 1.0 in steps of 0.001 (section 8.6).
+const MAX_BRIGHT_FRACTION: u16 = 1000;
+/// Section 6.3, in degrees.
+const MAX_ROTATION_ANGLE: u8 = 180;
+/// In cd/m². Not in the sections above: `hdr10plus_tool` holds to it.
+const MAX_TARGETED_LUMINANCE: u32 = 10_000;
+/// The percentages the standard recommends in version 1 (section 8.5.4).
+const RECOMMENDED_PERCENTAGES: [u8; 9] = [1, 5, 10, 25, 50, 75, 90, 95, 99];
 
 // Field widths in bits.
 const WINDOW_COUNT_BITS: u8 = 2;
@@ -35,30 +50,32 @@ const ANCHOR_BITS: u8 = 10;
 const SATURATION_WEIGHT_BITS: u8 = 6;
 
 // ---------------------------------------------------------------------------
-// Layout settings
+// Options
 // ---------------------------------------------------------------------------
 
-/// Where implementations differ on the layout of HDR10+ metadata. The defaults are what most
-/// of them do; the other choices are each one implementation's. The two differ only with
-/// more than one window, or for window geometry in version 0.
+/// Where implementations of HDR10+ metadata differ. The defaults are what most of them do
+/// for the two layout questions, which differ only with more than one window or for window
+/// geometry in version 0, and the standard's ranges for the values.
 ///
 /// Start from the default and set what differs:
 ///
 /// ```
-/// use cartouche::dynamic_hdr::{Hdr10PlusLayout, SaturationWeightLayout};
+/// use cartouche::dynamic_hdr::{Hdr10PlusOptions, SaturationWeightLayout};
 ///
-/// let mut layout = Hdr10PlusLayout::default();
-/// layout.saturation_weight = SaturationWeightLayout::PerMessage;
+/// let mut options = Hdr10PlusOptions::default();
+/// options.saturation_weight = SaturationWeightLayout::PerMessage;
 /// ```
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
-pub struct Hdr10PlusLayout {
+pub struct Hdr10PlusOptions {
     /// Which windows carry geometry.
     pub window_geometry: WindowGeometryLayout,
     /// How many colour saturation weights a message holds.
     pub saturation_weight: SaturationWeightLayout,
+    /// Which values `encode` refuses.
+    pub limits: ValueLimits,
 }
 
 /// Which windows carry geometry.
@@ -86,7 +103,7 @@ pub enum SaturationWeightLayout {
     PerMessage,
 }
 
-impl Hdr10PlusLayout {
+impl Hdr10PlusOptions {
     fn has_geometry(self, window: usize, application_version: u8) -> bool {
         window > 0
             || (self.window_geometry == WindowGeometryLayout::EveryWindowInVersion0
@@ -100,7 +117,8 @@ impl Hdr10PlusLayout {
 
 /// HDR10+ dynamic metadata (SMPTE ST 2094-40), from its ITU-T T.35 header on.
 ///
-/// The default is a version 1 message with one window and nothing measured.
+/// The default is a version 1 message with one window, the recommended percentages and
+/// nothing measured.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
@@ -137,9 +155,15 @@ impl Default for Hdr10PlusMetadata {
             application_version: VERSION_1,
             targeted_system_display_maximum_luminance: 0,
             targeted_system_display_actual_peak_luminance: None,
-            windows: Hdr10PlusWindows {
-                count: 1,
-                ..Default::default()
+            windows: {
+                let mut windows = Hdr10PlusWindows {
+                    count: 1,
+                    ..Default::default()
+                };
+                let distribution = &mut windows.windows[0].distribution_maxrgb;
+                distribution.count = PERCENTILES_IN_VERSION_1;
+                distribution.percentages[..9].copy_from_slice(&RECOMMENDED_PERCENTAGES);
+                windows
             },
             mastering_display_actual_peak_luminance: None,
         }
@@ -283,7 +307,8 @@ impl Hdr10PlusMetadata {
     /// Parse HDR10+ metadata in the layout most implementations use.
     ///
     /// `push_warning` is called for each non-fatal anomaly: a header that is not HDR10+'s,
-    /// a version the standard does not define, or a value out of its range.
+    /// a version the standard does not define, a value out of its range, data its version
+    /// does not allow, or data left over.
     ///
     /// # Errors
     ///
@@ -294,56 +319,26 @@ impl Hdr10PlusMetadata {
         payload: &[u8],
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
-        Self::decode_with(payload, Hdr10PlusLayout::default(), push_warning)
+        Self::decode_with(payload, Hdr10PlusOptions::default(), push_warning)
     }
 
-    /// [`decode`](Self::decode), in the given layout.
+    /// [`decode`](Self::decode), with the given options.
     ///
     /// # Errors
     ///
     /// As [`decode`](Self::decode).
     pub fn decode_with(
         payload: &[u8],
-        layout: Hdr10PlusLayout,
+        options: Hdr10PlusOptions,
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
         let mut r = BitReader::new(payload);
 
-        let mut header = |field, found: u16, expected: u16| {
-            if found != expected {
-                push_warning(DynamicHdrWarning::UnexpectedHeader { field, found });
-            }
-            found
-        };
         let itu_t_t35_country_code = r.read_u8(8)?;
-        header(
-            "itu_t_t35_country_code",
-            itu_t_t35_country_code.into(),
-            HDR10PLUS_COUNTRY_CODE.into(),
-        );
-        let terminal_provider_code = header(
-            "terminal_provider_code",
-            r.read_u16(16)?,
-            HDR10PLUS_PROVIDER_CODE,
-        );
-        let terminal_provider_oriented_code = header(
-            "terminal_provider_oriented_code",
-            r.read_u16(16)?,
-            HDR10PLUS_PROVIDER_ORIENTED_CODE,
-        );
+        let terminal_provider_code = r.read_u16(16)?;
+        let terminal_provider_oriented_code = r.read_u16(16)?;
         let application_identifier = r.read_u8(8)?;
-        header(
-            "application_identifier",
-            application_identifier.into(),
-            HDR10PLUS_APPLICATION_IDENTIFIER.into(),
-        );
         let application_version = r.read_u8(8)?;
-        if application_version > LAST_APPLICATION_VERSION {
-            push_warning(DynamicHdrWarning::UnknownEnumValue {
-                field: "application_version",
-                raw: application_version,
-            });
-        }
 
         // The count itself, so two bits cannot say more windows than there is room for.
         let count = r.read_u8(WINDOW_COUNT_BITS)?;
@@ -356,7 +351,7 @@ impl Hdr10PlusMetadata {
         };
         let used = usize::from(count);
         for (i, window) in windows.windows.iter_mut().take(used).enumerate() {
-            if layout.has_geometry(i, application_version) {
+            if options.has_geometry(i, application_version) {
                 window.geometry = Some(Self::decode_geometry(&mut r)?);
             }
         }
@@ -380,23 +375,19 @@ impl Hdr10PlusMetadata {
 
         for window in windows.windows.iter_mut().take(used) {
             if r.read_bool()? {
-                window.tone_mapping = Some(Self::decode_tone_mapping(
-                    &mut r,
-                    application_version,
-                    push_warning,
-                )?);
+                window.tone_mapping = Some(Self::decode_tone_mapping(&mut r)?);
             }
-            if layout.saturation_weight == SaturationWeightLayout::PerWindow {
+            if options.saturation_weight == SaturationWeightLayout::PerWindow {
                 window.color_saturation_weight = Self::decode_saturation_weight(&mut r)?;
             }
         }
-        if layout.saturation_weight == SaturationWeightLayout::PerMessage {
+        if options.saturation_weight == SaturationWeightLayout::PerMessage {
             windows.windows[0].color_saturation_weight = Self::decode_saturation_weight(&mut r)?;
         }
 
         r.warn_unread(push_warning);
 
-        Ok(Hdr10PlusMetadata {
+        let metadata = Hdr10PlusMetadata {
             itu_t_t35_country_code,
             terminal_provider_code,
             terminal_provider_oriented_code,
@@ -406,7 +397,145 @@ impl Hdr10PlusMetadata {
             targeted_system_display_actual_peak_luminance,
             windows,
             mastering_display_actual_peak_luminance,
-        })
+        };
+        metadata.check_limits(push_warning);
+        Ok(metadata)
+    }
+
+    /// Report each thing about the value that SMPTE ST 2094-40 or the format's header does
+    /// not allow. A decoder warns with these and an encoder refuses on them.
+    fn check_limits(&self, report: &mut impl FnMut(DynamicHdrWarning)) {
+        for (field, found, expected) in [
+            (
+                "itu_t_t35_country_code",
+                self.itu_t_t35_country_code.into(),
+                HDR10PLUS_COUNTRY_CODE.into(),
+            ),
+            (
+                "terminal_provider_code",
+                self.terminal_provider_code,
+                HDR10PLUS_PROVIDER_CODE,
+            ),
+            (
+                "terminal_provider_oriented_code",
+                self.terminal_provider_oriented_code,
+                HDR10PLUS_PROVIDER_ORIENTED_CODE,
+            ),
+            (
+                "application_identifier",
+                self.application_identifier.into(),
+                HDR10PLUS_APPLICATION_IDENTIFIER.into(),
+            ),
+        ] {
+            if found != expected {
+                report(DynamicHdrWarning::UnexpectedHeader { field, found });
+            }
+        }
+        if self.application_version > LAST_APPLICATION_VERSION {
+            report(DynamicHdrWarning::UnknownEnumValue {
+                field: "application_version",
+                raw: self.application_version,
+            });
+        }
+
+        let mut limit = |field, value: u32, ok: bool| {
+            if !ok {
+                report(DynamicHdrWarning::ValueOutOfRange { field, value });
+            }
+        };
+        let luminance = self.targeted_system_display_maximum_luminance;
+        limit(
+            "targeted_system_display_maximum_luminance",
+            luminance,
+            luminance <= MAX_TARGETED_LUMINANCE,
+        );
+        let version_1 = self.application_version == VERSION_1;
+        let windows = self.windows.windows.iter().take(self.windows.count.into());
+        for window in windows.clone() {
+            if let Some(g) = window.geometry {
+                let angle = g.rotation_angle;
+                limit("rotation_angle", angle.into(), angle <= MAX_ROTATION_ANGLE);
+                let internal = g.semimajor_axis_internal_ellipse;
+                let external = g.semimajor_axis_external_ellipse;
+                limit(
+                    "semimajor_axis_internal_ellipse",
+                    internal.into(),
+                    internal != 0,
+                );
+                limit(
+                    "semimajor_axis_external_ellipse",
+                    external.into(),
+                    external != 0 && external >= internal,
+                );
+                let minor = g.semiminor_axis_external_ellipse;
+                limit("semiminor_axis_external_ellipse", minor.into(), minor != 0);
+            }
+            for value in window.maxscl {
+                limit("maxscl", value, value <= MAX_LINEAR_VALUE);
+            }
+            let average = window.average_maxrgb;
+            limit("average_maxrgb", average, average <= MAX_LINEAR_VALUE);
+            let distribution = &window.distribution_maxrgb;
+            limit(
+                "distribution_maxrgb.count",
+                distribution.count.into(),
+                !version_1 || distribution.count == PERCENTILES_IN_VERSION_1,
+            );
+            let used = usize::from(distribution.count);
+            let mut previous = None;
+            for &percentage in distribution.percentages.iter().take(used) {
+                limit(
+                    "distribution_maxrgb.percentages",
+                    percentage.into(),
+                    percentage <= MAX_PERCENTAGE && previous.is_none_or(|p| p < percentage),
+                );
+                previous = Some(percentage);
+            }
+            for &value in distribution.percentiles.iter().take(used) {
+                limit(
+                    "distribution_maxrgb.percentiles",
+                    value,
+                    value <= MAX_LINEAR_VALUE,
+                );
+            }
+            let bright = window.fraction_bright_pixels;
+            limit(
+                "fraction_bright_pixels",
+                bright.into(),
+                bright <= MAX_BRIGHT_FRACTION,
+            );
+            if let Some(ref tone_mapping) = window.tone_mapping {
+                let count = tone_mapping.bezier_curve_anchors.count;
+                limit(
+                    "bezier_curve_anchors.count",
+                    count.into(),
+                    !version_1 || count <= ANCHORS_IN_VERSION_1,
+                );
+            }
+        }
+
+        // Section 9.4.
+        if version_1 {
+            for (field, present) in [
+                ("windows.count", self.windows.count > 1),
+                (
+                    "targeted_system_display_actual_peak_luminance",
+                    self.targeted_system_display_actual_peak_luminance.is_some(),
+                ),
+                (
+                    "mastering_display_actual_peak_luminance",
+                    self.mastering_display_actual_peak_luminance.is_some(),
+                ),
+                (
+                    "color_saturation_weight",
+                    windows.clone().any(|w| w.color_saturation_weight.is_some()),
+                ),
+            ] {
+                if present {
+                    report(DynamicHdrWarning::NotAllowedInVersion { field });
+                }
+            }
+        }
     }
 
     fn decode_geometry(r: &mut BitReader<'_>) -> Result<WindowGeometry, DecodeError> {
@@ -444,11 +573,7 @@ impl Hdr10PlusMetadata {
         Ok(())
     }
 
-    fn decode_tone_mapping(
-        r: &mut BitReader<'_>,
-        application_version: u8,
-        push_warning: &mut impl FnMut(DynamicHdrWarning),
-    ) -> Result<ToneMapping, DecodeError> {
+    fn decode_tone_mapping(r: &mut BitReader<'_>) -> Result<ToneMapping, DecodeError> {
         let knee_point = KneePoint {
             x: r.read_u16(KNEE_BITS)?,
             y: r.read_u16(KNEE_BITS)?,
@@ -457,12 +582,6 @@ impl Hdr10PlusMetadata {
             count: r.read_u8(ANCHOR_COUNT_BITS)?,
             ..Default::default()
         };
-        if application_version == VERSION_1 && anchors.count > ANCHORS_IN_VERSION_1 {
-            push_warning(DynamicHdrWarning::ValueOutOfRange {
-                field: "bezier_curve_anchors.count",
-                value: anchors.count.into(),
-            });
-        }
         for anchor in anchors.anchors.iter_mut().take(usize::from(anchors.count)) {
             *anchor = r.read_u16(ANCHOR_BITS)?;
         }
@@ -515,30 +634,32 @@ impl Hdr10PlusMetadata {
     ///
     /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
     /// value that cannot be written, among them window geometry or a saturation weight
-    /// where the layout has no place for it, and [`EncodeError::BufferTooSmall`] when
-    /// `out` cannot hold the metadata. Nothing is written then.
+    /// where the layout has no place for it and, unless the options allow it, whatever
+    /// `decode` would warn about as outside the standard; and
+    /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
+    /// written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
-        self.encode_with(Hdr10PlusLayout::default(), out)
+        self.encode_with(Hdr10PlusOptions::default(), out)
     }
 
-    /// [`encode`](Self::encode), in the given layout.
+    /// [`encode`](Self::encode), with the given options.
     ///
     /// # Errors
     ///
     /// As [`encode`](Self::encode).
     pub fn encode_with(
         &self,
-        layout: Hdr10PlusLayout,
+        options: Hdr10PlusOptions,
         out: &mut [u8],
     ) -> Result<usize, EncodeError> {
-        copy_metadata(self.encode_buffer(layout)?, out)
+        copy_metadata(self.encode_buffer(options)?, out)
     }
 
     /// The encoded bytes as `(buffer, length)`, or the first reason the value cannot be
     /// written.
     pub(crate) fn encode_buffer(
         &self,
-        layout: Hdr10PlusLayout,
+        options: Hdr10PlusOptions,
     ) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
@@ -558,7 +679,7 @@ impl Hdr10PlusMetadata {
         w.require_empty("windows", unused);
         w.write_u8(self.windows.count, WINDOW_COUNT_BITS);
         for (i, window) in windows.iter().enumerate() {
-            let placed = layout.has_geometry(i, self.application_version);
+            let placed = options.has_geometry(i, self.application_version);
             if window.geometry.is_some() != placed {
                 w.reject("windows.geometry");
             }
@@ -589,9 +710,9 @@ impl Hdr10PlusMetadata {
         for (i, window) in windows.iter().enumerate() {
             w.write_bool(window.tone_mapping.is_some());
             if let Some(ref tone_mapping) = window.tone_mapping {
-                Self::encode_tone_mapping(&mut w, tone_mapping, self.application_version);
+                Self::encode_tone_mapping(&mut w, tone_mapping);
             }
-            match layout.saturation_weight {
+            match options.saturation_weight {
                 SaturationWeightLayout::PerWindow => {
                     Self::encode_saturation_weight(&mut w, window.color_saturation_weight);
                 }
@@ -602,8 +723,13 @@ impl Hdr10PlusMetadata {
                 }
             }
         }
-        if layout.saturation_weight == SaturationWeightLayout::PerMessage {
+        if options.saturation_weight == SaturationWeightLayout::PerMessage {
             Self::encode_saturation_weight(&mut w, windows[0].color_saturation_weight);
+        }
+
+        // Last, so that what cannot be written at all is reported first.
+        if options.limits == ValueLimits::Standard {
+            self.check_limits(&mut |warning| w.reject(warning.field()));
         }
 
         match w.error {
@@ -665,13 +791,10 @@ impl Hdr10PlusMetadata {
         );
     }
 
-    fn encode_tone_mapping(w: &mut BitWriter, tone_mapping: &ToneMapping, application_version: u8) {
+    fn encode_tone_mapping(w: &mut BitWriter, tone_mapping: &ToneMapping) {
         w.write_field("knee_point.x", tone_mapping.knee_point.x.into(), KNEE_BITS);
         w.write_field("knee_point.y", tone_mapping.knee_point.y.into(), KNEE_BITS);
         let anchors = &tone_mapping.bezier_curve_anchors;
-        if application_version == VERSION_1 && anchors.count > ANCHORS_IN_VERSION_1 {
-            w.reject("bezier_curve_anchors.count");
-        }
         let count = w.write_count(
             "bezier_curve_anchors.count",
             anchors.count,

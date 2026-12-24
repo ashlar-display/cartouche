@@ -6,7 +6,7 @@
 pub use crate::dynamic_hdr::hdr10plus::{
     ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, HDR10PLUS_APPLICATION_IDENTIFIER,
     HDR10PLUS_COUNTRY_CODE, HDR10PLUS_PROVIDER_CODE, HDR10PLUS_PROVIDER_ORIENTED_CODE,
-    Hdr10PlusLayout, Hdr10PlusMetadata, Hdr10PlusWindow, Hdr10PlusWindows, KneePoint,
+    Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusWindow, Hdr10PlusWindows, KneePoint,
     SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
@@ -248,6 +248,20 @@ mod hdr10plus;
 mod slhdr_gamut;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use crate::dynamic_hdr::slhdr::SlHdrExtension;
+/// Which values `encode` refuses, beyond what a field's width holds. `decode` warns about
+/// the standard's ranges either way.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ValueLimits {
+    /// What the format's standard allows.
+    #[default]
+    Standard,
+    /// Anything its field holds: for passing on content that breaks the standard's ranges,
+    /// as some senders' does.
+    FieldWidths,
+}
+
 pub use crate::dynamic_hdr::slhdr_gamut::{
     MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
     SlHdrSaturationRatios,
