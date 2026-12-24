@@ -370,13 +370,43 @@ impl DynamicHdrInfoFrame {
             payload: alloc::vec::Vec::new(),
         });
 
+        // What arrived against what was declared. Warned before the packets are read, whose
+        // warnings could otherwise use up the capacity a build without `alloc` has.
+        let declared = usize::from(total_bytes);
+        // Every byte the chunks carry, kept or not.
+        let mut received = 0usize;
+        for packet in packets {
+            let frag = DynamicHdrFragment::decode(packet)?;
+            received = received.saturating_add(usize::from(frag.value.chunk_len));
+        }
+        let received_bytes = u16::try_from(received).unwrap_or(u16::MAX);
+        if received < declared {
+            match options.short {
+                ShortSequence::Refuse => {
+                    return Err(DecodeError::IncompleteSequence {
+                        expected: total_bytes,
+                        received: received_bytes,
+                    });
+                }
+                ShortSequence::Accept => {
+                    decoded.push_warning(DynamicHdrWarning::BytesShortOfTotal {
+                        expected: total_bytes,
+                        received: received_bytes,
+                    });
+                }
+            }
+        }
+        if received > declared {
+            decoded.push_warning(DynamicHdrWarning::BytesBeyondTotal {
+                expected: total_bytes,
+                received: received_bytes,
+            });
+        }
+
         // Accumulate metadata bytes from all packets into a fixed-size stack
         // buffer. MAX_DYNAMIC_HDR_PAYLOAD is sized for the worst-case payload.
         let mut payload_buf = [0u8; MAX_DYNAMIC_HDR_PAYLOAD];
         let mut payload_len = 0usize;
-        // Every byte the chunks carry, kept or not.
-        let mut received = 0usize;
-        let declared = usize::from(total_bytes);
 
         for (i, packet) in packets.iter().enumerate() {
             let frag = DynamicHdrFragment::decode(packet)?;
@@ -409,7 +439,6 @@ impl DynamicHdrInfoFrame {
 
             // Chunk accumulation.
             let chunk = &frag.value.chunk[..frag.value.chunk_len as usize];
-            received = received.saturating_add(chunk.len());
             let keep = match options.excess {
                 ExcessBytes::Keep => chunk.len(),
                 ExcessBytes::Discard => chunk.len().min(declared.saturating_sub(payload_len)),
@@ -421,31 +450,6 @@ impl DynamicHdrInfoFrame {
             }
             payload_buf[payload_len..new_len].copy_from_slice(&chunk[..keep]);
             payload_len = new_len;
-        }
-
-        // What arrived against what was declared.
-        let received_bytes = u16::try_from(received).unwrap_or(u16::MAX);
-        if received < declared {
-            match options.short {
-                ShortSequence::Refuse => {
-                    return Err(DecodeError::IncompleteSequence {
-                        expected: total_bytes,
-                        received: received_bytes,
-                    });
-                }
-                ShortSequence::Accept => {
-                    decoded.push_warning(DynamicHdrWarning::BytesShortOfTotal {
-                        expected: total_bytes,
-                        received: received_bytes,
-                    });
-                }
-            }
-        }
-        if received > declared {
-            decoded.push_warning(DynamicHdrWarning::BytesBeyondTotal {
-                expected: total_bytes,
-                received: received_bytes,
-            });
         }
 
         let payload = &payload_buf[..payload_len];

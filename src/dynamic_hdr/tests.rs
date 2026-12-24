@@ -2408,3 +2408,22 @@ fn discarded_bytes_are_not_kept() {
         }
     );
 }
+
+/// A build without `alloc` keeps 8 warnings: the length's comes before the packets'.
+#[test]
+fn the_length_warnings_are_not_crowded_out() {
+    let mut packets = [make_packet(9, 1000, 0x42, &[1; 23]); 10];
+    for packet in &mut packets {
+        packet[3] ^= 1;
+    }
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+    assert!(
+        decoded
+            .iter_warnings()
+            .any(|w| matches!(w, DynamicHdrWarning::BytesShortOfTotal { .. }))
+    );
+}
