@@ -179,7 +179,7 @@ impl core::fmt::Display for EmpAssemblyError {
             Self::Unfinished { length, received } => {
                 write!(f, "no last packet, after {received} of {length} bytes")
             }
-            Self::DroppedSets { count } => write!(f, "{count} sets were dropped"),
+            Self::DroppedSets { count } => write!(f, "sets dropped: {count}"),
         }
     }
 }

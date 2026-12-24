@@ -120,7 +120,7 @@ fn each_assembly_error_says_what_is_wrong() {
         ),
         (
             EmpAssemblyError::DroppedSets { count: 2 },
-            "2 sets were dropped",
+            "sets dropped: 2",
         ),
     ] {
         says(&error, expected);
