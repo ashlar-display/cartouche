@@ -934,7 +934,7 @@ impl Hdr10PlusMetadata {
             self.check_limits(options.rules, &mut reject);
         }
 
-        match w.error {
+        match w.refusal() {
             Some(error) => Err(error),
             None => Ok(w.finish()),
         }

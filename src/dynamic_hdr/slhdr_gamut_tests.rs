@@ -506,3 +506,21 @@ fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
         ]
     );
 }
+
+/// What cannot be written is reported first, though the mode is written before it.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn a_field_too_wide_is_reported_before_an_undefined_mode() {
+    let mut metadata = with_block(SlHdrGamutMapping::Mode(10));
+    let body = metadata.body.as_mut().unwrap();
+    body.extension = Some(crate::dynamic_hdr::SlHdrExtension {
+        extension_6bits: 0xFF,
+        data: Default::default(),
+    });
+    assert_eq!(
+        metadata.encode(&mut [0; MAX_METADATA_LEN]),
+        Err(EncodeError::FieldOutOfRange {
+            field: "extension_6bits"
+        })
+    );
+}

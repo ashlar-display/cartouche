@@ -878,7 +878,6 @@ impl SlHdrMetadata {
             Self::encode_body(&mut w, body, idc, options);
         }
 
-        // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
             let mut reject = |warning: DynamicHdrWarning| {
                 w.refuse_outside(warning.field(), warning.value(), None);
@@ -893,7 +892,7 @@ impl SlHdrMetadata {
             self.check_limits(options.rules, &mut reject);
         }
 
-        match w.error {
+        match w.refusal() {
             Some(error) => Err(error),
             None => Ok(w.finish()),
         }

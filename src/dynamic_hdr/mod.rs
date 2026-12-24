@@ -144,6 +144,9 @@ struct BitWriter {
     bit_pos: u8,
     /// The first reason the value being written cannot be.
     error: Option<EncodeError>,
+    /// The first thing in it that the standard or a rule does not allow. Kept apart, so that
+    /// what cannot be written at all is reported first, wherever each is found.
+    outside: Option<EncodeError>,
 }
 
 impl BitWriter {
@@ -153,6 +156,7 @@ impl BitWriter {
             byte_pos: 0,
             bit_pos: 0,
             error: None,
+            outside: None,
         }
     }
 
@@ -165,11 +169,16 @@ impl BitWriter {
     /// Record that `field` can be written, and that the standard or a rule does not allow
     /// what it holds.
     fn refuse_outside(&mut self, field: &'static str, value: Option<u32>, window: Option<u8>) {
-        self.error.get_or_insert(EncodeError::OutsideStandard {
+        self.outside.get_or_insert(EncodeError::OutsideStandard {
             field,
             value,
             window,
         });
+    }
+
+    /// Why the value is not written, if it is not.
+    fn refusal(&mut self) -> Option<EncodeError> {
+        self.error.take().or_else(|| self.outside.take())
     }
 
     /// Reject a table with anything but default entries in `rest`, the part its count
