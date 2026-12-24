@@ -14,10 +14,12 @@
 
 Encoding and decoding for HDMI InfoFrames.
 
-cartouche encodes and decodes HDMI 2.1 InfoFrames. All five HDMI 2.1 InfoFrame types are
-fully supported: AVI, Audio, HDR Static Metadata, HDMI Forum Vendor-Specific, and Dynamic
-HDR (HDR10+ and SL-HDR). It is a pure encoding/decoding library with no I/O and no
-allocation requirement.
+cartouche encodes and decodes HDMI InfoFrames: AVI, Audio, HDR Static Metadata, Source
+Product Description, the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames, and Dynamic HDR
+(HDR10+ and SL-HDR). It also reads and writes the other data island packets that describe or
+control the stream: General Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, and
+gamut metadata. It is a pure encoding/decoding library with no I/O and no allocation
+requirement.
 
 InfoFrames are the auxiliary metadata packets transmitted in the data island periods of an
 HDMI signal. The AVI InfoFrame signals color space and colorimetry; the HDR InfoFrames
@@ -96,6 +98,8 @@ match decode(&packet)?.value {
     InfoFramePacket::Avi(f)          => { /* f: AviInfoFrame */ }
     InfoFramePacket::Audio(f)        => { /* f: AudioInfoFrame */ }
     InfoFramePacket::HdrStatic(f)    => { /* f: HdrStaticInfoFrame */ }
+    InfoFramePacket::Spd(f)          => { /* f: SpdInfoFrame */ }
+    InfoFramePacket::HdmiVsi(f)      => { /* f: HdmiVsi */ }
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
     InfoFramePacket::DynamicHdrFragment(frag) => { /* accumulate sequence */ }
     InfoFramePacket::Unknown { packet }  => { /* unrecognised: packet[0] is its type */ }
@@ -119,9 +123,9 @@ flowchart LR
 
 ## Why cartouche
 
-**Complete coverage.** All five HDMI 2.1 InfoFrame type codes are fully encoded and
-decoded: AVI, Audio, HDR Static, HDMI Forum VSI, and Dynamic HDR (HDR10+ and SL-HDR
-metadata structs included).
+**Complete coverage.** Every InfoFrame and packet listed above is both encoded and decoded,
+HDR10+ and SL-HDR metadata included. Where public sources do not settle what bytes mean,
+they are carried as they are.
 
 **Typed fields, not raw bytes.** Color spaces are enums, not integers. VICs are 7-bit
 wire values; out-of-range values produce an encode warning rather than being silently
@@ -129,14 +133,15 @@ truncated. Raw bytes appear only in `Unknown` variants, where they are preserved
 because the type is not understood.
 
 **Warnings without data loss.** Anomalous values (bad checksum, reserved field,
-out-of-range value) produce a warning, not an error. On decode the warning is attached to
+out-of-range value) produce a warning rather than an error. On decode the warning is attached to
 the returned frame; on encode it is attached to the returned `Decoded`. The caller
-receives the data and the warning; nothing is silently discarded. Truncation is the
-only hard error.
+receives the data and the warning; nothing is silently discarded. Decoding fails only
+where no frame can be made of the bytes: a length or version that cannot be read, or an
+incomplete Dynamic HDR sequence.
 
 **Dynamic HDR is first-class.** The `IntoPackets` abstraction and the decode API are
 designed for both single-packet and multi-packet (Dynamic HDR) frame types from the
-start. For the four traditional types the transmission loop is already uniform:
+start. For the single-packet types the transmission loop is already uniform:
 
 ```rust
 # use cartouche::encode::IntoPackets;

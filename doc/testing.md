@@ -116,8 +116,9 @@ values.
 
 The test suite reflects that balance:
 
-- For a single packet `DecodeError::Truncated` is the only hard failure; everything else
-  returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
+- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD and
+  HDMI 1.4 Vendor-Specific InfoFrames, another version or a length too short for the
+  content; everything else returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
   frame can be made of it.
 - Round-trip tests cover every field variant to confirm that no information is lost or
   corrupted in the encode/decode cycle.

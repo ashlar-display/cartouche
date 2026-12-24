@@ -1,8 +1,10 @@
 //! Encoding and decoding for HDMI InfoFrames.
 //!
-//! `cartouche` encodes and decodes the five HDMI 2.1 InfoFrame types: AVI, Audio,
-//! HDR Static Metadata, HDMI Forum Vendor-Specific, and Dynamic HDR. It is a pure
-//! encoding/decoding library with no I/O and no allocation requirement.
+//! `cartouche` encodes and decodes HDMI InfoFrames (AVI, Audio, HDR Static Metadata, Source
+//! Product Description, the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames, and Dynamic
+//! HDR) and the other data island packets that describe or control the stream
+//! ([`data_island`]). It is a pure encoding/decoding library with no I/O and no allocation
+//! requirement.
 //!
 //! # Features
 //!

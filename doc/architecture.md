@@ -26,8 +26,9 @@ InfoFrames from a configuration and validates frames against it with the same ru
 
 cartouche covers:
 
-- all five HDMI 2.1 InfoFrame types: AVI, Audio, HDR Static Metadata, HDMI Forum
-  Vendor-Specific, and Dynamic HDR,
+- the AVI, Audio, HDR Static Metadata, Source Product Description, HDMI 1.4 and HDMI Forum
+  Vendor-Specific, and Dynamic HDR InfoFrames,
+- the other data island packets ([data-island.md](data-island.md)),
 - encoding every type to its wire packet representation,
 - decoding every type from wire packet bytes,
 - a unified `IntoPackets` encoding interface that works for both single-packet and
@@ -190,6 +191,8 @@ pub enum InfoFrame {
     Avi(AviInfoFrame),
     Audio(AudioInfoFrame),
     HdrStatic(HdrStaticInfoFrame),
+    Spd(SpdInfoFrame),
+    HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
     DynamicHdr(DynamicHdrInfoFrame),
     Unknown { packet: [u8; 31] },
@@ -215,6 +218,9 @@ pub enum InfoFramePacket {
     Avi(AviInfoFrame),
     Audio(AudioInfoFrame),
     HdrStatic(HdrStaticInfoFrame),
+    Spd(SpdInfoFrame),
+    AmdFreeSync { packet: [u8; 31] },
+    HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
     DynamicHdrFragment(DynamicHdrFragment),
     Unknown { packet: [u8; 31] },
@@ -285,7 +291,8 @@ input buffer is always exactly `[u8; 31]`, truncation is not a buffer-overrun ch
 it is a validity check on the `length` field itself: if `length > 27` (the maximum
 payload capacity of a 31-byte packet) the packet cannot be decoded. For a single packet
 this is the one hard error, `DecodeError::Truncated { claimed: u8 }`, and all other
-anomalies are warnings. Assembling a Dynamic HDR sequence has errors of its own
+anomalies are warnings; an SPD or HDMI 1.4 Vendor-Specific InfoFrame of another version, or
+too short for its content, is also an error. Assembling a Dynamic HDR sequence has errors of its own
 ([dynamic-hdr.md](dynamic-hdr.md#errors)).
 
 ### Warning types
@@ -486,8 +493,8 @@ encoding or decoding behaviour.
 
 ## Design Principles
 
-- **Complete coverage.** All five InfoFrame types are implemented. Every field specified
-  in the standard is represented. No field is omitted because it seems niche or unlikely
+- **Complete coverage.** Every field of an InfoFrame or packet that public sources document
+  is represented, and bytes they do not explain are carried as they are. No field is omitted because it seems niche or unlikely
   to be needed. What is relevant to the caller is the caller's decision, not cartouche's.
 - **Typed fields, not raw bytes.** Every InfoFrame field is a named, typed Rust value.
   Color spaces are enums, not integers. VICs are 7-bit wire values; out-of-range values
