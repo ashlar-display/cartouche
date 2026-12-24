@@ -248,3 +248,43 @@ fn the_largest_value_of_each_field_is_sent() {
     };
     assert_eq!(vtem.to_bytes(), Ok([0x00, 0, 0xFB, 0xFF]));
 }
+
+/// A video timing packet on its own, with these bytes from PB0.
+fn lone(bytes: &[u8]) -> EmpPacket {
+    let mut body = [0u8; 28];
+    body[..bytes.len()].copy_from_slice(bytes);
+    EmpPacket {
+        first: true,
+        last: true,
+        sequence_index: 0,
+        body,
+    }
+}
+
+fn packet_warnings(packet: &EmpPacket, expected: &[EmpWarning]) {
+    let decoded = Vtem::decode_packet(packet).unwrap().unwrap();
+    assert!(
+        decoded.iter_warnings().eq(expected),
+        "{:?}",
+        decoded.iter_warnings().next()
+    );
+}
+
+#[test]
+fn a_packets_reserved_bits_and_trailing_bytes_are_warned() {
+    let packet = lone(&[0x05, 0xFF, 1, 0, 1, 0, 4, 0x01, 8, 0, 120, 0xAA]);
+    packet_warnings(
+        &packet,
+        &[
+            EmpWarning::DataAfterLength,
+            EmpWarning::ReservedBitsSet { byte: 3, bits: 1 },
+            EmpWarning::ReservedBitsSet {
+                byte: 4,
+                bits: 0xFF,
+            },
+        ],
+    );
+    // With a longer length the bytes are data.
+    let longer = lone(&[0x04, 0, 1, 0, 1, 0, 5, 0x01, 8, 0, 120, 0xAA]);
+    packet_warnings(&longer, &[EmpWarning::LongerThanContent { length: 5 }]);
+}

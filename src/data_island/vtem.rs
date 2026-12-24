@@ -1,7 +1,7 @@
 //! The video timing set: variable refresh rate (VRR) and quick media switching (QMS).
 
-use super::emp_set::{DATA_SET_LENGTH, FIRST_DATA};
-use super::{EmpPacket, EmpSetHeader};
+use super::emp_set::{DATA_SET_LENGTH, FIRST_DATA, ORGANIZATION_ID_RESERVED, PB0_RESERVED};
+use super::{BODY_START, EmpPacket, EmpSetHeader};
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::{DecodeError, EncodeError};
@@ -269,6 +269,23 @@ impl Vtem {
         let mut decoded = decoded.wrap(|value| (header, value), |warning| warning);
         if length > DATA_LEN {
             decoded.push_warning(EmpWarning::LongerThanContent { length });
+        }
+        // The base timing is expected past a length of 0; nothing else is.
+        if data
+            .iter()
+            .skip(length.max(DATA_LEN))
+            .any(|&byte| byte != 0)
+        {
+            decoded.push_warning(EmpWarning::DataAfterLength);
+        }
+        for (index, mask) in [PB0_RESERVED, ORGANIZATION_ID_RESERVED] {
+            let bits = bytes[index] & mask;
+            if bits != 0 {
+                decoded.push_warning(EmpWarning::ReservedBitsSet {
+                    byte: (BODY_START + index) as u8,
+                    bits,
+                });
+            }
         }
         Ok(Some(decoded))
     }
