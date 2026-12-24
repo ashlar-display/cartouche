@@ -7,6 +7,26 @@ const CHANNEL_COUNTS: core::ops::RangeInclusive<u8> = 2..=8;
 // Xilinx/embeddedsw 5aebf0de .../v_hdmi_common/src/xv_hdmic.c:1186-1210,
 // NVIDIA/open-gpu-kernel-modules a4b95f6a src/common/modeset/timing/nvtiming.h:3533-3606,
 // openharmony/device_soc_hisilicon 1ee91262 .../hdmi/src/mkp/drv_hdmi_infoframe.c:250-262.
+/// Where PB1 to PB5 are in the packet.
+const PB1: usize = 4;
+const PB2: usize = 5;
+const PB3: usize = 6;
+const PB4: usize = 7;
+const PB5: usize = 8;
+/// The channel count less one, the low bits of PB1.
+const CHANNEL_COUNT: u8 = 0x07;
+/// Where the sample frequency starts in PB2, and its width.
+const SAMPLE_FREQ_SHIFT: u8 = 2;
+const SAMPLE_FREQ: u8 = 0x07;
+/// The sample size, the low bits of PB2.
+const SAMPLE_SIZE: u8 = 0x03;
+/// The reserved bits of PB2 and of PB3.
+const PB2_RESERVED_BITS: [u8; 3] = [5, 6, 7];
+const PB3_RESERVED_BITS: [u8; 3] = [5, 6, 7];
+/// Downmix inhibit, in PB5.
+const DOWNMIX_INHIBIT: u8 = 0x80;
+/// The one reserved bit of PB5.
+const PB5_RESERVED_BIT: u8 = 2;
 /// Where the coding type starts in PB1.
 const CODING_TYPE_SHIFT: u8 = 4;
 /// The one reserved bit of PB1, between the coding type and the channel count.
@@ -164,6 +184,7 @@ pub struct AudioInfoFrame {
     pub downmix_inhibit: bool,
 }
 
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
@@ -228,15 +249,15 @@ impl AudioInfoFrame {
         }
 
         // PB1 (byte 4): bits[7:4] = CT, bit[3] reserved, bits[2:0] = CC
-        let pb1 = packet[4];
+        let pb1 = packet[PB1];
         if pb1 & (1 << PB1_RESERVED_BIT) != 0 {
             decoded.push_warning(AudioWarning::ReservedFieldNonZero {
-                byte: 4,
+                byte: PB1 as u8,
                 bit: PB1_RESERVED_BIT,
             });
         }
         let ct = pb1 >> CODING_TYPE_SHIFT;
-        let cc = pb1 & 0x07;
+        let cc = pb1 & CHANNEL_COUNT;
 
         decoded.value.coding_type = match ct {
             0 => AudioCodingType::ReferToStream,
@@ -264,14 +285,17 @@ impl AudioInfoFrame {
         };
 
         // PB2 (byte 5): bits[7:5] reserved, bits[4:2] = SF, bits[1:0] = SS
-        let pb2 = packet[5];
-        for bit in [5u8, 6, 7] {
+        let pb2 = packet[PB2];
+        for bit in PB2_RESERVED_BITS {
             if pb2 & (1 << bit) != 0 {
-                decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 5, bit });
+                decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                    byte: PB2 as u8,
+                    bit,
+                });
             }
         }
-        let sf = (pb2 >> 2) & 0x07;
-        let ss = pb2 & 0x03;
+        let sf = (pb2 >> SAMPLE_FREQ_SHIFT) & SAMPLE_FREQ;
+        let ss = pb2 & SAMPLE_SIZE;
 
         decoded.value.sample_freq = match sf {
             0 => SampleFrequency::ReferToStream,
@@ -294,23 +318,29 @@ impl AudioInfoFrame {
         };
 
         // PB3 (byte 6): bits[7:5] reserved, bits[4:0] = CXT
-        let pb3 = packet[6];
-        for bit in [5u8, 6, 7] {
+        let pb3 = packet[PB3];
+        for bit in PB3_RESERVED_BITS {
             if pb3 & (1 << bit) != 0 {
-                decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 6, bit });
+                decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                    byte: PB3 as u8,
+                    bit,
+                });
             }
         }
         decoded.value.coding_ext = pb3 & MAX_CODING_EXT;
 
         // PB4 (byte 7): channel allocation
-        decoded.value.channel_allocation = packet[7];
+        decoded.value.channel_allocation = packet[PB4];
 
         // PB5 (byte 8): bit[7] = DM_INH, bits[6:3] = LSV, bit[2] reserved, bits[1:0] = LFEPBL
-        let pb5 = packet[8];
-        if pb5 & 0x04 != 0 {
-            decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 8, bit: 2 });
+        let pb5 = packet[PB5];
+        if pb5 & (1 << PB5_RESERVED_BIT) != 0 {
+            decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                byte: PB5 as u8,
+                bit: PB5_RESERVED_BIT,
+            });
         }
-        decoded.value.downmix_inhibit = pb5 & 0x80 != 0;
+        decoded.value.downmix_inhibit = pb5 & DOWNMIX_INHIBIT != 0;
         decoded.value.level_shift = (pb5 >> LEVEL_SHIFT_SHIFT) & MAX_LEVEL_SHIFT;
         let lfe = pb5 & LFE_LEVEL;
         decoded.value.lfe_playback_level = match lfe {
@@ -412,26 +442,20 @@ impl IntoPackets for AudioInfoFrame {
             LfePlaybackLevel::Plus10Db => 2,
         };
 
-        // Build the 30 bytes that feed into checksum computation:
-        // [type, version, length, PB1..PB27].
-        let mut hp = [0u8; 30];
-        hp[0] = 0x84; // type code
-        hp[1] = 0x01; // version
-        hp[2] = 0x0A; // length = 10
-        hp[3] = (ct << CODING_TYPE_SHIFT) + cc; // PB1
-        hp[4] = (sf << 2) + ss; // PB2: the fields do not overlap
-        hp[5] = self.coding_ext; // PB3
-        hp[6] = self.channel_allocation; // PB4
-        // PB5: the three fields do not overlap.
-        hp[7] = ((self.downmix_inhibit as u8) << 7) + (self.level_shift << LEVEL_SHIFT_SHIFT) + lfe;
-        // PB6–PB10 (hp[8]–hp[12]) are reserved; already zero.
-
-        let checksum = crate::checksum::compute_checksum(&hp);
-
         let mut packet = [0u8; 31];
-        packet[..3].copy_from_slice(&hp[..3]); // type, version, length
-        packet[3] = checksum;
-        packet[4..].copy_from_slice(&hp[3..]); // PB1..PB27
+        packet[0] = type_code::AUDIO;
+        packet[1] = VERSION;
+        packet[2] = LENGTH;
+        // The fields of a byte do not overlap. PB6 on is reserved and stays zero.
+        packet[PB1] = (ct << CODING_TYPE_SHIFT) + cc;
+        packet[PB2] = (sf << SAMPLE_FREQ_SHIFT) + ss;
+        packet[PB3] = self.coding_ext;
+        packet[PB4] = self.channel_allocation;
+        packet[PB5] = (self.level_shift << LEVEL_SHIFT_SHIFT) + lfe;
+        if self.downmix_inhibit {
+            packet[PB5] += DOWNMIX_INHIBIT;
+        }
+        packet[3] = crate::checksum::expected_checksum(&packet);
 
         Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }
