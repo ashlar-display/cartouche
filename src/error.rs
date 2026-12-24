@@ -2,7 +2,8 @@
 ///
 /// [`into_packets`](crate::encode::IntoPackets::into_packets) returns it in place of
 /// packets: nothing is sent rather than something other than the value.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+// Serialize only, as the warning types: the field names are `&'static str`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
