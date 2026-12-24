@@ -38,9 +38,6 @@ cartouche covers:
 - checksum computation on encode and verification on decode,
 - an `InfoFrame` top-level enum covering all known types and an `Unknown` catch-all.
 
-Planned (see [`roadmap.md`](roadmap.md)): the scope widens from InfoFrames to the data
-island packets that describe or control the stream, and `Unknown` keeps every byte.
-
 The following are out of scope:
 
 - **Building InfoFrames from a configuration, and validating them against it** — a planned
@@ -222,13 +219,15 @@ pub enum InfoFramePacket {
     AmdFreeSync { packet: [u8; 31] },
     HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
+    DolbyVisionVsif { packet: [u8; 31] },
     DynamicHdrFragment(DynamicHdrFragment),
     Unknown { packet: [u8; 31] },
 }
 ```
 
-For all single-packet types the variant holds the fully decoded frame, identical to
-what the per-type `decode` method returns. For Dynamic HDR, the variant holds a
+`AmdFreeSync` and `DolbyVisionVsif` name frames that are recognised and not read, and hold
+the whole packet. The other single-packet variants hold the fully decoded frame, identical
+to what the per-type `decode` method returns. For Dynamic HDR, the variant holds a
 `DynamicHdrFragment` — a single packet's worth of metadata — because a full
 `DynamicHdrInfoFrame` cannot be assembled from one packet.
 
@@ -273,8 +272,8 @@ field; the byte is always derived, never round-tripped from user data.
 ### Unknown type codes
 
 A packet whose type code does not correspond to a known InfoFrame type decodes to
-`InfoFrame::Unknown`. The type code, version, and raw payload bytes are preserved. The
-checksum is still verified and a warning attached if it fails.
+`InfoFramePacket::Unknown`, which holds all 31 bytes. Nothing in it is read, so no checksum
+is verified and no warning attached.
 
 ### Out-of-range field values
 
@@ -504,8 +503,8 @@ encoding or decoding behaviour.
 - **Warnings without data loss.** Anomalous input (bad checksum, reserved field,
   out-of-range value) produces a warning, not an error. On decode the warning is attached
   to the returned frame; on encode it is attached to the returned `Decoded`. The caller
-  receives the data and the warning; nothing is silently discarded. Truncation is the
-  only hard error.
+  receives the data and the warning. The hard errors are a packet no frame can be made of:
+  a length or version that cannot be read.
 - **Checksum is a wire detail.** The checksum byte is computed from the rest of the
   frame on encode and verified on decode. It is not a field in the typed struct; callers
   do not set or read it. It is always correct on encode; a mismatch on decode is reported
