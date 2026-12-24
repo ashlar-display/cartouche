@@ -62,3 +62,8 @@ pub use decode::decode;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+// The same for the collector in the Dynamic HDR document.
+#[cfg(all(doctest, any(feature = "alloc", feature = "std")))]
+#[doc = include_str!("../doc/dynamic-hdr.md")]
+struct DynamicHdrDoctests;

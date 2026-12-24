@@ -29,34 +29,54 @@ fragments reaches `total_bytes`. Once complete, pass the raw `[u8; 31]` packets 
 
 ## Decoding
 
+Collect the packets in order, starting again at each `seq_num` 0, so that a lost packet
+drops its sequence and the next one is not mixed into it. Take `total_bytes` from a packet
+whose checksum verifies, as `decode_sequence` does.
+
 ```rust
-use cartouche::{decode, dynamic_hdr::DynamicHdrInfoFrame};
+use cartouche::decode;
+use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::frame::InfoFramePacket;
+use cartouche::warn::{DynamicHdrWarning, Warning};
 
-// Accumulate raw packets until the sequence is complete.
-let mut raw_packets: Vec<[u8; 31]> = Vec::new();
-let mut total_bytes: Option<u16> = None;
-let mut chunk_sum: u16 = 0;
+#[derive(Default)]
+struct Collector {
+    packets: Vec<[u8; 31]>,
+    total_bytes: Option<u16>,
+    chunk_sum: usize,
+}
 
-for wire_packet in incoming {
-    let decoded = decode(&wire_packet)?;
-    if let InfoFramePacket::DynamicHdrFragment(frag) = decoded.value {
-        // The first packet's value: a later one that is garbled must not end collection.
-        let expected = *total_bytes.get_or_insert(frag.total_bytes);
-        chunk_sum += frag.chunk_len as u16;
-        raw_packets.push(wire_packet);
-        if chunk_sum >= expected {
-            break;
+impl Collector {
+    /// Takes one wire packet and returns the sequence it completes, if it completes one.
+    fn push(&mut self, wire_packet: [u8; 31]) -> Option<Vec<[u8; 31]>> {
+        let decoded = decode(&wire_packet).ok()?;
+        let InfoFramePacket::DynamicHdrFragment(frag) = &decoded.value else {
+            return None;
+        };
+        if frag.seq_num == 0 {
+            *self = Self::default();
+        } else if usize::from(frag.seq_num) != self.packets.len() {
+            // A packet is missing: wait for the next sequence.
+            *self = Self::default();
+            return None;
         }
+        let garbled = decoded.iter_warnings().any(|w| {
+            matches!(w, Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { .. }))
+        });
+        if !garbled {
+            self.total_bytes.get_or_insert(frag.total_bytes);
+        }
+        self.chunk_sum += usize::from(frag.chunk_len);
+        self.packets.push(wire_packet);
+        let complete = self.chunk_sum >= usize::from(self.total_bytes?);
+        complete.then(|| core::mem::take(self).packets)
     }
 }
 
-// Assemble the full frame.
-let frame = DynamicHdrInfoFrame::decode_sequence(&raw_packets)?;
-match frame.value {
-    DynamicHdrInfoFrame::Hdr10Plus(meta) => { /* ... */ }
-    DynamicHdrInfoFrame::SlHdr(meta)     => { /* ... */ }
-    DynamicHdrInfoFrame::Unknown { format_id, .. } => { /* ... */ }
+/// Feed each received packet to this; it returns a frame when one is complete.
+fn receive(collector: &mut Collector, wire_packet: [u8; 31]) -> Option<DynamicHdrInfoFrame> {
+    let packets = collector.push(wire_packet)?;
+    Some(DynamicHdrInfoFrame::decode_sequence(&packets).ok()?.value)
 }
 ```
 
@@ -88,7 +108,7 @@ implementation surveyed, so `decode_sequence_with` takes `SequenceOptions` to ch
 
 ## Encoding
 
-```rust
+```rust,ignore
 use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::encode::IntoPackets;
 
@@ -309,7 +329,7 @@ holds a non-default entry past its count, which would not be written.
 
 Each 31-byte Dynamic HDR packet has the following structure:
 
-```
+```text
 Byte  0:     type_code = 0x20
 Byte  1:     version   = 0x01
 Byte  2:     length    = 4 + chunk_len  (chunk_len ≤ 23; length > 27 is a DecodeError)
