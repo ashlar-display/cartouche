@@ -257,6 +257,9 @@ Warnings from fragment decoding and sequence assembly are returned on the
 (from HDR10+ or SL-HDR payload parsing) are forwarded; further warnings are silently
 dropped.
 
+The sequence's `format_id` and `total_bytes` are those of the first packet whose checksum
+verifies, or of the first packet if none does.
+
 | Variant                        | Meaning                                                                                  |
 |--------------------------------|------------------------------------------------------------------------------------------|
 | `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
@@ -265,8 +268,8 @@ dropped.
 | `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; all are kept. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
 | `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
-| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
-| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
+| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the sequence's. |
+| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the sequence's.   |
 
 A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
 packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that

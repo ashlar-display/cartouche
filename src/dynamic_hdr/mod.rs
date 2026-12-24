@@ -272,8 +272,8 @@ impl DynamicHdrInfoFrame {
     /// top-level [`decode`](crate::decode) function equals `total_bytes`, the
     /// sequence is complete and ready to pass here.
     ///
-    /// The format identifier is read from the first packet in the sequence
-    /// (byte 7, PB3). Unknown format identifiers produce
+    /// The format identifier (byte 7, PB3) and `total_bytes` are read from the first packet
+    /// whose checksum verifies, or from the first packet if none does. Unknown format identifiers produce
     /// [`DynamicHdrInfoFrame::Unknown`]; in bare `no_std` builds the raw
     /// payload bytes are not retained.
     ///
@@ -282,7 +282,7 @@ impl DynamicHdrInfoFrame {
     /// Returns [`DecodeError::Truncated`] if any packet in `packets` has
     /// `packet[2] > 27`, [`DecodeError::PayloadTooLong`] if the chunks add up to more
     /// than 2200 bytes, and [`DecodeError::IncompleteSequence`] if they add up to less than
-    /// the first packet's `total_bytes`.
+    /// `total_bytes`.
     ///
     /// # Warnings
     ///
@@ -298,9 +298,15 @@ impl DynamicHdrInfoFrame {
             return Err(DecodeError::EmptySequence);
         }
 
-        // Read sequence-level invariants from the first packet.
-        let format_id = packets[0][7];
-        let total_bytes = u16::from_le_bytes([packets[0][5], packets[0][6]]);
+        // Read sequence-level invariants from one header: the first packet whose checksum
+        // verifies, so that one corrupted header does not decide them. The first packet if
+        // none does.
+        let header = packets
+            .iter()
+            .find(|p| p.iter().fold(0u8, |sum, &b| sum.wrapping_add(b)) == 0)
+            .unwrap_or(&packets[0]);
+        let format_id = header[7];
+        let total_bytes = u16::from_le_bytes([header[5], header[6]]);
 
         let mut decoded = Decoded::new(DynamicHdrInfoFrame::Unknown {
             format_id,
@@ -326,22 +332,20 @@ impl DynamicHdrInfoFrame {
                     found: frag.value.seq_num,
                 });
             }
-            // Consistency against the first packet's invariants (skip i==0: trivially equal).
-            if i > 0 {
-                if frag.value.total_bytes != total_bytes {
-                    decoded.push_warning(DynamicHdrWarning::InconsistentTotalBytes {
-                        packet: i as u8,
-                        expected: total_bytes,
-                        found: frag.value.total_bytes,
-                    });
-                }
-                if frag.value.format_id != format_id {
-                    decoded.push_warning(DynamicHdrWarning::InconsistentFormatId {
-                        packet: i as u8,
-                        expected: format_id,
-                        found: frag.value.format_id,
-                    });
-                }
+            // Consistency against the sequence's invariants.
+            if frag.value.total_bytes != total_bytes {
+                decoded.push_warning(DynamicHdrWarning::InconsistentTotalBytes {
+                    packet: i as u8,
+                    expected: total_bytes,
+                    found: frag.value.total_bytes,
+                });
+            }
+            if frag.value.format_id != format_id {
+                decoded.push_warning(DynamicHdrWarning::InconsistentFormatId {
+                    packet: i as u8,
+                    expected: format_id,
+                    found: frag.value.format_id,
+                });
             }
 
             // Chunk accumulation.
@@ -355,7 +359,7 @@ impl DynamicHdrInfoFrame {
             payload_len = new_len;
         }
 
-        // What arrived against what the first packet declared.
+        // What arrived against what was declared.
         if payload_len < usize::from(total_bytes) {
             return Err(DecodeError::IncompleteSequence {
                 expected: total_bytes,

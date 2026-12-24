@@ -163,7 +163,7 @@ pub enum DynamicHdrWarning {
     },
     /// The chunks of a sequence add up to more than its `total_bytes`. All are kept.
     BytesBeyondTotal {
-        /// The `total_bytes` the first packet declares.
+        /// The sequence's `total_bytes`.
         expected: u16,
         /// The bytes the chunks add up to.
         received: u16,
@@ -184,24 +184,26 @@ pub enum DynamicHdrWarning {
         /// The `seq_num` value found in the packet header.
         found: u8,
     },
-    /// A packet's `total_bytes` field differs from the first packet's value.
+    /// A packet's `total_bytes` field differs from the sequence's: that of the first
+    /// packet whose checksum verifies, or of the first packet if none does.
     ///
     /// `total_bytes` must be identical across all packets in a sequence.
     InconsistentTotalBytes {
         /// Zero-based index of the inconsistent packet.
         packet: u8,
-        /// The value declared in the first packet.
+        /// The sequence's value.
         expected: u16,
         /// The value found in this packet.
         found: u16,
     },
-    /// A packet's `format_id` field differs from the first packet's value.
+    /// A packet's `format_id` field differs from the sequence's, chosen as for
+    /// `total_bytes`.
     ///
     /// `format_id` must be identical across all packets in a sequence.
     InconsistentFormatId {
         /// Zero-based index of the inconsistent packet.
         packet: u8,
-        /// The value declared in the first packet.
+        /// The sequence's value.
         expected: u8,
         /// The value found in this packet.
         found: u8,

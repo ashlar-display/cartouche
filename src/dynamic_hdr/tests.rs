@@ -2325,3 +2325,19 @@ fn decode_sequence_longer_than_declared_is_warned() {
             received: 23,
         }));
 }
+
+/// A corrupted first header does not decide the sequence's length: the second packet's
+/// checksum verifies, so its `total_bytes` is used.
+#[test]
+fn decode_sequence_ignores_the_total_of_a_corrupted_header() {
+    let mut first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    first[6] ^= 0x01; // total_bytes 46 -> 302, checksum left as it was
+    let second = make_packet(1, 46, 0x7E, &[0xBBu8; 23]);
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::InconsistentTotalBytes {
+            packet: 0,
+            expected: 46,
+            found: 302,
+        }));
+}
