@@ -92,8 +92,9 @@ fn receive(collector: &mut Collector, wire_packet: [u8; 31]) -> Option<DynamicHd
 | `IncompleteSequence { expected, received }` | The chunks add up to less than `total_bytes`: a packet is missing or short, or the header `total_bytes` was read from is wrong. |
 | `MalformedPayload` | The HDR10+ or SL-HDR payload is too short or inconsistent to parse. |
 
-An error carries none of the warnings gathered before it; decode the packets one by one to
-see them.
+An error carries none of the warnings gathered before it. Decoding the packets one by one
+shows which checksums fail; compare their `seq_num`, `total_bytes` and `format_id` to find a
+missing or inconsistent one.
 
 ### Length that does not match
 
