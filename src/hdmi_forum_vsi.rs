@@ -28,9 +28,9 @@ const LENGTH_3D: u8 = 6;
 /// The longest an `InfoFrame` can be, PB1 to PB27.
 const MAX_LENGTH: u8 = 27;
 /// PB5: the 3D fields from PB6 are valid.
-const VALID_3D: u8 = 1 << 0;
+const VALID_3D: u8 = 0x01;
 /// PB5: Auto Low Latency Mode.
-const ALLM: u8 = 1 << 1;
+const ALLM: u8 = 0x02;
 /// PB5 bits that none of the senders writes.
 const PB5_RESERVED_BITS: [u8; 2] = [2, 3];
 /// Where the deep colour indication starts in PB5.
