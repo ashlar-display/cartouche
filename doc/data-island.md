@@ -14,7 +14,7 @@ unchanged.
 | `set_avmute`    | SB0 bit 0  | |
 | `clear_avmute`  | SB0 bit 4  | |
 | `color_depth`   | SB1 bits 0–3 | 0 not indicated, 4 = 24, 5 = 30, 6 = 36, 7 = 48 bits per pixel; other codes `Reserved`. |
-| `packing_phase` | SB1 bits 4–7 | 0 is phase 4, 1–3 are phases 1–3. |
+| `packing_phase` | SB1 bits 4–7 | 0 is phase 4, 1–3 are phases 1–3. Senders give 0 with no colour depth; another value is warned. |
 | `default_phase` | SB2 bit 0  | |
 
 SB0 to SB2 are the first three body bytes. The subpacket is sent four times; decoding reads

@@ -229,6 +229,12 @@ pub enum DynamicHdrWarning {
 pub enum GeneralControlWarning {
     /// Both `Set_AVMUTE` and `Clear_AVMUTE` are set.
     BothAvMuteFlags,
+    /// A packing phase is given while the colour depth is not indicated, with which
+    /// senders give 0.
+    PhaseWithoutDepth {
+        /// The packing phase.
+        phase: u8,
+    },
     /// A field contained a value with no meaning assigned here.
     UnknownEnumValue {
         /// Name of the field.

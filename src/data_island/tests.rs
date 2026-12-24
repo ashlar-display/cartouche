@@ -92,7 +92,7 @@ fn every_color_depth_code_survives() {
 #[test]
 fn packing_phases_past_3_are_kept_and_warned() {
     for phase in 0..16u8 {
-        let packet = repeated([0x03, 0, 0], [0, phase << 4, 0, 0, 0, 0, 0]);
+        let packet = repeated([0x03, 0, 0], [0, (phase << 4) | 5, 0, 0, 0, 0, 0]);
         let (value, decoded) = gcp(&packet);
         assert_eq!(value.packing_phase, phase);
         assert_eq!(
@@ -512,4 +512,20 @@ fn gamut_flags_are_off_when_only_their_bits_are_clear() {
         panic!("expected gamut metadata, got {:?}", decoded.value);
     };
     assert!(!value.next_field && !value.no_current_gbd);
+}
+
+#[test]
+fn a_phase_without_a_depth_is_warned_when_read_and_written() {
+    let warning = GeneralControlWarning::PhaseWithoutDepth { phase: 2 };
+    let packet = repeated([0x03, 0, 0], [0, 0x20, 0, 0, 0, 0, 0]);
+    let (value, decoded) = gcp(&packet);
+    assert!(warned(&decoded, warning.clone()));
+    assert_eq!(decoded.iter_warnings().count(), 1);
+    let encoded = value.into_packets().unwrap();
+    assert!(encoded.iter_warnings().eq([warning].iter()));
+    // With a depth, or without a phase, there is nothing to say.
+    for sb1 in [0x24u8, 0x00] {
+        let (_, decoded) = gcp(&repeated([0x03, 0, 0], [0, sb1, 0, 0, 0, 0, 0]));
+        assert!(decoded.iter_warnings().next().is_none());
+    }
 }

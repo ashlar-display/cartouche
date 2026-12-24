@@ -153,6 +153,11 @@ impl GeneralControl {
                 raw,
             });
         }
+        if self.color_depth == GcpColorDepth::NotIndicated && self.packing_phase != 0 {
+            out.push_warning(GeneralControlWarning::PhaseWithoutDepth {
+                phase: self.packing_phase,
+            });
+        }
         if self.packing_phase > LAST_PACKING_PHASE {
             out.push_warning(GeneralControlWarning::UnknownEnumValue {
                 field: "packing_phase",
