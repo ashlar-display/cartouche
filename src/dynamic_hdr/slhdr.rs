@@ -208,26 +208,26 @@ const MAX_CURVE_POINTS: u8 = 65;
 impl SlHdrBody {
     /// `limit` is told each value, and whether it is allowed.
     fn check_limits(&self, rules: SlHdrRules, limit: &mut dyn FnMut(&'static str, u32, bool)) {
-        if rules.target_of_100_and_0
-            && let Some(ref target) = self.target_picture_info
-        {
-            let maximum = target.max_luminance;
-            limit(
-                "target_picture_max_luminance",
-                maximum.into(),
-                maximum == AMLOGIC_TARGET_MAXIMUM,
-            );
-            let minimum = target.min_luminance;
-            limit("target_picture_min_luminance", minimum.into(), minimum == 0);
+        if rules.target_of_100_and_0 {
+            if let Some(ref target) = self.target_picture_info {
+                let maximum = target.max_luminance;
+                limit(
+                    "target_picture_max_luminance",
+                    maximum.into(),
+                    maximum == AMLOGIC_TARGET_MAXIMUM,
+                );
+                let minimum = target.min_luminance;
+                limit("target_picture_min_luminance", minimum.into(), minimum == 0);
+            }
         }
-        if rules.curves_of_65_points
-            && let SlHdrPayload::Mode1(ref mode1) = self.payload
-        {
-            for (field, count) in [
-                ("luminance_mapping.count", mode1.luminance_mapping.count),
-                ("colour_correction.count", mode1.colour_correction.count),
-            ] {
-                limit(field, count.into(), count == AMLOGIC_CURVE_POINTS);
+        if rules.curves_of_65_points {
+            if let SlHdrPayload::Mode1(ref mode1) = self.payload {
+                for (field, count) in [
+                    ("luminance_mapping.count", mode1.luminance_mapping.count),
+                    ("colour_correction.count", mode1.colour_correction.count),
+                ] {
+                    limit(field, count.into(), count == AMLOGIC_CURVE_POINTS);
+                }
             }
         }
         for (field, info, allowed) in [
@@ -553,18 +553,18 @@ impl SlHdrMetadata {
     /// decoder warns about and an encoder refuses. The gamut mapping block's modes are
     /// checked where they are read and written.
     fn check_limits(&self, rules: SlHdrRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
-        if let Some(ref body) = self.body
-            && rules.picture_and_display_info_required
-        {
-            if body.target_picture_info.is_none() {
-                report(DynamicHdrWarning::Required {
-                    field: "target_picture_info",
-                });
-            }
-            if body.src_mdcv_info.is_none() {
-                report(DynamicHdrWarning::Required {
-                    field: "src_mdcv_info",
-                });
+        if let Some(ref body) = self.body {
+            if rules.picture_and_display_info_required {
+                if body.target_picture_info.is_none() {
+                    report(DynamicHdrWarning::Required {
+                        field: "target_picture_info",
+                    });
+                }
+                if body.src_mdcv_info.is_none() {
+                    report(DynamicHdrWarning::Required {
+                        field: "src_mdcv_info",
+                    });
+                }
             }
         }
         let mut limit = |field, value: u32, ok: bool| {
