@@ -101,11 +101,12 @@ impl IntoPackets for GamutMetadata {
 
         let mut packet = [0u8; 31];
         packet[0] = TYPE_CODE;
-        packet[1] = self.affected_gamut_seq_num | (self.gbd_profile << PROFILE_SHIFT);
+        // The fields of each byte do not overlap, and all were checked above.
+        packet[1] = self.affected_gamut_seq_num + (self.gbd_profile << PROFILE_SHIFT);
         if self.next_field {
             packet[1] |= NEXT_FIELD;
         }
-        packet[2] = self.current_gamut_seq_num | (self.packet_sequence << PACKET_SEQUENCE_SHIFT);
+        packet[2] = self.current_gamut_seq_num + (self.packet_sequence << PACKET_SEQUENCE_SHIFT);
         if self.no_current_gbd {
             packet[2] |= NO_CURRENT_GBD;
         }

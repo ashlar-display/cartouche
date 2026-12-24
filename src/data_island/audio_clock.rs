@@ -33,7 +33,7 @@ impl AudioClockRegeneration {
     /// Read an Audio Clock Regeneration packet. The caller has checked that `packet[0]` is
     /// 0x01.
     pub(super) fn decode(packet: &[u8; 31]) -> Decoded<Self, AudioClockRegenerationWarning> {
-        let subpacket = &packet[BODY_START..BODY_START + SUBPACKET_LEN];
+        let subpacket = &packet[BODY_START..][..SUBPACKET_LEN];
         let mut decoded = Decoded::new(Self {
             cts: read_20_bits(&subpacket[1..4]),
             n: read_20_bits(&subpacket[4..7]),

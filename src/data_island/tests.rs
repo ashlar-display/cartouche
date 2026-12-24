@@ -504,3 +504,12 @@ fn gamut_fields_too_wide_are_refused() {
         );
     }
 }
+
+#[test]
+fn gamut_flags_are_off_when_only_their_bits_are_clear() {
+    let decoded = decode_packet(&plain([0x0A, 0x7F, 0x3F], &[])).unwrap();
+    let DataIslandPacket::GamutMetadata(value) = decoded.value else {
+        panic!("expected gamut metadata, got {:?}", decoded.value);
+    };
+    assert!(!value.next_field && !value.no_current_gbd);
+}

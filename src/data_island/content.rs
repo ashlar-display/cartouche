@@ -138,7 +138,7 @@ impl Isrc1 {
             flag_order,
         });
         let reserved = [
-            (1u8, hb1 & !(ISRC_STATUS_MASK | ISRC_BIT_6 | ISRC_BIT_7)),
+            (1u8, hb1 & !ISRC_STATUS_MASK & !ISRC_BIT_6 & !ISRC_BIT_7),
             (2, packet[2]),
         ];
         for (byte, bits) in reserved {

@@ -106,7 +106,7 @@ pub struct GeneralControl {
 impl GeneralControl {
     /// Read a General Control Packet. The caller has checked that `packet[0]` is 0x03.
     pub(super) fn decode(packet: &[u8; 31]) -> Decoded<Self, GeneralControlWarning> {
-        let subpacket = &packet[BODY_START..BODY_START + SUBPACKET_LEN];
+        let subpacket = &packet[BODY_START..][..SUBPACKET_LEN];
         let (sb0, sb1, sb2) = (subpacket[0], subpacket[1], subpacket[2]);
         let value = Self {
             set_avmute: sb0 & SET_AVMUTE != 0,
@@ -127,7 +127,7 @@ impl GeneralControl {
         let reserved = [
             (1, packet[1]),
             (2, packet[2]),
-            (BODY_START, sb0 & !(SET_AVMUTE | CLEAR_AVMUTE)),
+            (BODY_START, sb0 & !SET_AVMUTE & !CLEAR_AVMUTE),
             (BODY_START + 2, sb2 & !DEFAULT_PHASE),
         ];
         let rest = (3..SUBPACKET_LEN).map(|k| (BODY_START + k, subpacket[k]));
@@ -187,7 +187,8 @@ impl IntoPackets for GeneralControl {
         if self.clear_avmute {
             subpacket[0] |= CLEAR_AVMUTE;
         }
-        subpacket[1] = code | (self.packing_phase << PACKING_PHASE_SHIFT);
+        // The two fields do not overlap, and both were checked above.
+        subpacket[1] = code + (self.packing_phase << PACKING_PHASE_SHIFT);
         if self.default_phase {
             subpacket[2] = DEFAULT_PHASE;
         }

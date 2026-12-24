@@ -258,3 +258,15 @@ fn values_that_cannot_be_written_are_refused() {
         Err(EncodeError::DataBeyondCount { field: "metadata" })
     );
 }
+
+#[test]
+fn the_largest_structure_code_and_extended_data_are_written() {
+    assert_eq!(
+        send(stereo(Structure3d::Reserved(15), None)),
+        frame(5, &[0x40, 0xF0])
+    );
+    assert_eq!(
+        send(stereo(Structure3d::SideBySideHalf { ext_data: 15 }, None)),
+        frame(6, &[0x40, 0x80, 0xF0])
+    );
+}
