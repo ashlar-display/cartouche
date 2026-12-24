@@ -91,3 +91,15 @@ fn an_slhdr_extension_can_be_built() {
     let decoded = SlHdrMetadata::decode(&out[..len], &mut |_| {}).unwrap();
     assert_eq!(decoded, metadata);
 }
+
+#[test]
+fn an_hdr10plus_vsif_can_be_built() {
+    let mut frame = cartouche::hdr10plus_vsif::Hdr10PlusVsif::default();
+    frame.average_maxrgb = 1;
+    let mut packets = cartouche::encode::IntoPackets::into_packets(frame)
+        .unwrap()
+        .value;
+    let packet = packets.next().unwrap();
+    let decoded = cartouche::hdr10plus_vsif::Hdr10PlusVsif::decode(&packet).unwrap();
+    assert_eq!(decoded.value, frame);
+}

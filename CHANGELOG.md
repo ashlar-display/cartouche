@@ -59,7 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bits, were dropped with no warning.
 - `SlHdrMetadata::decode` warns about a header that is not SL-HDR's.
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
-  `InfoFrame`, `InfoFramePacket` and `Warning`. Its packets decoded as `Unknown` before.
+  `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
+  `Default` and assign. Its packets decoded as `Unknown` before.
 - `Hdr10PlusLayout`, with `decode_with` and `encode_with`, for the two places HDR10+
   implementations differ. `DynamicHdrWarning` gains `UnexpectedHeader` and
   `ValueOutOfRange`.

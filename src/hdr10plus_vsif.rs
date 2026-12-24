@@ -59,6 +59,7 @@ const MAX_KNEE: u16 = 0x3FF;
 /// has fewer bits than the metadata's: two fewer for the knee point and the anchors.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Hdr10PlusVsif {
     /// Application version (2 bits).
     pub application_version: u8,
