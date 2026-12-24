@@ -327,3 +327,28 @@ fn each_reserved_bit_of_pb2_is_warned_of() {
         );
     }
 }
+
+/// A header that a sender writes is not warned of, and another is.
+#[test]
+fn a_header_no_sender_writes_is_warned_of() {
+    let warned = |version, length| {
+        let mut packet = [0u8; 31];
+        packet[1] = version;
+        packet[2] = length;
+        AudioInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .filter_map(|w| match *w {
+                crate::warn::AudioWarning::UnexpectedHeader { field, .. } => Some(field),
+                _ => None,
+            })
+            .next()
+    };
+    {
+        let (version, length) = (1, 10);
+        assert_eq!(warned(version, length), None, "{version} {length}");
+    }
+    for (version, length, field) in [(2, 10, "version"), (1, 9, "length"), (1, 11, "length")] {
+        assert_eq!(warned(version, length), Some(field), "{version} {length}");
+    }
+}

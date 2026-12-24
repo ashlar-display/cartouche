@@ -16,6 +16,14 @@ const MAX_VERSION_2_VIC: u8 = 0x7F;
 const VERSION_2: u8 = 2;
 /// The first version in which PB4 is all VIC.
 const VERSION_3: u8 = 3;
+/// The oldest version a sender writes.
+const VERSION_1: u8 = 1;
+/// The newest, which may be longer.
+const VERSION_4: u8 = 4;
+/// The length of versions 1 to 3: PB1 to PB13.
+const LENGTH: u8 = 13;
+/// The longest version 4 a sender writes.
+const VERSION_4_MAX_LENGTH: u8 = 15;
 /// R3..R0 of PB2 and PR3..PR0 of PB5.
 const MAX_NIBBLE: u8 = 0x0F;
 
@@ -263,6 +271,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ChecksumMismatch`]
     /// - [`AviWarning::ReservedFieldNonZero`]
     /// - [`AviWarning::UnknownEnumValue`]
+    /// - [`AviWarning::UnexpectedHeader`]: a version or length no sender writes.
     /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];
@@ -300,6 +309,25 @@ impl AviInfoFrame {
                 expected,
                 found: packet[3],
             });
+        }
+
+        // What senders write (`stack/reviews/infoframe-header-refsurvey-2026-12`).
+        let version = packet[1];
+        let length_ok = match version {
+            VERSION_4 => (LENGTH..=VERSION_4_MAX_LENGTH).contains(&length),
+            _ => length == LENGTH,
+        };
+        for (field, found, expected) in [
+            (
+                "version",
+                packet[1],
+                (VERSION_1..=VERSION_4).contains(&version),
+            ),
+            ("length", length, length_ok),
+        ] {
+            if !expected {
+                decoded.push_warning(AviWarning::UnexpectedHeader { field, found });
+            }
         }
 
         // PB1 (byte 4): Y2[7]|Y1[6]|Y0[5]|A0[4]|B1[3]|B0[2]|S1[1]|S0[0]
@@ -485,7 +513,7 @@ impl IntoPackets for AviInfoFrame {
         } else {
             VERSION_2
         };
-        hp[2] = 13; // length: PB1–PB13
+        hp[2] = LENGTH;
 
         // PB1: Y2[7]|Y1[6]|Y0[5]|A0[4]|B1[3]|B0[2]|S1[1]|S0[0]
         let y_raw: u8 = match self.color_format {

@@ -87,6 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
   `Default` and assign. Its packets decoded as `Unknown` before.
 - `Display` and `core::error::Error` for `EncodeError` and `DecodeError`.
+- `UnexpectedHeader` on the AVI, Audio and HDR Static warnings, for a version or length that
+  no surveyed sender writes.
 - `ReservedBitsSet` on the AVI, Audio, HDR Static and HDMI Forum VSI warnings, for a
   non-zero byte that decoding does not read and so drops.
 - `SlHdrRules`, and `DynamicHdrWarning::Required`.

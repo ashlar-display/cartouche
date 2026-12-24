@@ -482,3 +482,34 @@ fn the_unread_bytes_start_where_the_whole_bars_end() {
         );
     }
 }
+
+/// A header that a sender writes is not warned of, and another is.
+#[test]
+fn a_header_no_sender_writes_is_warned_of() {
+    let warned = |version, length| {
+        let mut packet = [0u8; 31];
+        packet[1] = version;
+        packet[2] = length;
+        AviInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .filter_map(|w| match *w {
+                crate::warn::AviWarning::UnexpectedHeader { field, .. } => Some(field),
+                _ => None,
+            })
+            .next()
+    };
+    for (version, length) in [(1, 13), (2, 13), (3, 13), (4, 13), (4, 14), (4, 15)] {
+        assert_eq!(warned(version, length), None, "{version} {length}");
+    }
+    for (version, length, field) in [
+        (0, 13, "version"),
+        (5, 13, "version"),
+        (2, 12, "length"),
+        (2, 14, "length"),
+        (4, 12, "length"),
+        (4, 16, "length"),
+    ] {
+        assert_eq!(warned(version, length), Some(field), "{version} {length}");
+    }
+}
