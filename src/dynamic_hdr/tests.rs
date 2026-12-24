@@ -54,7 +54,10 @@ fn bit_reader_read_u32_wide() {
 fn bit_reader_short_read_is_error() {
     let mut r = BitReader::new(&[0xFFu8]);
     let _ = r.read_u8(8).unwrap();
-    assert!(matches!(r.read_u8(1), Err(DecodeError::MalformedPayload)));
+    assert!(matches!(
+        r.read_u8(1),
+        Err(DecodeError::MalformedPayload { .. })
+    ));
 }
 
 // --- BitWriter tests ---
@@ -500,7 +503,7 @@ fn slhdr_mode0_decode() {
 fn slhdr_malformed_short_payload_is_error() {
     assert!(matches!(
         SlHdrMetadata::decode(&[], &mut |_| {}),
-        Err(DecodeError::MalformedPayload)
+        Err(DecodeError::MalformedPayload { .. })
     ));
 }
 

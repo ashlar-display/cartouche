@@ -14,7 +14,7 @@ pub use crate::dynamic_hdr::slhdr::{
     SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15,
     SlHdrTable127,
 };
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 /// Maximum byte length of HDR10+ or SL-HDR metadata.
@@ -104,7 +104,9 @@ impl<'a> BitReader<'a> {
     /// Core read: consumes `n` bits MSB-first and returns them in the low bits of a `u32`.
     fn read_bits(&mut self, mut n: u8) -> Result<u32, DecodeError> {
         if self.remaining_bits() < n as usize {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TooShort,
+            });
         }
         let mut result: u32 = 0;
         while n > 0 {

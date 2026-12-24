@@ -1,6 +1,6 @@
 use super::hdr10plus::*;
 use super::{MAX_DYNAMIC_HDR_PAYLOAD, MAX_METADATA_LEN, ValueLimits};
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 // Packed by hand from the field widths, not by the code under test.
@@ -358,16 +358,20 @@ fn the_anchors_a_version_allows_are_enforced() {
 
 #[test]
 fn what_cannot_be_parsed_is_malformed() {
-    let malformed = |bytes: &[u8]| {
-        Hdr10PlusMetadata::decode(bytes, &mut |_| {}) == Err(DecodeError::MalformedPayload)
+    let malformed = |bytes: &[u8], fault| {
+        Hdr10PlusMetadata::decode(bytes, &mut |_| {})
+            == Err(DecodeError::MalformedPayload { fault })
     };
     for len in 0..FULL.len() {
-        assert!(malformed(&FULL[..len]), "{len} bytes");
+        assert!(
+            malformed(&FULL[..len], PayloadFault::TooShort),
+            "{len} bytes"
+        );
     }
     // No window.
     let mut none = MINIMAL;
     none[7] &= 0x3F;
-    assert!(malformed(&none));
+    assert!(malformed(&none, PayloadFault::NoWindows));
     // A table over 25 rows or columns, which the 5 bits can say.
     for (rows, cols) in [(26u8, 1u8), (1, 26)] {
         let meta = Hdr10PlusMetadata {
@@ -385,7 +389,10 @@ fn what_cannot_be_parsed_is_malformed() {
                 bytes[bit / 8] |= mask;
             }
         }
-        assert!(malformed(&bytes[..200]), "{rows} by {cols}");
+        assert!(
+            malformed(&bytes[..200], PayloadFault::TableTooLarge),
+            "{rows} by {cols}"
+        );
     }
 }
 

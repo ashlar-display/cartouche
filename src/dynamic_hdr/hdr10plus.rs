@@ -1,5 +1,5 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, ValueLimits, copy_metadata};
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 /// `itu_t_t35_country_code` of HDR10+ metadata.
@@ -415,7 +415,9 @@ impl Hdr10PlusMetadata {
         // The count itself, so two bits cannot say more windows than there is room for.
         let count = r.read_u8(WINDOW_COUNT_BITS)?;
         if count == 0 {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::NoWindows,
+            });
         }
         let mut windows = Hdr10PlusWindows {
             count,
@@ -786,7 +788,9 @@ impl Hdr10PlusMetadata {
         // The 5-bit fields reach 31; reading fewer entries than declared would misalign
         // everything after the table.
         if usize::from(num_rows) > entries.len() || usize::from(num_cols) > entries.len() {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TableTooLarge,
+            });
         }
         for row in entries.iter_mut().take(usize::from(num_rows)) {
             for entry in row.iter_mut().take(usize::from(num_cols)) {

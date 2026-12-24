@@ -3,7 +3,7 @@ use super::{
     MAX_METADATA_LEN, MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrMetadata,
     SlHdrOptions, SlHdrRules, SlHdrSaturationMapping, SlHdrSaturationRatios,
 };
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 // Packed by hand from the standard's syntax tables, not by the code under test. Each is a
@@ -391,7 +391,9 @@ fn a_message_cut_short_is_malformed() {
     for len in 0..PER_COLOUR.len() {
         assert_eq!(
             SlHdrMetadata::decode_with(&PER_COLOUR[..len], WIDE, &mut |_| {}),
-            Err(DecodeError::MalformedPayload),
+            Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TooShort
+            }),
             "{len} bytes"
         );
     }

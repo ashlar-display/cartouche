@@ -70,9 +70,24 @@ pub enum DecodeError {
         /// The length the content needs.
         needed: u8,
     },
-    /// The metadata is too short or inconsistent to hold the fields its format
-    /// requires.
-    MalformedPayload,
+    /// The metadata cannot be parsed.
+    MalformedPayload {
+        /// What stopped the parse.
+        fault: PayloadFault,
+    },
+}
+
+/// Why HDR10+ or SL-HDR metadata cannot be parsed.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PayloadFault {
+    /// The bytes end before what they say they hold.
+    TooShort,
+    /// An HDR10+ window count of 0.
+    NoWindows,
+    /// An HDR10+ peak luminance table over 25 rows or columns.
+    TableTooLarge,
 }
 
 impl core::fmt::Display for EncodeError {
@@ -116,7 +131,11 @@ impl core::fmt::Display for DecodeError {
             Self::LengthTooShort { length, needed } => {
                 write!(f, "length {length} is shorter than the {needed} needed")
             }
-            Self::MalformedPayload => f.write_str("the metadata is too short or inconsistent"),
+            Self::MalformedPayload { fault } => f.write_str(match fault {
+                PayloadFault::TooShort => "the metadata ends before what it says it holds",
+                PayloadFault::NoWindows => "the metadata has a window count of 0",
+                PayloadFault::TableTooLarge => "a peak luminance table is over 25 by 25",
+            }),
         }
     }
 }

@@ -73,8 +73,20 @@ fn each_error_says_what_is_wrong() {
         },
         "length 4 is shorter than the 13 needed",
     );
-    says(
-        &DecodeError::MalformedPayload,
-        "the metadata is too short or inconsistent",
-    );
+    for (fault, expected) in [
+        (
+            PayloadFault::TooShort,
+            "the metadata ends before what it says it holds",
+        ),
+        (
+            PayloadFault::NoWindows,
+            "the metadata has a window count of 0",
+        ),
+        (
+            PayloadFault::TableTooLarge,
+            "a peak luminance table is over 25 by 25",
+        ),
+    ] {
+        says(&DecodeError::MalformedPayload { fault }, expected);
+    }
 }
