@@ -385,9 +385,11 @@ pub struct SlHdrMode1 {
 pub struct SlHdrTable15 {
     /// Number of valid entries (up to 15).
     pub count: u8,
-    /// X values; only `x[..count]` is valid.
+    /// X values; `encode` refuses anything
+    /// but the default past `x[..count]`.
     pub x: [u8; 15],
-    /// Y values; only `y[..count]` is valid.
+    /// Y values; `encode` refuses anything
+    /// but the default past `y[..count]`.
     pub y: [u8; 15],
 }
 
@@ -400,9 +402,11 @@ pub struct SlHdrTable15 {
 pub struct SlHdrTable127 {
     /// Number of valid entries (up to 127).
     pub count: u8,
-    /// X values; only `x[..count]` is valid. `None` for uniform sampling.
+    /// X values; `encode` refuses anything
+    /// but the default past `x[..count]`. `None` for uniform sampling.
     pub x: Option<[u16; 127]>,
-    /// Y values; only `y[..count]` is valid.
+    /// Y values; `encode` refuses anything
+    /// but the default past `y[..count]`.
     pub y: [u16; 127],
 }
 

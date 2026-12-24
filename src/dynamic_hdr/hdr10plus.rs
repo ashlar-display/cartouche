@@ -165,7 +165,7 @@ impl Hdr10PlusOptions {
 /// HDR10+ dynamic metadata (SMPTE ST 2094-40), from its ITU-T T.35 header on.
 ///
 /// The default is a version 1 message with one window, the recommended percentages and
-/// nothing measured.
+/// nothing measured. To send fewer percentiles, zero the entries past the new count.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
@@ -221,14 +221,16 @@ impl Default for Hdr10PlusMetadata {
 /// Up to three windows.
 ///
 /// Stored as a fixed array with a count rather than a `Vec` to allow `no_std`
-/// without alloc. Only `windows[..count as usize]` is valid.
+/// without alloc. `encode` refuses anything
+/// but the default past `windows[..count as usize]`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct Hdr10PlusWindows {
     /// Number of valid windows (1–3).
     pub count: u8,
-    /// Window data; only `windows[..count as usize]` is populated.
+    /// Window data; `encode` refuses anything
+    /// but the default past `windows[..count as usize]`.
     pub windows: [Hdr10PlusWindow; 3],
 }
 
@@ -304,9 +306,11 @@ pub struct ToneMapping {
 pub struct DistributionMaxrgb {
     /// Number of valid distribution entries (up to 15).
     pub count: u8,
-    /// Percentage values (7 bits each); only `[..count as usize]` is valid.
+    /// Percentage values (7 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub percentages: [u8; 15],
-    /// Percentile values (17 bits each); only `[..count as usize]` is valid.
+    /// Percentile values (17 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub percentiles: [u32; 15],
 }
 
@@ -328,7 +332,8 @@ pub struct KneePoint {
 pub struct BezierAnchors {
     /// Number of valid anchors: up to 15 in version 0, up to 9 in version 1.
     pub count: u8,
-    /// Anchor values (10 bits each); only `[..count as usize]` is valid.
+    /// Anchor values (10 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub anchors: [u16; 15],
 }
 
@@ -343,7 +348,8 @@ pub struct ActualPeakLuminance {
     /// Number of columns (5 bits, up to 25).
     pub num_cols: u8,
     /// Row-major luminance entries (4 bits each, representing 0–1 in steps of
-    /// 1/15). Only `entries[..num_rows][..num_cols]` is valid.
+    /// 1/15). `encode` refuses anything
+    /// but the default past `entries[..num_rows][..num_cols]`.
     pub entries: [[u8; 25]; 25],
 }
 
