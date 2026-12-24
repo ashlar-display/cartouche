@@ -188,7 +188,7 @@ pub enum ItContentType {
 /// - PB2: `colorimetry`\[7:6\], `picture_aspect_ratio`\[5:4\], `active_format_aspect_ratio`\[3:0\]
 /// - PB3: `it_content`\[7\], `extended_colorimetry`\[6:4\], `rgb_quantization`\[3:2\],
 ///   `non_uniform_scaling`\[1:0\]
-/// - PB4: reserved\[7\], `vic`\[6:0\]
+/// - PB4: `vic`\[7:0\], its top bit only in version 3 and later
 /// - PB5: `ycc_quantization`\[7:6\], `it_content_type`\[5:4\], `pixel_repetition`\[3:0\]
 /// - PB6–PB7: `top_bar` (little-endian)
 /// - PB8–PB9: `bottom_bar` (little-endian)
@@ -228,7 +228,7 @@ pub struct AviInfoFrame {
     pub non_uniform_scaling: NonUniformScaling,
 
     // ---- PB4 ----
-    /// Video Identification Code (VIC), 0–127.
+    /// Video Identification Code (VIC). Over 127 it is sent in a version-3 InfoFrame.
     pub vic: u8,
 
     // ---- PB5 ----
@@ -263,6 +263,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ChecksumMismatch`]
     /// - [`AviWarning::ReservedFieldNonZero`]
     /// - [`AviWarning::UnknownEnumValue`]
+    /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];
         if length > 27 {
@@ -394,7 +395,7 @@ impl AviInfoFrame {
             _ => NonUniformScaling::Both,
         };
 
-        // PB4 (byte 7): rsvd[7]|VIC[6:0]
+        // PB4 (byte 7): VIC[7:0]
         let pb4 = packet[7];
         // Read whole whatever the version, as `CoreELEC/common_drivers` 44c281f0
         // (`hdmi_tx_infoframe.c:393`) and Xilinx `embeddedsw` 5aebf0de (`xv_hdmic.c:753`)
@@ -548,7 +549,7 @@ impl IntoPackets for AviInfoFrame {
         };
         hp[5] = ((self.it_content as u8) << 7) | (ec_raw << 4) | (q_raw << 2) | sc_raw;
 
-        // PB4: rsvd[7]|VIC[6:0]
+        // PB4: VIC[7:0]
         hp[6] = self.vic;
 
         // PB5: YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]

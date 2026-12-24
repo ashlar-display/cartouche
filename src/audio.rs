@@ -167,6 +167,7 @@ impl AudioInfoFrame {
     /// - [`AudioWarning::ReservedFieldNonZero`] — a reserved bit was set.
     /// - [`AudioWarning::UnknownEnumValue`] — a field contained a value not
     ///   defined by CTA-861.
+    /// - [`AudioWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AudioInfoFrame, AudioWarning>, DecodeError> {
         let length = packet[2];
         if length > 27 {

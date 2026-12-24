@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
   hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
   `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
-  `descriptor_id`; HDMI Forum VSI `m_vrr`.
+  `descriptor_id`, also 0 in `Unknown`, which read back as Type 1; HDMI Forum VSI `m_vrr`.
 - `EncodeError::OutsideStandard`, for HDR10+ and SL-HDR metadata that could be written and
   that the standard or a rule does not allow, with the value and the HDR10+ window.
   `FieldOutOfRange` is what cannot be written at all.

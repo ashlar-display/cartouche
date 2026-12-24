@@ -101,6 +101,7 @@ impl HdrStaticInfoFrame {
     /// - [`HdrStaticWarning::ChecksumMismatch`]
     /// - [`HdrStaticWarning::ReservedFieldNonZero`]
     /// - [`HdrStaticWarning::UnknownEnumValue`]
+    /// - [`HdrStaticWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(
         packet: &[u8; 31],
     ) -> Result<Decoded<HdrStaticInfoFrame, HdrStaticWarning>, DecodeError> {

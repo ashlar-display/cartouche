@@ -398,7 +398,7 @@ encoding or decoding behaviour.
   is represented, and bytes they do not explain are carried as they are. No field is omitted because it seems niche or unlikely
   to be needed. What is relevant to the caller is the caller's decision, not cartouche's.
 - **Typed fields, not raw bytes.** Every InfoFrame field is a named, typed Rust value.
-  Color spaces are enums, not integers. VICs are 7-bit wire values. A value too wide for
+  Color spaces are enums, not integers. A value too wide for
   its field is refused on encode, never cut to fit. Raw
   bytes appear only where public sources do not say what they mean, and there they are
   preserved exactly, except after a reserved HDMI video format, where non-zero bytes are
