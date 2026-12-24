@@ -16,7 +16,8 @@ pub(crate) const HDMI_FORUM_OUI: [u8; 3] = [0xD8, 0x5D, 0xC4];
 // Xilinx/embeddedsw 5aebf0de .../v_hdmi_common/src/xv_hdmic_vsif.c:825-842;
 // and as these read it: the last at :417-430, CoreELEC/common_drivers
 // drivers/media/vin/tvin/hdmirx/hdmi_rx_pktinfo.c:969-976 and TCLOpenSource/rt2851a f6d78b4e
-// .../hdmirx/hdmi_info_packet.c:1408-1410.
+// .../hdmirx/hdmi_info_packet.c:1408-1410. The 3D flags, also read by v4l-utils d2e89246
+// utils/edid-decode/parse-if.cpp:174-233.
 /// The header version every one of them writes.
 const HEADER_VERSION: u8 = 1;
 /// The version byte, PB4, that every one of them writes after the OUI.
@@ -91,7 +92,8 @@ pub struct ThreeD {
     /// The 3D structure code, 4 bits: senders write 0 for frame packing, 6 for top and
     /// bottom and 8 for side by side (half).
     pub structure: u8,
-    /// PB6 bits 3–0, as they are. Only `Xilinx` gives them meanings.
+    /// PB6 bits 3–0, as they are. `Xilinx`'s library and v4l-utils' `edid-decode` take
+    /// bit 3 to announce additional information, bit 2 disparity data and bit 1 metadata.
     pub flags: u8,
     /// PB7 on, as they are.
     pub data: [u8; 21],
