@@ -1592,6 +1592,9 @@ mod serde_tests {
         assert_eq!((table.count, table.x.unwrap()[0], table.y[0]), (1, 5, 6));
         let uniform: SlHdrTable127 = serde_json::from_str("[1,null,[6]]").unwrap();
         assert!(uniform.x.is_none());
+        for short in ["[]", "[1]", "[1,null]"] {
+            assert!(serde_json::from_str::<SlHdrTable127>(short).is_err());
+        }
     }
 
     #[test]
@@ -2286,4 +2289,22 @@ fn hdr10plus_full_size_peak_luminance_table_round_trips() {
 #[cfg(any(feature = "alloc", feature = "std"))]
 fn the_longest_sequence_is_shorter_than_the_test_bound() {
     assert!(MAX_DYNAMIC_HDR_PAYLOAD.div_ceil(23) < 100);
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_other_application_mode_round_trips() {
+    use crate::encode::IntoPackets;
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    meta.application_mode = ApplicationMode::Other(2);
+    let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
 }
