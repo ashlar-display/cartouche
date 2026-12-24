@@ -144,9 +144,11 @@ pub struct SlHdrMdcvInfo {
 
 impl SlHdrMdcvInfo {
     /// The primaries and white point, in the order they are sent.
-    fn display(&self) -> [u16; 8] {
+    /// `None` when they are all zero, which describes no display.
+    fn display(&self) -> Option<[u16; 8]> {
         let [[x0, y0], [x1, y1], [x2, y2]] = self.primaries;
-        [x0, y0, x1, y1, x2, y2, self.ref_white_x, self.ref_white_y]
+        let values = [x0, y0, x1, y1, x2, y2, self.ref_white_x, self.ref_white_y];
+        (values != [0; 8]).then_some(values)
     }
 }
 
@@ -354,6 +356,16 @@ impl SlHdrMetadata {
         } else {
             Some(Self::decode_body(&mut r, options, push_warning)?)
         };
+        // After an unknown payload nothing is read, which has its own warning.
+        if !matches!(
+            body,
+            Some(SlHdrBody {
+                payload: SlHdrPayload::Unknown(_),
+                ..
+            })
+        ) {
+            r.warn_unread(push_warning);
+        }
 
         Ok(SlHdrMetadata {
             itu_t_t35_country_code,
@@ -451,7 +463,7 @@ impl SlHdrMetadata {
         let has_block = known
             && slhdr_gamut::has_gamut_mapping(
                 target_picture_info.as_ref().map(|info| info.primaries),
-                src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
+                src_mdcv_info.as_ref().and_then(SlHdrMdcvInfo::display),
                 options,
                 push_warning,
             )
@@ -719,7 +731,7 @@ impl SlHdrMetadata {
 
         let expected = slhdr_gamut::has_gamut_mapping(
             body.target_picture_info.as_ref().map(|info| info.primaries),
-            body.src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
+            body.src_mdcv_info.as_ref().and_then(SlHdrMdcvInfo::display),
             options,
             &mut |_| {},
         );

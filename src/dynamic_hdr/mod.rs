@@ -15,6 +15,7 @@ pub use crate::dynamic_hdr::slhdr::{
     SlHdrTable127,
 };
 use crate::error::{DecodeError, EncodeError};
+use crate::warn::DynamicHdrWarning;
 
 /// Maximum byte length of an assembled Dynamic HDR metadata payload.
 ///
@@ -84,6 +85,20 @@ impl<'a> BitReader<'a> {
     fn remaining_bits(&self) -> usize {
         let remaining_bytes = self.data.len().saturating_sub(self.byte_pos);
         remaining_bytes * 8 - self.bit_pos as usize
+    }
+
+    /// Warn about what the metadata read so far leaves over: whole bytes, or set bits in
+    /// the last byte's padding. Neither is kept.
+    fn warn_unread(mut self, push_warning: &mut impl FnMut(DynamicHdrWarning)) {
+        let remaining = self.remaining_bits();
+        // Under eight, so it reads.
+        let padding = self.read_bits((remaining % 8) as u8).unwrap_or(0);
+        let bytes = remaining / 8;
+        if bytes != 0 || padding != 0 {
+            push_warning(DynamicHdrWarning::DataNotRead {
+                bytes: u16::try_from(bytes).unwrap_or(u16::MAX),
+            });
+        }
     }
 
     /// Core read: consumes `n` bits MSB-first and returns them in the low bits of a `u32`.

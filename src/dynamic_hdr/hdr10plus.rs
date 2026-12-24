@@ -394,6 +394,8 @@ impl Hdr10PlusMetadata {
             windows.windows[0].color_saturation_weight = Self::decode_saturation_weight(&mut r)?;
         }
 
+        r.warn_unread(push_warning);
+
         Ok(Hdr10PlusMetadata {
             itu_t_t35_country_code,
             terminal_provider_code,

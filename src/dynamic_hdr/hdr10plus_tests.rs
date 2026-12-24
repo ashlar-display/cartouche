@@ -486,3 +486,26 @@ fn serde_round_trips_and_refuses_unknown_fields() {
         serde_json::from_str(r#"{"saturation_weight":"PerMessage"}"#).unwrap();
     assert_eq!(layout, PER_MESSAGE_LAYOUT);
 }
+
+#[test]
+fn bytes_and_padding_left_over_are_warned() {
+    let warned = |bytes: &[u8]| {
+        let mut seen = None;
+        Hdr10PlusMetadata::decode(bytes, &mut |w| seen = Some(w)).unwrap();
+        seen
+    };
+    let mut bytes = [0; FULL.len() + 2];
+    bytes[..FULL.len()].copy_from_slice(&FULL);
+    assert_eq!(warned(&bytes[..FULL.len()]), None);
+    assert_eq!(
+        warned(&bytes),
+        Some(DynamicHdrWarning::DataNotRead { bytes: 2 })
+    );
+    // The default message ends in padding; its lowest bit is the last.
+    let mut padded = MINIMAL;
+    *padded.last_mut().unwrap() |= 1;
+    assert_eq!(
+        warned(&padded),
+        Some(DynamicHdrWarning::DataNotRead { bytes: 0 })
+    );
+}

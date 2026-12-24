@@ -154,7 +154,8 @@ fn an_unstated_mastering_gamut_is_assumed_wide_and_warned() {
 
 #[test]
 fn a_bt709_mastering_display_has_no_block() {
-    assert_eq!(block(&decode(&PLAIN, NARROW)), &None);
+    let narrow = SlHdrMetadata::decode_with(&PLAIN, NARROW, &mut |_| {}).unwrap();
+    assert_eq!(block(&narrow), &None);
     let mut metadata = decode(&PLAIN, WIDE);
     assert_eq!(encode(&metadata, NARROW), refused("gamut_mapping"));
     metadata.body.as_mut().unwrap().gamut_mapping = None;
@@ -386,4 +387,33 @@ fn an_unstated_gamut_refuses_an_extension_without_a_block() {
         refused("gamut_mapping")
     );
     assert!(encode(&metadata, NARROW).is_ok());
+}
+
+/// What is left over is reported: a wrong gamut would otherwise drop a block unseen.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn what_is_left_unread_is_warned() {
+    // Told the display is BT.709, the decoder leaves the block's two bytes.
+    let unread = DynamicHdrWarning::DataNotRead { bytes: 2 };
+    assert_eq!(warnings(&PLAIN, NARROW), [Some(unread), None]);
+    for extra in [0x00, 0xAD] {
+        let mut bytes = PLAIN.to_vec();
+        bytes.push(extra);
+        let one = DynamicHdrWarning::DataNotRead { bytes: 1 };
+        assert_eq!(warnings(&bytes, WIDE), [Some(one), None]);
+    }
+}
+
+/// Mastering values of all zero are no display: the caller, or the assumption, decides.
+#[test]
+fn an_all_zero_source_display_says_nothing() {
+    let mut metadata = decode(&PLAIN, WIDE);
+    metadata.body.as_mut().unwrap().src_mdcv_info = Some(Default::default());
+    let (bytes, len) = metadata.encode_buffer(WIDE).unwrap();
+    assert_eq!(decode(&bytes[..len], WIDE), metadata);
+    assert_eq!(
+        warnings(&bytes[..len], SlHdrOptions::default()),
+        [Some(DynamicHdrWarning::MasteringGamutAssumed), None]
+    );
+    assert_eq!(encode(&metadata, NARROW), refused("gamut_mapping"));
 }

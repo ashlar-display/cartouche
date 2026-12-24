@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SL-HDR gamut mapping block: `SlHdrBody::gamut_mapping`, which 0.4.0 neither read nor
   wrote, with `SlHdrOptions` for the mastering gamut a message does not state.
   `DynamicHdrWarning` gains `MasteringGamutAssumed`.
+- `DynamicHdrWarning::DataNotRead`: bytes after HDR10+ or SL-HDR metadata, or set padding
+  bits, were dropped with no warning.
 - `SlHdrMetadata::decode` warns about a header that is not SL-HDR's.
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
   `InfoFrame`, `InfoFramePacket` and `Warning`. Its packets decoded as `Unknown` before.

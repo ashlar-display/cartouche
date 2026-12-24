@@ -170,6 +170,12 @@ pub enum DynamicHdrWarning {
     /// either: it was taken as wider than BT.709, and a gamut mapping block was read if the
     /// message had an extension or bytes left for one.
     MasteringGamutAssumed,
+    /// The data goes on after the metadata, or the padding of its last byte is not zero.
+    /// What is left over is not kept.
+    DataNotRead {
+        /// The whole bytes left over; 0 when only padding bits are set.
+        bytes: u16,
+    },
     /// Data was not kept: this build has no `alloc` to hold it, or it follows something
     /// whose length is unknown.
     DataNotRetained {

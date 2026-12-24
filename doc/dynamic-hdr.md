@@ -244,4 +244,5 @@ The knee point and anchors have two bits fewer than the metadata's.
 | `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
 | `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
 | `MasteringGamutAssumed` | An SL-HDR message did not say the mastering gamut, and the caller did not either. |
+| `DataNotRead { bytes }` | The data goes on after the metadata, or the last byte's padding is not zero. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |
