@@ -10,12 +10,12 @@ use crate::hdr10plus_vsif::{HDR10PLUS_OUI, Hdr10PlusVsif};
 use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
 use crate::warn::{HdmiVsiWarning, Warning};
 
-/// Type code constants for known InfoFrame types.
-///
-/// These are the values of byte 0 in the 31-byte wire packet header.
 /// The longest an `InfoFrame` can be, PB1 to PB27.
 pub(crate) const MAX_LENGTH: u8 = 27;
 
+/// Type code constants for known InfoFrame types.
+///
+/// These are the values of byte 0 in the 31-byte wire packet header.
 pub(crate) mod type_code {
     /// Vendor-Specific InfoFrame (includes HDMI Forum VSI).
     pub(crate) const VSIF: u8 = 0x81;
