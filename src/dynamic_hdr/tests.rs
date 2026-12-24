@@ -1809,14 +1809,18 @@ fn slhdr_out_of_range_values_yield_no_packets() {
 
 #[test]
 #[cfg(any(feature = "alloc", feature = "std"))]
-fn unknown_format_payload_longer_than_a_sequence_is_refused() {
+fn unknown_format_payload_longer_than_the_decoder_holds_is_refused() {
     use crate::encode::IntoPackets;
     let frame = |len| DynamicHdrInfoFrame::Unknown {
         format_id: 0x7E,
         payload: alloc::vec![0; len],
     };
-    assert_eq!(frame(256 * 23).into_packets().unwrap().value.count(), 256);
-    assert_eq!(refused_field(frame(256 * 23 + 1)), "payload");
+    let longest = frame(MAX_DYNAMIC_HDR_PAYLOAD);
+    let packets: alloc::vec::Vec<[u8; 31]> =
+        longest.clone().into_packets().unwrap().value.collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, longest);
+    assert_eq!(refused_field(frame(MAX_DYNAMIC_HDR_PAYLOAD + 1)), "payload");
 }
 
 #[test]

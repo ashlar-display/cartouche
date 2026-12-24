@@ -7,8 +7,8 @@
 #[non_exhaustive]
 pub enum EncodeError {
     /// A value wider than its bit field, a count that exceeds its table, a mode that names
-    /// a variant with its own representation, or an unknown format's payload longer than
-    /// 256 packets carry.
+    /// a variant with its own representation, or an unknown format's payload longer than the
+    /// 2200 bytes a sequence decodes into.
     FieldOutOfRange {
         /// Name of the field.
         field: &'static str,

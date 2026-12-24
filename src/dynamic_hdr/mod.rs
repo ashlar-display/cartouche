@@ -25,9 +25,6 @@ const FORMAT_SL_HDR: u8 = 0x02;
 const FORMAT_HDR10_PLUS: u8 = 0x04;
 /// Metadata bytes one packet carries.
 const CHUNK_LEN: usize = 23;
-/// The most metadata one sequence carries: `seq_num` is one byte, so 256 packets.
-#[cfg(any(feature = "alloc", feature = "std"))]
-const MAX_SEQUENCE_PAYLOAD: usize = 256 * CHUNK_LEN;
 
 /// MSB-first bit-stream reader.
 ///
@@ -469,8 +466,7 @@ impl Iterator for DynamicHdrIter {
         packet[4..].copy_from_slice(&hp[3..]);
 
         self.offset += chunk_len;
-        // The last of 256 packets leaves no next number to hold.
-        self.seq_num = self.seq_num.wrapping_add(1);
+        self.seq_num += 1;
 
         Some(packet)
     }
@@ -489,7 +485,7 @@ impl IntoPackets for DynamicHdrInfoFrame {
             } => {
                 #[cfg(any(feature = "alloc", feature = "std"))]
                 {
-                    if payload.len() > MAX_SEQUENCE_PAYLOAD {
+                    if payload.len() > MAX_DYNAMIC_HDR_PAYLOAD {
                         return Err(EncodeError::FieldOutOfRange { field: "payload" });
                     }
                     Ok(Decoded::new(DynamicHdrIter {
