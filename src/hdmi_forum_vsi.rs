@@ -25,6 +25,12 @@ const DATA_VERSION: u8 = 1;
 const LENGTH: u8 = 5;
 /// The length with PB6, which is there when 3D is.
 const LENGTH_3D: u8 = 6;
+/// The longest 2D length a sender writes: `Xilinx/embeddedsw` 5aebf0de
+/// `xv_hdmic_vsif.c:833-837` counts PB6 with no 3D. Its receiver, `:410-415`, refuses fewer
+/// than 7.
+const LONGEST_SENT_2D: u8 = 6;
+/// The most zero bytes a 2D frame can count after PB5.
+const MAX_PADDING: u8 = MAX_LENGTH - LENGTH;
 /// The longest an `InfoFrame` can be, PB1 to PB27.
 const MAX_LENGTH: u8 = 27;
 /// PB5: the 3D fields from PB6 are valid.
@@ -72,6 +78,10 @@ pub struct HdmiForumVsi {
     pub deep_color: Option<u8>,
     /// The 3D format, where the video is 3D.
     pub three_d: Option<ThreeD>,
+    /// Zero bytes counted in the length after PB5 of a 2D frame; 0 with 3D. Most senders
+    /// send a length of 5 (0 here). `Xilinx`'s sends 6 (1), and its receiver takes no
+    /// fewer than 7 (2).
+    pub padding: u8,
 }
 
 /// The 3D part of an [`HdmiForumVsi`], from PB6 on.
@@ -112,6 +122,7 @@ impl HdmiForumVsi {
             allm: false,
             deep_color: None,
             three_d: None,
+            padding: 0,
         });
 
         // Checksum.
@@ -160,12 +171,14 @@ impl HdmiForumVsi {
                 data_len: data_len as u8,
             });
             unread = PB7 + data_len;
+        } else {
+            decoded.value.padding = length.saturating_sub(LENGTH);
         }
 
         let length_expected = if three_d {
             length >= LENGTH_3D
         } else {
-            length == LENGTH
+            (LENGTH..=LONGEST_SENT_2D).contains(&length)
         };
         for (field, found, expected) in [
             ("version", packet[1], packet[1] == HEADER_VERSION),
@@ -206,10 +219,19 @@ impl IntoPackets for HdmiForumVsi {
             }
         };
 
+        let most_padding = if self.three_d.is_some() {
+            0
+        } else {
+            MAX_PADDING
+        };
+        if self.padding > most_padding {
+            return Err(EncodeError::FieldOutOfRange { field: "padding" });
+        }
+
         let mut packet = [0u8; 31];
         packet[0] = 0x81; // type code (VSIF)
         packet[1] = HEADER_VERSION;
-        packet[2] = LENGTH;
+        packet[2] = LENGTH + self.padding;
         packet[4..7].copy_from_slice(&HDMI_FORUM_OUI);
         packet[PB4] = DATA_VERSION;
         // The fields of PB5 do not overlap.

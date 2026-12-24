@@ -86,6 +86,7 @@ fn hdmi_forum_vsi_packet() -> [u8; 31] {
         allm: true,
         deep_color: None,
         three_d: None,
+        padding: 0,
     }
     .into_packets()
     .unwrap()

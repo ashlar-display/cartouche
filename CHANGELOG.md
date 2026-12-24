@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 
 - The HDMI Forum VSIF is the frame senders write: a version byte after the OUI, then ALLM in
-  bit 1, the deep colour indication and the 3D format, with a length of 5 or more. 0.4.0 had
+  bit 1, the deep colour indication and the 3D format, with a length of 5 or more (`padding` gives the longer 2D lengths). 0.4.0 had
   no version byte and put ALLM in bit 7 of the byte after the OUI, so a sink read it as off.
-  `HdmiForumVsi` has `allm`, `deep_color` and `three_d` (`ThreeD`); its FRL rate, FAPA, FVA,
+  `HdmiForumVsi` has `allm`, `deep_color`, `three_d` (`ThreeD`) and `padding`; its FRL rate, FAPA, FVA,
   VRR, `M_VRR` and DSC fields are gone, as no sender or receiver has them in this frame.
   `HdmiForumVsiWarning` gains `UnexpectedHeader`.
 - The Audio InfoFrame is read and written where senders put its fields. 0.4.0 had the coding

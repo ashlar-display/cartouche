@@ -132,6 +132,7 @@ fn hdmi_forum_vsi_round_trip() {
         allm: true,
         deep_color: None,
         three_d: None,
+        padding: 0,
     };
 
     let packet = original

@@ -83,6 +83,7 @@ fn hdmi_forum_vsi_variant_produces_one_packet() {
         allm: false,
         deep_color: None,
         three_d: None,
+        padding: 0,
     });
     let mut iter = frame.into_packets().unwrap().value;
     let packet = iter.next().expect("expected one packet");

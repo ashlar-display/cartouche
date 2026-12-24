@@ -29,6 +29,7 @@ const PLAIN: HdmiForumVsi = HdmiForumVsi {
     allm: false,
     deep_color: None,
     three_d: None,
+    padding: 0,
 };
 
 fn side_by_side() -> ThreeD {
@@ -137,6 +138,7 @@ fn what_3d_cannot_hold_is_refused() {
         change(&mut three_d);
         let frame = HdmiForumVsi {
             three_d: Some(three_d),
+            padding: 0,
             ..PLAIN
         };
         frame.into_packets().map(|_| ()).err()
@@ -167,9 +169,9 @@ fn a_header_no_sender_writes_is_warned_of() {
     packet[1] = 1;
     packet[7] = 0;
     assert!(header(&packet, "data_version", 0));
-    // Without 3D the length is 5; with it, 6 or more.
+    // Without 3D the length is 5 or 6; with it, 6 or more.
     assert!(header(&sent(4, &[0]), "length", 4));
-    assert!(header(&sent(6, &[0]), "length", 6));
+    assert!(header(&sent(7, &[0]), "length", 7));
     assert!(header(&sent(5, &[0x01]), "length", 5));
 }
 
@@ -208,6 +210,35 @@ fn truncated_length_is_error() {
     ));
 }
 
+/// A 2D frame's length is kept: 5 from most senders, 6 from Xilinx's, and longer for a
+/// receiver that asks for it.
+#[test]
+fn a_2d_frame_keeps_its_length() {
+    for (length, padding) in [(5, 0), (6, 1), (7, 2), (27, 22)] {
+        let packet = sent(length, &[0x02]);
+        let frame = decoded(&packet).value;
+        assert_eq!(frame.padding, padding);
+        assert_eq!(encoded(frame), packet);
+    }
+    assert!(warns(&sent(6, &[0x02]), &[]));
+}
+
+#[test]
+fn padding_that_does_not_fit_is_refused() {
+    let refused = |padding, three_d| {
+        let frame = HdmiForumVsi {
+            padding,
+            three_d,
+            ..PLAIN
+        };
+        frame.into_packets().map(|_| ()).err()
+    };
+    let out = Some(EncodeError::FieldOutOfRange { field: "padding" });
+    assert_eq!(refused(23, None), out);
+    assert_eq!(refused(22, None), None);
+    assert_eq!(refused(1, Some(side_by_side())), out);
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn hdmi_forum_vsi_round_trip() {
@@ -215,6 +246,7 @@ fn hdmi_forum_vsi_round_trip() {
         allm: true,
         deep_color: Some(10),
         three_d: Some(side_by_side()),
+        padding: 0,
     };
     let json = serde_json::to_string(&vsi).unwrap();
     let back: HdmiForumVsi = serde_json::from_str(&json).unwrap();
