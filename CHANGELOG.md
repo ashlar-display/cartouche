@@ -124,6 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gamut metadata packet (`data_island::GamutMetadata`, type 0x0A).
 - Single Extended Metadata Packets (`data_island::EmpPacket`, type 0x7F): the first and
   last flags, the sequence index and the body. `Warning` gains `Emp`.
+- Writing an extended metadata set (`data_island::EmpSet`): its header and data, split
+  over as many packets as it needs, with `EmpEncodeOptions` for the padding of the last.
 - The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
   type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
   `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.

@@ -54,13 +54,9 @@ impl EmpPacket {
         }
         decoded
     }
-}
 
-impl IntoPackets for EmpPacket {
-    type Iter = SinglePacketIter;
-    type Warning = EmpWarning;
-
-    fn into_packets(self) -> Result<Decoded<SinglePacketIter, EmpWarning>, EncodeError> {
+    /// The 31 bytes sent for this packet.
+    pub(super) fn to_bytes(self) -> [u8; 31] {
         let mut packet = [0u8; 31];
         packet[0] = TYPE_CODE;
         if self.first {
@@ -71,6 +67,15 @@ impl IntoPackets for EmpPacket {
         }
         packet[2] = self.sequence_index;
         packet[BODY_START..].copy_from_slice(&self.body);
-        Ok(Decoded::new(SinglePacketIter::new(packet)))
+        packet
+    }
+}
+
+impl IntoPackets for EmpPacket {
+    type Iter = SinglePacketIter;
+    type Warning = EmpWarning;
+
+    fn into_packets(self) -> Result<Decoded<SinglePacketIter, EmpWarning>, EncodeError> {
+        Ok(Decoded::new(SinglePacketIter::new(self.to_bytes())))
     }
 }

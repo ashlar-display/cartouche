@@ -80,7 +80,26 @@ A set of extended metadata runs over one or more packets. `EmpPacket` is one of 
 | `body`           | the 28 body bytes |
 
 HB2 is the packet's place in its set, not a length, and there is no checksum. HB1's other
-bits are warned if set. The set's own header and data, inside the bodies, are not read.
+bits are warned if set.
+
+`EmpSet` writes a whole set: the header in the first body, then the data, 21 bytes in the
+first packet and 28 in each later one. Reading a set back from its packets is not provided.
+
+| `EmpSetHeader` field | Where in the first body |
+|----------------------|-------------------------|
+| `new`                | PB0 bit 7 |
+| `end`                | PB0 bit 6 |
+| `data_set_type`      | PB0 bits 4–5: 0 periodic pseudo-static, 1 periodic dynamic, 2 unique |
+| `afr`                | PB0 bit 3 |
+| `vfr`                | PB0 bit 2 |
+| `sync`               | PB0 bit 1 |
+| `organization_id`    | PB2: 0 vendor, 1 HDMI, 2 CTA, 3 VESA |
+| `data_set_tag`       | PB3 and PB4, high byte first |
+
+PB5 and PB6 are the data's length, high byte first, counting data bytes only. A set has at
+most 256 packets, so 7161 data bytes; longer data is refused, as how senders split it is
+not known. The bytes after the data in the last packet are zero, or with
+`EmpPadding::KeepPrevious` those of the packet before, as one sender leaves them.
 
 ## SPD InfoFrame (0x83)
 

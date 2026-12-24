@@ -20,6 +20,9 @@ pub use content::{Acp, Isrc1, Isrc2, IsrcFlagOrder};
 mod emp;
 pub use emp::EmpPacket;
 
+mod emp_set;
+pub use emp_set::{DataSetType, EmpEncodeOptions, EmpPadding, EmpSet, EmpSetHeader, EmpSetIter};
+
 mod gamut;
 pub use gamut::GamutMetadata;
 
