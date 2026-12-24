@@ -40,9 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flag, so everything after it was 16 bits out. Its original picture info follows its flag.
 - `SlHdrOptions` has `original_picture_info_follows_its_flag`, for the receiver that reads it
   there in every message.
-- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read whole (with a warning in an earlier
-  version).
-  0.4.0 cut it to 7 bits, sending or reading another mode.
+- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read whole; in a frame
+  of an earlier version it is read whole with a warning. 0.4.0 cut it to 7 bits, sending or
+  reading another mode.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field
   is cleared.
@@ -103,7 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
   `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
   `Default` and assign. Its packets decoded as `Unknown` before.
-- `Display` and `core::error::Error` for `EncodeError` and `DecodeError`.
+- `Display` and `core::error::Error` for `EncodeError`, `DecodeError` and
+  `EmpAssemblyError`.
 - `UnexpectedHeader` on the AVI, Audio and HDR Static warnings, for a version or length that
   no surveyed sender writes.
 - `ReservedBitsSet` on the AVI, Audio, HDR Static and HDMI Forum VSI warnings, for a
