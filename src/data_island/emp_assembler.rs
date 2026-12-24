@@ -60,8 +60,9 @@ enum State {
     /// Waiting for a first packet.
     Idle,
     Open(Open),
-    /// The rest of a set already reported, up to its last packet.
-    Skipping,
+    /// The rest of a set already reported, up to its last packet: the index passed over
+    /// last, since one that does not advance belongs to another set.
+    Skipping(u8),
 }
 
 /// Puts extended metadata sets together, into a buffer the caller lends.
@@ -139,9 +140,14 @@ impl<'b> EmpAssembler<'b> {
                         sequence_index: packet.sequence_index,
                     });
                 }
-                State::Skipping => {
+                State::Skipping(passed) => {
                     self.skip(packet);
-                    return Ok(None);
+                    if packet.sequence_index > passed {
+                        return Ok(None);
+                    }
+                    return Err(EmpAssemblyError::NoFirstPacket {
+                        sequence_index: packet.sequence_index,
+                    });
                 }
             }
         };
@@ -238,7 +244,7 @@ impl<'b> EmpAssembler<'b> {
         self.state = if packet.last {
             State::Idle
         } else {
-            State::Skipping
+            State::Skipping(packet.sequence_index)
         };
     }
 

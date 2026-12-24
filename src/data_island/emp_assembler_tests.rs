@@ -361,3 +361,19 @@ fn finish_reports_an_unfinished_set_and_then_the_dropped_one() {
         Some(EmpAssemblyError::DroppedSets { count: 1 })
     );
 }
+
+#[test]
+fn a_set_with_no_first_packet_is_reported_while_skipping_another() {
+    let mut buffer = [0; 64];
+    let mut assembler = EmpAssembler::new(&mut buffer, EmpAssemblerOptions::default());
+    // A set with a gap, whose last packet is lost.
+    assert!(assembler.push(&first(FIRST, 64)).unwrap().is_none());
+    assert!(assembler.push(&packet(MIDDLE, 2, &[])).is_err());
+    assert!(assembler.push(&packet(MIDDLE, 3, &[])).unwrap().is_none());
+    // The next set's first packet is lost: its index does not advance.
+    assert_eq!(
+        assembler.push(&packet(MIDDLE, 1, &[])).err(),
+        Some(EmpAssemblyError::NoFirstPacket { sequence_index: 1 })
+    );
+    assert!(assembler.push(&packet(LAST, 2, &[])).unwrap().is_none());
+}
