@@ -88,6 +88,11 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::HdrStaticWarning;
 
+/// The version every surveyed sender writes.
+const VERSION: u8 = 1;
+/// The length every surveyed sender writes with a type-1 descriptor: PB1 to PB26.
+const TYPE_1_LENGTH: u8 = 26;
+
 impl HdrStaticInfoFrame {
     /// Decode an HDR Static Metadata InfoFrame from a 31-byte wire packet.
     ///
@@ -101,6 +106,7 @@ impl HdrStaticInfoFrame {
     /// - [`HdrStaticWarning::ChecksumMismatch`]
     /// - [`HdrStaticWarning::ReservedFieldNonZero`]
     /// - [`HdrStaticWarning::UnknownEnumValue`]
+    /// - [`HdrStaticWarning::UnexpectedHeader`]: a version or length no surveyed sender writes.
     /// - [`HdrStaticWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(
         packet: &[u8; 31],
@@ -154,6 +160,20 @@ impl HdrStaticInfoFrame {
 
         // Where the bytes nobody reads start: an unknown descriptor keeps them all.
         let unread = if descriptor_id == 0 { 29 } else { packet.len() };
+
+        // An unknown descriptor's length is not known.
+        for (field, found, expected) in [
+            ("version", packet[1], packet[1] == VERSION),
+            (
+                "length",
+                length,
+                descriptor_id != 0 || length == TYPE_1_LENGTH,
+            ),
+        ] {
+            if !expected {
+                decoded.push_warning(HdrStaticWarning::UnexpectedHeader { field, found });
+            }
+        }
 
         decoded.value.metadata = match descriptor_id {
             0 => {

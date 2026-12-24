@@ -251,3 +251,49 @@ fn the_bytes_of_an_unknown_descriptor_are_not_dropped() {
             .any(|w| matches!(w, crate::warn::HdrStaticWarning::ReservedBitsSet { .. }))
     );
 }
+
+/// A header that a sender writes is not warned of, and another is.
+#[test]
+fn a_header_no_sender_writes_is_warned_of() {
+    let warned = |version, length| {
+        let mut packet = [0u8; 31];
+        packet[1] = version;
+        packet[2] = length;
+        HdrStaticInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .find_map(|w| match *w {
+                crate::warn::HdrStaticWarning::UnexpectedHeader { field, found } => {
+                    Some((field, found))
+                }
+                _ => None,
+            })
+    };
+    {
+        let (version, length) = (1, 26);
+        assert_eq!(warned(version, length), None, "{version} {length}");
+    }
+    for (version, length, field) in [(2, 26, "version"), (1, 3, "length"), (1, 27, "length")] {
+        let found = if field == "version" { version } else { length };
+        assert_eq!(
+            warned(version, length),
+            Some((field, found)),
+            "{version} {length}"
+        );
+    }
+}
+
+/// An unknown descriptor's length is not known, so none is warned of.
+#[test]
+fn an_unknown_descriptor_may_have_any_length() {
+    let mut packet = [0u8; 31];
+    packet[1] = 1;
+    packet[2] = 5;
+    packet[4] = 1 << 3;
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    assert!(
+        !decoded
+            .iter_warnings()
+            .any(|w| matches!(w, crate::warn::HdrStaticWarning::UnexpectedHeader { .. }))
+    );
+}

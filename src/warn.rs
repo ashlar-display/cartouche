@@ -46,6 +46,14 @@ pub enum AviWarning {
         /// The bits set.
         bits: u8,
     },
+    /// The version or length is one that no surveyed sender writes. The frame is decoded
+    /// all the same.
+    UnexpectedHeader {
+        /// `"version"` or `"length"`.
+        field: &'static str,
+        /// The byte found.
+        found: u8,
+    },
 }
 
 /// Warnings produced while decoding an Audio InfoFrame.
@@ -85,6 +93,14 @@ pub enum AudioWarning {
         /// The bits set.
         bits: u8,
     },
+    /// The version or length is one that no surveyed sender writes. The frame is decoded
+    /// all the same.
+    UnexpectedHeader {
+        /// `"version"` or `"length"`.
+        field: &'static str,
+        /// The byte found.
+        found: u8,
+    },
 }
 
 /// Warnings produced while decoding an HDR Static Metadata InfoFrame.
@@ -123,6 +139,14 @@ pub enum HdrStaticWarning {
         byte: u8,
         /// The bits set.
         bits: u8,
+    },
+    /// The version or length is one that no surveyed sender writes. The frame is decoded
+    /// all the same.
+    UnexpectedHeader {
+        /// `"version"` or `"length"`.
+        field: &'static str,
+        /// The byte found.
+        found: u8,
     },
 }
 
