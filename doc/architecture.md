@@ -472,8 +472,10 @@ The `alloc` feature (implied by `std`) has two concrete effects on the API:
    `extension` field only in `alloc`/`std` builds; in bare builds extension bytes are
    consumed and discarded during decode.
 
-All other encode and decode behaviour — including full HDR10+ and SL-HDR parsing — is
-identical across all three build tiers.
+Decoding warns with `DynamicHdrWarning::DataNotRetained` for each of these, and
+`into_packets` returns `EncodeError::PayloadNotRetained` for an `Unknown` frame. All other
+encode and decode behaviour — including HDR10+ and SL-HDR field parsing — is identical
+across all three build tiers.
 
 A `serde` feature flag (optional, no implied `std`) enables `Serialize` and `Deserialize`
 on all public types, matching the convention of the sibling crates. It has no effect on
