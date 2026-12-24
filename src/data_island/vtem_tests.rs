@@ -233,3 +233,13 @@ fn a_packet_gives_the_base_timing_of_a_set_of_length_0() {
             .eq(&[EmpWarning::LongerThanContent { length: 5 }])
     );
 }
+
+#[test]
+fn the_largest_value_of_each_field_is_sent() {
+    let vtem = Vtem {
+        base_refresh_rate: 1023,
+        next_transfer_rate: 31,
+        ..Vtem::default()
+    };
+    assert_eq!(vtem.to_bytes(), Ok([0x00, 0, 0xFB, 0xFF]));
+}
