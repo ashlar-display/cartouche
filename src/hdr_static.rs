@@ -30,10 +30,12 @@ pub enum Eotf {
 /// MaxFALL are in cd/m².
 ///
 /// The three primaries are in the order of the wire and carry no colour names, because
-/// senders disagree on it: Linux compositors (gamescope, `KWin`, Mutter) write red, green,
-/// blue, and `Amlogic`'s driver green, blue, red
-/// (`stack/reviews/infoframe-layout-refsurvey-2026-12`). Which colour a point is shows in
-/// its coordinates: [`rgb_primaries`](Self::rgb_primaries).
+/// senders disagree on it. Red, green, blue: gamescope 7b1e43e0
+/// `src/Backends/DRMBackend.cpp:3653-3658`, `KWin` f9b25151
+/// `src/backends/drm/drm_pipeline.cpp:761-765`, Mutter 9214ce77
+/// `src/backends/meta-output.c:563-565`. Green, blue, red: `CoreELEC/common_drivers`
+/// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
+/// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticMetadataType1 {
@@ -124,8 +126,10 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::HdrStaticWarning;
 
-// The layout: `stack/reviews/infoframe-layout-refsurvey-2026-12` (Linux `hdmi.c`, Xilinx
-// `xv_hdmic.c`, NVIDIA `nvtiming.h`): PB1 the EOTF, PB2 the descriptor ID, data from PB3.
+// PB1 the EOTF, PB2 the descriptor ID, data from PB3: torvalds/linux 4dce97c6
+// drivers/video/hdmi.c:777-785, Xilinx/embeddedsw 5aebf0de
+// .../v_hdmi_common/src/xv_hdmic.c:1401-1409, NVIDIA/open-gpu-kernel-modules a4b95f6a
+// src/common/modeset/timing/nvtiming.h:4345-4356.
 /// The EOTF, 3 bits of PB1.
 const EOTF_MASK: u8 = 0x07;
 /// The first reserved bit of PB1 and of PB2, above the 3-bit field in each.

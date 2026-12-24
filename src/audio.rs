@@ -2,8 +2,11 @@
 ///
 /// The channel counts CC can say; CC 0 is [`ChannelCount::ReferToStream`].
 const CHANNEL_COUNTS: core::ops::RangeInclusive<u8> = 2..=8;
-// The layout of PB1 and PB5 and the LFE codes:
-// `stack/reviews/infoframe-layout-refsurvey-2026-12` (Linux, Xilinx, NVIDIA, HiSilicon).
+// The layout of PB1 and PB5 and the LFE codes, as these write or name them:
+// torvalds/linux 4dce97c6 drivers/video/hdmi.c:402-414,
+// Xilinx/embeddedsw 5aebf0de .../v_hdmi_common/src/xv_hdmic.c:1186-1210,
+// NVIDIA/open-gpu-kernel-modules a4b95f6a src/common/modeset/timing/nvtiming.h:3533-3606,
+// openharmony/device_soc_hisilicon 1ee91262 .../hdmi/src/mkp/drv_hdmi_infoframe.c:250-262.
 /// Where the coding type starts in PB1.
 const CODING_TYPE_SHIFT: u8 = 4;
 /// The one reserved bit of PB1, between the coding type and the channel count.
