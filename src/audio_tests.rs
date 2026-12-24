@@ -398,3 +398,16 @@ fn a_level_shift_over_4_bits_is_refused() {
         }
     );
 }
+
+#[test]
+fn the_widest_level_shift_is_written() {
+    let frame = AudioInfoFrame {
+        level_shift: 15,
+        ..default_frame()
+    };
+    let packet = frame.into_packets().unwrap().value.next().unwrap();
+    assert_eq!(
+        AudioInfoFrame::decode(&packet).unwrap().value.level_shift,
+        15
+    );
+}
