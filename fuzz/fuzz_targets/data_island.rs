@@ -1,6 +1,8 @@
 #![no_main]
 
-use cartouche::data_island::DataIslandPacket;
+use cartouche::data_island::{
+    BrokenSets, Cvtem, DataIslandPacket, EmpAssembler, EmpAssemblerOptions, EmpPacket, Vtem,
+};
 use cartouche::decode_packet;
 use cartouche::encode::IntoPackets;
 use cartouche::frame::{InfoFrame, InfoFramePacket};
@@ -19,6 +21,7 @@ fn encode(value: DataIslandPacket) -> Option<[u8; 31]> {
         DataIslandPacket::Isrc1(v) => first(v),
         DataIslandPacket::Isrc2(v) => first(v),
         DataIslandPacket::GamutMetadata(v) => first(v),
+        DataIslandPacket::ExtendedMetadata(v) => first(v),
         DataIslandPacket::Unknown { packet } => first(InfoFrame::Unknown { packet }),
         DataIslandPacket::InfoFrame(frame) => match frame {
             InfoFramePacket::Avi(v) => first(v),
@@ -44,7 +47,41 @@ fn encode(value: DataIslandPacket) -> Option<[u8; 31]> {
     }
 }
 
+/// The input as a stream of packets of sets, three bytes of header and body each.
+fn assemble(data: &[u8], broken_sets: BrokenSets) {
+    let mut buffer = [0u8; 512];
+    let mut options = EmpAssemblerOptions::default();
+    options.broken_sets = broken_sets;
+    let mut assembler = EmpAssembler::new(&mut buffer, options);
+    for chunk in data.chunks(31) {
+        let mut body = [0u8; 28];
+        let rest = chunk.get(2..).unwrap_or_default();
+        let n = rest.len().min(28);
+        body[..n].copy_from_slice(&rest[..n]);
+        let flags = chunk[0];
+        let packet = EmpPacket {
+            first: flags & 0x80 != 0,
+            last: flags & 0x40 != 0,
+            // Small, so that streams often run in order.
+            sequence_index: chunk.get(1).copied().unwrap_or(0) % 8,
+            body,
+        };
+        let _ = Vtem::decode_packet(&packet);
+        if let Ok(Some(set)) = assembler.push(&packet) {
+            let _ = Vtem::decode(set.value.data);
+            let _ = Cvtem::decode(set.value.data);
+        }
+    }
+    // An unfinished set, then the dropped ones.
+    let _ = assembler.finish().is_ok();
+    let _ = assembler.finish().is_ok();
+    assert!(matches!(assembler.finish(), Ok(None)));
+}
+
 fuzz_target!(|data: &[u8]| {
+    assemble(data, BrokenSets::Reject);
+    assemble(data, BrokenSets::Accept);
+
     let mut packet = [0u8; 31];
     let n = data.len().min(31);
     packet[..n].copy_from_slice(&data[..n]);
