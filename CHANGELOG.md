@@ -33,8 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns
   `alloc` on.
+- `DynamicHdrInfoFrame::decode_sequence_with` takes `SequenceOptions` for a sequence whose
+  chunks do not add up to its `total_bytes`: `ShortSequence::Accept` reads it up to its
+  first gap, with the warning `BytesShortOfTotal`, and `ExcessBytes::Discard` drops the
+  bytes beyond.
 
 ### Fixed
+
+- `decode_sequence` took the total length and the format identifier from the first packet,
+  however garbled. It takes them from the first Dynamic HDR packet whose checksum verifies.
 
 - `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
   buffer and went on appending later ones. It now returns the new
