@@ -338,17 +338,23 @@ fn a_header_no_sender_writes_is_warned_of() {
         AudioInfoFrame::decode(&packet)
             .unwrap()
             .iter_warnings()
-            .filter_map(|w| match *w {
-                crate::warn::AudioWarning::UnexpectedHeader { field, .. } => Some(field),
+            .find_map(|w| match *w {
+                crate::warn::AudioWarning::UnexpectedHeader { field, found } => {
+                    Some((field, found))
+                }
                 _ => None,
             })
-            .next()
     };
     {
         let (version, length) = (1, 10);
         assert_eq!(warned(version, length), None, "{version} {length}");
     }
     for (version, length, field) in [(2, 10, "version"), (1, 9, "length"), (1, 11, "length")] {
-        assert_eq!(warned(version, length), Some(field), "{version} {length}");
+        let found = if field == "version" { version } else { length };
+        assert_eq!(
+            warned(version, length),
+            Some((field, found)),
+            "{version} {length}"
+        );
     }
 }

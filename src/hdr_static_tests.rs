@@ -262,17 +262,38 @@ fn a_header_no_sender_writes_is_warned_of() {
         HdrStaticInfoFrame::decode(&packet)
             .unwrap()
             .iter_warnings()
-            .filter_map(|w| match *w {
-                crate::warn::HdrStaticWarning::UnexpectedHeader { field, .. } => Some(field),
+            .find_map(|w| match *w {
+                crate::warn::HdrStaticWarning::UnexpectedHeader { field, found } => {
+                    Some((field, found))
+                }
                 _ => None,
             })
-            .next()
     };
     {
         let (version, length) = (1, 26);
         assert_eq!(warned(version, length), None, "{version} {length}");
     }
     for (version, length, field) in [(2, 26, "version"), (1, 3, "length"), (1, 27, "length")] {
-        assert_eq!(warned(version, length), Some(field), "{version} {length}");
+        let found = if field == "version" { version } else { length };
+        assert_eq!(
+            warned(version, length),
+            Some((field, found)),
+            "{version} {length}"
+        );
     }
+}
+
+/// An unknown descriptor's length is not known, so none is warned of.
+#[test]
+fn an_unknown_descriptor_may_have_any_length() {
+    let mut packet = [0u8; 31];
+    packet[1] = 1;
+    packet[2] = 5;
+    packet[4] = 1 << 3;
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    assert!(
+        !decoded
+            .iter_warnings()
+            .any(|w| matches!(w, crate::warn::HdrStaticWarning::UnexpectedHeader { .. }))
+    );
 }

@@ -153,9 +153,9 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::AudioWarning;
 
-/// The version every sender writes.
+/// The version every surveyed sender writes.
 const VERSION: u8 = 1;
-/// The length every sender writes: PB1 to PB10.
+/// The length every surveyed sender writes: PB1 to PB10.
 const LENGTH: u8 = 10;
 
 impl AudioInfoFrame {
@@ -172,7 +172,7 @@ impl AudioInfoFrame {
     /// - [`AudioWarning::ReservedFieldNonZero`] — a reserved bit was set.
     /// - [`AudioWarning::UnknownEnumValue`] — a field contained a value not
     ///   defined by CTA-861.
-    /// - [`AudioWarning::UnexpectedHeader`]: a version or length no sender writes.
+    /// - [`AudioWarning::UnexpectedHeader`]: a version or length no surveyed sender writes.
     /// - [`AudioWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AudioInfoFrame, AudioWarning>, DecodeError> {
         let length = packet[2];

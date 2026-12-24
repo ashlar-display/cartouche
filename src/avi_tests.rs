@@ -493,11 +493,10 @@ fn a_header_no_sender_writes_is_warned_of() {
         AviInfoFrame::decode(&packet)
             .unwrap()
             .iter_warnings()
-            .filter_map(|w| match *w {
-                crate::warn::AviWarning::UnexpectedHeader { field, .. } => Some(field),
+            .find_map(|w| match *w {
+                crate::warn::AviWarning::UnexpectedHeader { field, found } => Some((field, found)),
                 _ => None,
             })
-            .next()
     };
     for (version, length) in [(1, 13), (2, 13), (3, 13), (4, 13), (4, 14), (4, 15)] {
         assert_eq!(warned(version, length), None, "{version} {length}");
@@ -507,9 +506,15 @@ fn a_header_no_sender_writes_is_warned_of() {
         (5, 13, "version"),
         (2, 12, "length"),
         (2, 14, "length"),
+        (1, 14, "length"),
         (4, 12, "length"),
         (4, 16, "length"),
     ] {
-        assert_eq!(warned(version, length), Some(field), "{version} {length}");
+        let found = if field == "version" { version } else { length };
+        assert_eq!(
+            warned(version, length),
+            Some((field, found)),
+            "{version} {length}"
+        );
     }
 }

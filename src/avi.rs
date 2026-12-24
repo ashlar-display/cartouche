@@ -271,7 +271,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ChecksumMismatch`]
     /// - [`AviWarning::ReservedFieldNonZero`]
     /// - [`AviWarning::UnknownEnumValue`]
-    /// - [`AviWarning::UnexpectedHeader`]: a version or length no sender writes.
+    /// - [`AviWarning::UnexpectedHeader`]: a version or length no surveyed sender writes.
     /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];

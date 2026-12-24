@@ -88,9 +88,9 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::HdrStaticWarning;
 
-/// The version every sender writes.
+/// The version every surveyed sender writes.
 const VERSION: u8 = 1;
-/// The length every sender writes with a type-1 descriptor: PB1 to PB26.
+/// The length every surveyed sender writes with a type-1 descriptor: PB1 to PB26.
 const TYPE_1_LENGTH: u8 = 26;
 
 impl HdrStaticInfoFrame {
@@ -106,7 +106,7 @@ impl HdrStaticInfoFrame {
     /// - [`HdrStaticWarning::ChecksumMismatch`]
     /// - [`HdrStaticWarning::ReservedFieldNonZero`]
     /// - [`HdrStaticWarning::UnknownEnumValue`]
-    /// - [`HdrStaticWarning::UnexpectedHeader`]: a version or length no sender writes.
+    /// - [`HdrStaticWarning::UnexpectedHeader`]: a version or length no surveyed sender writes.
     /// - [`HdrStaticWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(
         packet: &[u8; 31],
