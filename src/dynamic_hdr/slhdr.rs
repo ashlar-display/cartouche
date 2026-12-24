@@ -1,4 +1,4 @@
-use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
+use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, copy_metadata};
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
@@ -437,11 +437,25 @@ impl SlHdrMetadata {
         })
     }
 
+    /// Write the metadata to the start of `out` and return its length.
+    /// [`MAX_METADATA_LEN`](super::MAX_METADATA_LEN) bytes always suffice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
+    /// value that cannot be written, and [`EncodeError::BufferTooSmall`] when `out` cannot
+    /// hold it. Nothing is written then.
+    pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
+        copy_metadata(self.encode_buffer()?, out)
+    }
+
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
     /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
     /// value cannot be written.
-    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
+    pub(crate) fn encode_buffer(
+        &self,
+    ) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.itu_t_t35_country_code, 8);

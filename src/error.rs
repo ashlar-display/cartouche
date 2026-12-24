@@ -22,6 +22,11 @@ pub enum EncodeError {
     /// An [`Unknown`](crate::dynamic_hdr::DynamicHdrInfoFrame::Unknown) Dynamic HDR frame
     /// in a build without `alloc`, which holds no payload to send.
     PayloadNotRetained,
+    /// The buffer given to encode into is too short.
+    BufferTooSmall {
+        /// The bytes the value takes.
+        needed: usize,
+    },
 }
 
 /// A hard decode failure.

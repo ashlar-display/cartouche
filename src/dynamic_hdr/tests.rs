@@ -2517,3 +2517,23 @@ fn a_complete_sequence_out_of_order_is_kept_whole() {
     };
     assert_eq!(payload.len(), 46);
 }
+
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn metadata_is_written_into_a_callers_buffer() {
+    let (payload, meta) = make_minimal_hdr10plus_payload();
+    let mut out = [0xAA; MAX_METADATA_LEN];
+    let len = meta.encode(&mut out).unwrap();
+    assert_eq!(&out[..len], &payload[..]);
+    let mut short = [0xAA; 1];
+    assert_eq!(
+        meta.encode(&mut short),
+        Err(EncodeError::BufferTooSmall { needed: len })
+    );
+    assert_eq!(short, [0xAA]);
+
+    let (_, meta) = make_slhdr_full_body_payload();
+    let len = meta.encode(&mut out).unwrap();
+    let decoded = SlHdrMetadata::decode(&out[..len], &mut |_| {}).unwrap();
+    assert_eq!(decoded, meta);
+}

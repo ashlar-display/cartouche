@@ -18,6 +18,20 @@ use crate::warn::DynamicHdrWarning;
 /// Used as the stack-buffer size in bare `no_std` builds where heap allocation is unavailable.
 pub(crate) const MAX_DYNAMIC_HDR_PAYLOAD: usize = 2200;
 
+/// Bytes that hold any metadata this module writes.
+pub const MAX_METADATA_LEN: usize = MAX_DYNAMIC_HDR_PAYLOAD;
+
+/// Copies an encoded `(buffer, length)` to the start of `out`.
+fn copy_metadata(
+    (buf, len): ([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize),
+    out: &mut [u8],
+) -> Result<usize, EncodeError> {
+    out.get_mut(..len)
+        .ok_or(EncodeError::BufferTooSmall { needed: len })?
+        .copy_from_slice(&buf[..len]);
+    Ok(len)
+}
+
 /// Format identifier of SL-HDR metadata.
 const FORMAT_SL_HDR: u8 = 0x02;
 /// Format identifier of HDR10+ metadata.
@@ -642,10 +656,10 @@ impl IntoPackets for DynamicHdrInfoFrame {
                 }
             }
             DynamicHdrInfoFrame::Hdr10Plus(meta) => {
-                DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode())
+                DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode_buffer())
             }
             DynamicHdrInfoFrame::SlHdr(meta) => {
-                DynamicHdrIter::encoded(FORMAT_SL_HDR, meta.encode())
+                DynamicHdrIter::encoded(FORMAT_SL_HDR, meta.encode_buffer())
             }
         }
     }
