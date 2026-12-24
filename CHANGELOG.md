@@ -30,9 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tone_mapping: Option<ToneMapping>`; `BezierAnchors::anchors` holds 15; the presence flags
   of the peak luminance tables are gone. The HDR10+ types are `#[non_exhaustive]`: build one
   from its `Default` and assign.
-- HDR10+ and SL-HDR values outside their standards' ranges, which 0.4.0 wrote and read in
-  silence, are warned about by `decode` and refused by `encode`, unless the options say
-  `ValueLimits::FieldWidths`. `Hdr10PlusMetadata::default()` is a version 1 message with one
+- `decode` warns about, and `encode` refuses, what 0.4.0 wrote and read in silence: a
+  header that is not the format's, an HDR10+ version other than 0 or 1, values outside the
+  standards' ranges (and a targeted maximum luminance over 10000) and data HDR10+ version 1
+  does not allow, such as ten percentiles. `ValueLimits::FieldWidths` in the options lets
+  `encode` write them. `Hdr10PlusMetadata::default()` is a version 1 message with one
   window and the nine recommended percentages.
 - The SL-HDR types are `#[non_exhaustive]`: build one from its `Default` and assign.
   `SlHdrBody` and `SlHdrExtension` are exported.
