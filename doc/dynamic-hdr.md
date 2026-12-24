@@ -59,6 +59,17 @@ match frame.value {
 }
 ```
 
+### Length that does not match
+
+`decode_sequence` refuses a sequence whose chunks add up to less than `total_bytes`, and
+keeps every byte of one that carries more. Both are choices, with no receiver
+implementation surveyed, so `decode_sequence_with` takes `SequenceOptions` to change them:
+
+| Field    | Default  | Other |
+|----------|----------|-------|
+| `short`  | `Refuse` | `Accept`: decode what arrived, with `BytesShortOfTotal`. |
+| `excess` | `Keep`   | `Discard`: drop bytes beyond `total_bytes`, with `BytesBeyondTotal`. |
+
 ## Encoding
 
 ```rust
@@ -265,7 +276,8 @@ verifies, or of the first packet if none does.
 | `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
 | `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
-| `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; all are given to the format's decoder, and only `Unknown` (with `alloc`) keeps the extra bytes. |
+| `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; by default all are given to the format's decoder, and only `Unknown` (with `alloc`) keeps the extra bytes. |
+| `BytesShortOfTotal { expected, received }` | The chunks add up to less than `total_bytes`, and the options accepted it. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
 | `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
 | `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the sequence's. |

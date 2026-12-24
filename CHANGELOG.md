@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `decode_sequence` returned whatever had arrived when a packet was missing or short. It
   now returns `DecodeError::IncompleteSequence`, and warns with
   `DynamicHdrWarning::BytesBeyondTotal` when more arrived than declared.
+  `decode_sequence_with` and `SequenceOptions` change both.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.

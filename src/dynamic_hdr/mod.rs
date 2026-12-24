@@ -264,6 +264,46 @@ pub enum DynamicHdrInfoFrame {
     },
 }
 
+/// What [`DynamicHdrInfoFrame::decode_sequence_with`] does with a sequence whose chunks do
+/// not add up to its `total_bytes`. Both defaults are choices: no receiver implementation
+/// has been surveyed for either.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct SequenceOptions {
+    /// Chunks adding up to less than `total_bytes`.
+    pub short: ShortSequence,
+    /// Chunks adding up to more than `total_bytes`.
+    pub excess: ExcessBytes,
+}
+
+/// What to do when a sequence's chunks add up to less than its `total_bytes`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ShortSequence {
+    /// Return [`DecodeError::IncompleteSequence`].
+    #[default]
+    Refuse,
+    /// Decode what arrived and warn with [`DynamicHdrWarning::BytesShortOfTotal`]. The
+    /// format's decoder may still refuse it.
+    Accept,
+}
+
+/// What to do with bytes beyond a sequence's `total_bytes`. Either way the decode warns with
+/// [`DynamicHdrWarning::BytesBeyondTotal`].
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ExcessBytes {
+    /// Give them to the format's decoder. More than 2200 bytes in all is
+    /// [`DecodeError::PayloadTooLong`].
+    #[default]
+    Keep,
+    /// Drop them before the format's decoder, as for a sender that pads its packets.
+    Discard,
+}
+
 impl DynamicHdrInfoFrame {
     /// Assemble a [`DynamicHdrInfoFrame`] from a complete sequence of wire packets.
     ///
@@ -295,6 +335,20 @@ impl DynamicHdrInfoFrame {
     pub fn decode_sequence(
         packets: &[[u8; 31]],
     ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
+        Self::decode_sequence_with(packets, SequenceOptions::default())
+    }
+
+    /// [`decode_sequence`](Self::decode_sequence), with `options` for a sequence whose
+    /// length does not match its `total_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_sequence`](Self::decode_sequence), except where `options` accepts or
+    /// discards what it refuses.
+    pub fn decode_sequence_with(
+        packets: &[[u8; 31]],
+        options: SequenceOptions,
+    ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
         if packets.is_empty() {
             return Err(DecodeError::EmptySequence);
         }
@@ -319,6 +373,9 @@ impl DynamicHdrInfoFrame {
         // buffer. MAX_DYNAMIC_HDR_PAYLOAD is sized for the worst-case payload.
         let mut payload_buf = [0u8; MAX_DYNAMIC_HDR_PAYLOAD];
         let mut payload_len = 0usize;
+        // Every byte the chunks carry, kept or not.
+        let mut received = 0usize;
+        let declared = usize::from(total_bytes);
 
         for (i, packet) in packets.iter().enumerate() {
             let frag = DynamicHdrFragment::decode(packet)?;
@@ -351,26 +408,42 @@ impl DynamicHdrInfoFrame {
 
             // Chunk accumulation.
             let chunk = &frag.value.chunk[..frag.value.chunk_len as usize];
-            let new_len = payload_len.saturating_add(chunk.len());
+            received = received.saturating_add(chunk.len());
+            let keep = match options.excess {
+                ExcessBytes::Keep => chunk.len(),
+                ExcessBytes::Discard => chunk.len().min(declared.saturating_sub(payload_len)),
+            };
+            let new_len = payload_len.saturating_add(keep);
             // Dropping the chunk would leave a gap that later chunks close over.
             if new_len > MAX_DYNAMIC_HDR_PAYLOAD {
                 return Err(DecodeError::PayloadTooLong);
             }
-            payload_buf[payload_len..new_len].copy_from_slice(chunk);
+            payload_buf[payload_len..new_len].copy_from_slice(&chunk[..keep]);
             payload_len = new_len;
         }
 
         // What arrived against what was declared.
-        if payload_len < usize::from(total_bytes) {
-            return Err(DecodeError::IncompleteSequence {
-                expected: total_bytes,
-                received: payload_len as u16,
-            });
+        let received_bytes = u16::try_from(received).unwrap_or(u16::MAX);
+        if received < declared {
+            match options.short {
+                ShortSequence::Refuse => {
+                    return Err(DecodeError::IncompleteSequence {
+                        expected: total_bytes,
+                        received: received_bytes,
+                    });
+                }
+                ShortSequence::Accept => {
+                    decoded.push_warning(DynamicHdrWarning::BytesShortOfTotal {
+                        expected: total_bytes,
+                        received: received_bytes,
+                    });
+                }
+            }
         }
-        if payload_len > usize::from(total_bytes) {
+        if received > declared {
             decoded.push_warning(DynamicHdrWarning::BytesBeyondTotal {
                 expected: total_bytes,
-                received: payload_len as u16,
+                received: received_bytes,
             });
         }
 

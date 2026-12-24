@@ -2339,3 +2339,72 @@ fn decode_sequence_ignores_the_total_of_a_corrupted_header() {
             found: 302,
         }));
 }
+
+#[test]
+fn a_short_sequence_is_decoded_when_accepted() {
+    let first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[first], options).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesShortOfTotal {
+            expected: 46,
+            received: 23,
+        }));
+}
+
+#[test]
+fn a_sequence_of_the_declared_length_is_not_warned_about_it() {
+    let packet = make_packet(0, 23, 0x7E, &[0xAAu8; 23]);
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[packet], options).unwrap();
+    assert!(!decoded.iter_warnings().any(|w| matches!(
+        w,
+        DynamicHdrWarning::BytesShortOfTotal { .. } | DynamicHdrWarning::BytesBeyondTotal { .. }
+    )));
+}
+
+/// 96 full packets carry 2208 bytes: too many to keep, but not when all beyond
+/// `total_bytes` are discarded.
+#[test]
+fn discarded_bytes_do_not_count_against_the_buffer() {
+    let packets: [[u8; 31]; 96] =
+        core::array::from_fn(|i| make_packet(i as u8, 2200, 0x7E, &[0xAAu8; 23]));
+    assert_eq!(
+        DynamicHdrInfoFrame::decode_sequence(&packets).map(|_| ()),
+        Err(DecodeError::PayloadTooLong)
+    );
+    let options = SequenceOptions {
+        excess: ExcessBytes::Discard,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesBeyondTotal {
+            expected: 2200,
+            received: 2208,
+        }));
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn discarded_bytes_are_not_kept() {
+    let packet = make_packet(0, 2, 0x7E, &[1, 2, 3]);
+    let options = SequenceOptions {
+        excess: ExcessBytes::Discard,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[packet], options).unwrap();
+    assert_eq!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x7E,
+            payload: alloc::vec![1, 2],
+        }
+    );
+}

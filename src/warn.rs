@@ -161,8 +161,19 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
-    /// The chunks of a sequence add up to more than its `total_bytes`. All of them are given
-    /// to the format's decoder; only an `Unknown` frame, with `alloc`, keeps the extra bytes.
+    /// The chunks of a sequence add up to less than its `total_bytes`, and
+    /// [`ShortSequence::Accept`](crate::dynamic_hdr::ShortSequence::Accept) decoded what
+    /// arrived.
+    BytesShortOfTotal {
+        /// The sequence's `total_bytes`.
+        expected: u16,
+        /// The bytes the chunks add up to.
+        received: u16,
+    },
+    /// The chunks of a sequence add up to more than its `total_bytes`. By default all
+    /// of them are given to the format's decoder, and only an `Unknown` frame, with `alloc`,
+    /// keeps the extra bytes; see
+    /// [`ExcessBytes`](crate::dynamic_hdr::ExcessBytes).
     BytesBeyondTotal {
         /// The sequence's `total_bytes`.
         expected: u16,
