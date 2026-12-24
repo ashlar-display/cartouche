@@ -48,3 +48,10 @@ path = "fuzz_targets/dynamic_hdr.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "data_island"
+path = "fuzz_targets/data_island.rs"
+test = false
+doc = false
+bench = false
