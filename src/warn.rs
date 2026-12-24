@@ -313,6 +313,46 @@ pub enum GamutMetadataWarning {
     },
 }
 
+/// Warnings produced while decoding or encoding a Source Product Description InfoFrame.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SpdWarning {
+    /// The packet checksum did not verify.
+    ChecksumMismatch {
+        /// The checksum value that would have verified correctly.
+        expected: u8,
+        /// The checksum value found in the packet.
+        found: u8,
+    },
+    /// The frame is longer than its content.
+    LongerThanContent {
+        /// The value of the `length` field.
+        length: u8,
+        /// The length the content needs.
+        content: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// A name has a byte with bit 7 set, which not every reader keeps.
+    HighBitSet {
+        /// Name of the field.
+        field: &'static str,
+    },
+    /// Bytes after the content were not zero.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -331,6 +371,8 @@ pub enum Warning {
     Avi(AviWarning),
     /// A warning from decoding an Audio InfoFrame.
     Audio(AudioWarning),
+    /// A warning from decoding a Source Product Description InfoFrame.
+    Spd(SpdWarning),
     /// A warning from decoding an HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticWarning),
     /// A warning from decoding an HDMI Forum Vendor-Specific InfoFrame.

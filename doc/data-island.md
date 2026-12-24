@@ -67,3 +67,22 @@ so it is written as it was read.
 
 The body is not interpreted: which profiles give it a length and checksum, and the layout of
 the boundary data, are not known from two public sources.
+
+## SPD InfoFrame (0x83)
+
+An InfoFrame, so `decode` takes it too. Version 1, length 25.
+
+| Field                 | Where      | Notes |
+|-----------------------|------------|-------|
+| `vendor_name`         | PB1–PB8    | Bytes; a short name is filled with zeros. |
+| `product_description` | PB9–PB24   | As above. |
+| `source`              | PB25       | 0 unknown to 13 portable media player; other codes `Reserved`. |
+
+Another version or a length under 25 is an error. A longer frame is read and warned with
+`LongerThanContent`, and non-zero bytes after PB25 with `ReservedBitsSet`, so a caller can
+be as strict as it likes. Whether the names are limited to 7 bits is not settled: every byte
+is kept, and a set bit 7 is warned.
+
+AMD's FreeSync data uses the same type code, with `1A 00 00` in PB1–PB3 and versions and
+lengths of its own. It decodes to `InfoFramePacket::AmdFreeSync`, which holds the whole
+packet; its content is not read.

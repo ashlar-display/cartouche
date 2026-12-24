@@ -52,6 +52,9 @@ pub mod hdmi_forum_vsi;
 /// The [`HdrStaticInfoFrame`](hdr_static::HdrStaticInfoFrame) type.
 pub mod hdr_static;
 
+/// The [`SpdInfoFrame`](spd::SpdInfoFrame) type.
+pub mod spd;
+
 /// The [`InfoFrame`](frame::InfoFrame) and [`InfoFramePacket`](frame::InfoFramePacket) enums.
 pub mod frame;
 

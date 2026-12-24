@@ -6,6 +6,7 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::HdrStaticInfoFrame;
+use crate::spd::SpdInfoFrame;
 use crate::warn::Warning;
 
 /// An InfoFrame ready for encoding.
@@ -37,6 +38,8 @@ pub enum InfoFrame {
     Avi(AviInfoFrame),
     /// An Audio InfoFrame.
     Audio(AudioInfoFrame),
+    /// A Source Product Description InfoFrame.
+    Spd(SpdInfoFrame),
     /// An HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticInfoFrame),
     /// An HDMI Forum Vendor-Specific InfoFrame.
@@ -72,6 +75,14 @@ pub enum InfoFramePacket {
     Avi(AviInfoFrame),
     /// A decoded Audio InfoFrame.
     Audio(AudioInfoFrame),
+    /// A decoded Source Product Description InfoFrame.
+    Spd(SpdInfoFrame),
+    /// AMD's FreeSync data, which travels under the SPD type code. Its content is not
+    /// read; [`InfoFrame::Unknown`] sends it again unchanged.
+    AmdFreeSync {
+        /// The whole packet.
+        packet: [u8; 31],
+    },
     /// A decoded HDR Static Metadata InfoFrame.
     HdrStatic(HdrStaticInfoFrame),
     /// A decoded HDMI Forum Vendor-Specific InfoFrame.
@@ -126,6 +137,10 @@ impl IntoPackets for InfoFrame {
             InfoFrame::Audio(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::Audio,
+            ),
+            InfoFrame::Spd(f) => f.into_packets()?.wrap(
+                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
+                Warning::Spd,
             ),
             InfoFrame::HdrStatic(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),

@@ -45,6 +45,18 @@ pub enum DecodeError {
         /// The value declared in the packet header's `length` field.
         claimed: u8,
     },
+    /// The frame's version is not one that can be read.
+    UnsupportedVersion {
+        /// The version in the packet header.
+        found: u8,
+    },
+    /// The frame's `length` is shorter than its content.
+    LengthTooShort {
+        /// The value declared in the packet header's `length` field.
+        length: u8,
+        /// The length the content needs.
+        needed: u8,
+    },
     /// [`DynamicHdrInfoFrame::decode_sequence`](crate::dynamic_hdr::DynamicHdrInfoFrame::decode_sequence)
     /// was called with an empty packet slice.
     ///

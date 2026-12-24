@@ -6,6 +6,7 @@ use crate::error::DecodeError;
 use crate::frame::InfoFramePacket;
 use crate::hdmi_forum_vsi::{HDMI_FORUM_OUI, HdmiForumVsi};
 use crate::hdr_static::HdrStaticInfoFrame;
+use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
 use crate::warn::Warning;
 
 /// Type code constants for known InfoFrame types.
@@ -16,6 +17,8 @@ pub(crate) mod type_code {
     pub(crate) const VSIF: u8 = 0x81;
     /// AVI InfoFrame.
     pub(crate) const AVI: u8 = 0x82;
+    /// Source Product Description InfoFrame.
+    pub(crate) const SPD: u8 = 0x83;
     /// Audio InfoFrame.
     pub(crate) const AUDIO: u8 = 0x84;
     /// HDR Static Metadata InfoFrame.
@@ -55,7 +58,9 @@ pub(crate) mod type_code {
 ///
 /// # Errors
 ///
-/// Returns [`DecodeError::Truncated`] if `packet[2] > 27`.
+/// Returns [`DecodeError::Truncated`] if `packet[2] > 27`. An SPD InfoFrame of another
+/// version or a length under 25 is [`DecodeError::UnsupportedVersion`] or
+/// [`DecodeError::LengthTooShort`].
 pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, DecodeError> {
     let length = packet[2];
     if length > 27 {
@@ -70,6 +75,20 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
         }
         type_code::AUDIO => {
             Ok(AudioInfoFrame::decode(packet)?.wrap(InfoFramePacket::Audio, Warning::Audio))
+        }
+        type_code::SPD => {
+            // AMD's FreeSync data uses this type with its own version and length.
+            if packet[4..7] == AMD_FREESYNC_OUI {
+                let mut decoded = Decoded::new(InfoFramePacket::AmdFreeSync { packet: *packet });
+                let mut checksum = Decoded::new(());
+                crate::spd::check_checksum(packet, &mut checksum);
+                for warning in checksum.iter_warnings() {
+                    decoded.push_warning(Warning::Spd(warning.clone()));
+                }
+                Ok(decoded)
+            } else {
+                Ok(SpdInfoFrame::decode(packet)?.wrap(InfoFramePacket::Spd, Warning::Spd))
+            }
         }
         type_code::HDR_STATIC => Ok(HdrStaticInfoFrame::decode(packet)?
             .wrap(InfoFramePacket::HdrStatic, Warning::HdrStatic)),
