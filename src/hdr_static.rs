@@ -247,7 +247,8 @@ impl IntoPackets for HdrStaticInfoFrame {
                 descriptor_id,
                 data,
             } => {
-                if descriptor_id > MAX_DESCRIPTOR_ID {
+                // 0 is Type 1, which has a variant of its own.
+                if descriptor_id == 0 || descriptor_id > MAX_DESCRIPTOR_ID {
                     return Err(crate::error::EncodeError::FieldOutOfRange {
                         field: "descriptor_id",
                     });

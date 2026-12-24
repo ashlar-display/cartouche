@@ -195,3 +195,22 @@ fn an_over_wide_descriptor_id_is_refused() {
         Some(crate::error::EncodeError::FieldOutOfRange { field })
     );
 }
+
+/// Written as `Unknown`, the bytes would read back as Type 1 values.
+#[test]
+fn an_unknown_descriptor_of_0_is_refused() {
+    let frame = HdrStaticInfoFrame {
+        eotf: Eotf::Pq,
+        metadata: StaticMetadata::Unknown {
+            descriptor_id: 0,
+            data: [0xAA; 26],
+        },
+    };
+    let error = frame.into_packets().map(|_| ()).unwrap_err();
+    assert_eq!(
+        error,
+        crate::error::EncodeError::FieldOutOfRange {
+            field: "descriptor_id"
+        }
+    );
+}
