@@ -354,6 +354,7 @@ impl SlHdrMetadata {
             for _ in 0..length {
                 r.read_u8(8)?;
             }
+            push_warning(DynamicHdrWarning::DataNotRetained { field: "extension" });
         }
 
         Ok(SlHdrBody {

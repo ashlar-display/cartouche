@@ -237,6 +237,8 @@ fn decode_sequence_empty_returns_error() {
 fn decode_sequence_single_packet_unknown_format() {
     let packet = make_packet(0, 23, 0xFF, &[0xAAu8; 23]);
     let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+    // Without `alloc` the payload is not kept, which is warned about.
+    #[cfg(any(feature = "alloc", feature = "std"))]
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(
         decoded.value,
@@ -253,6 +255,10 @@ fn decode_sequence_multi_packet_payload_assembled() {
     let p0 = make_packet(0, 46, 0xFF, &[0xAAu8; 23]);
     let p1 = make_packet(1, 46, 0xFF, &[0xBBu8; 23]);
     let decoded = DynamicHdrInfoFrame::decode_sequence(&[p0, p1]).unwrap();
+    // Without `alloc` the payload is not kept, which is warned about.
+    #[cfg(not(any(feature = "alloc", feature = "std")))]
+    assert!(decoded.iter_warnings().next().is_some());
+    #[cfg(any(feature = "alloc", feature = "std"))]
     assert!(decoded.iter_warnings().next().is_none());
     #[cfg(any(feature = "alloc", feature = "std"))]
     {
@@ -1892,5 +1898,50 @@ fn unknown_format_without_alloc_is_refused() {
     assert_eq!(
         frame.into_packets().map(|_| ()),
         Err(crate::error::EncodeError::PayloadNotRetained)
+    );
+}
+
+#[test]
+#[cfg(not(any(feature = "alloc", feature = "std")))]
+fn data_not_retained_without_alloc_is_warned() {
+    let not_retained = |packet: [u8; 31], field| {
+        let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+        decoded
+            .iter_warnings()
+            .any(|w| *w == DynamicHdrWarning::DataNotRetained { field })
+    };
+    assert!(not_retained(make_packet(0, 3, 0x7E, &[1, 2, 3]), "payload"));
+
+    // A cancel-free SL-HDR body with the extension flag set and no extension bytes.
+    let mut w = BitWriter::new();
+    w.write_u8(0xB5, 8);
+    w.write_u16(0x003C, 16);
+    w.write_u8(1, 8);
+    w.write_u8(0, 4); // mode_value_minus1
+    w.write_u8(1, 4); // major version
+    w.write_u8(0, 7); // minor version
+    w.write_bool(false); // cancel
+    w.write_bool(false); // persistence
+    w.write_u8(0, 3); // no picture or mastering display info
+    w.write_bool(true); // extension present
+    w.write_u8(2, 3); // a payload mode with no body
+    for _ in 0..6 {
+        w.write_u16(0, 16); // matrix and chroma-to-luma values
+    }
+    for _ in 0..3 {
+        w.write_u8(0, 8); // k values
+    }
+    w.write_u8(0, 6); // extension_6bits
+    w.write_u16(0, 10); // extension length
+    let (buf, len) = w.finish();
+    let mut packets = [[0u8; 31]; 2];
+    for (i, chunk) in buf[..len].chunks(23).enumerate() {
+        packets[i] = make_packet(i as u8, len as u16, 0x02, chunk);
+    }
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets[..len.div_ceil(23)]).unwrap();
+    assert!(
+        decoded
+            .iter_warnings()
+            .any(|w| *w == DynamicHdrWarning::DataNotRetained { field: "extension" })
     );
 }

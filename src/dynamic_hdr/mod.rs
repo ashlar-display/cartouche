@@ -390,6 +390,9 @@ impl DynamicHdrInfoFrame {
                     }
                     #[cfg(not(any(feature = "alloc", feature = "std")))]
                     {
+                        if !payload.is_empty() {
+                            push_fmt_warn(DynamicHdrWarning::DataNotRetained { field: "payload" });
+                        }
                         DynamicHdrInfoFrame::Unknown { format_id }
                     }
                 }
