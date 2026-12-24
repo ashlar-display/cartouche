@@ -187,3 +187,49 @@ fn the_data_bytes_and_length_are_had_without_a_packet() {
     assert_eq!(vrr().data_len(options), 4);
     assert_eq!(Vtem::default().data_len(options), 0);
 }
+
+#[test]
+fn a_packet_gives_the_base_timing_of_a_set_of_length_0() {
+    let off = Vtem {
+        vrr_enable: false,
+        ..vrr()
+    };
+    let mut body = [0u8; 28];
+    body[..11].copy_from_slice(&[0x04, 0, 1, 0, 1, 0, 0, 0x00, 8, 0x00, 120]);
+    let packet = EmpPacket {
+        first: true,
+        last: true,
+        sequence_index: 0,
+        body,
+    };
+    let decoded = Vtem::decode_packet(&packet).unwrap().unwrap();
+    assert_eq!(decoded.value, (off.header(), off));
+    assert!(decoded.iter_warnings().next().is_none());
+
+    for (first, last, index, value) in [
+        (false, true, 2, 1),
+        (true, false, 2, 1),
+        (true, true, 2, 9),
+        (true, true, 4, 2),
+    ] {
+        let mut other = EmpPacket {
+            first,
+            last,
+            ..packet
+        };
+        other.body[index] = value;
+        assert!(Vtem::decode_packet(&other).unwrap().is_none());
+    }
+
+    let mut short = packet;
+    short.body[6] = 3;
+    assert!(Vtem::decode_packet(&short).is_err());
+    let mut long = packet;
+    long.body[6] = 5;
+    let decoded = Vtem::decode_packet(&long).unwrap().unwrap();
+    assert!(
+        decoded
+            .iter_warnings()
+            .eq(&[EmpWarning::LongerThanContent { length: 5 }])
+    );
+}

@@ -1,6 +1,6 @@
 //! The video timing set: variable refresh rate (VRR) and quick media switching (QMS).
 
-use super::emp_set::FIRST_DATA;
+use super::emp_set::{DATA_SET_LENGTH, FIRST_DATA};
 use super::{EmpPacket, EmpSetHeader};
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -36,6 +36,9 @@ const DATA_LEN: usize = 4;
 const MAX_FVA_FACTOR: u8 = 16;
 const MAX_REFRESH_RATE: u16 = 0x03FF;
 const MAX_TRANSFER_RATE: u8 = 0x1F;
+
+/// A set read from its packet: the header, and the set.
+type VtemAndHeader = Decoded<(EmpSetHeader, Vtem), EmpWarning>;
 
 /// When the set gives its length as 0, to say that nothing is on.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -122,9 +125,10 @@ impl Vtem {
 
     /// Read a set's data: 4 bytes, or none when nothing is on.
     ///
-    /// A set of length 0 reads as [`Vtem::default`]. Senders write the base timing into the
-    /// packet of such a set all the same; a caller that wants it reads the first data bytes
-    /// of the packet's body.
+    /// A set of length 0 reads as [`Vtem::default`]. Most senders write the base timing into
+    /// the packet of such a set all the same, past the length, where
+    /// [`decode_packet`](Self::decode_packet) reads it. An
+    /// [`EmpAssembler`](super::EmpAssembler) warns of those bytes and does not keep them.
     ///
     /// # Errors
     ///
@@ -225,6 +229,45 @@ impl Vtem {
             }
         };
         if empty { 0 } else { DATA_LEN }
+    }
+
+    /// Read a video timing set from its one packet, with the header: the way to have the
+    /// base timing of a set of length 0.
+    ///
+    /// `None` when the packet is not a video timing set: not both first and last, or of
+    /// another organization ID or data set tag.
+    ///
+    /// # Errors
+    ///
+    /// [`DecodeError::LengthTooShort`] for a length of 1 to 3.
+    pub fn decode_packet(packet: &EmpPacket) -> Result<Option<VtemAndHeader>, DecodeError> {
+        let mut bytes = [0u8; FIRST_DATA];
+        bytes.copy_from_slice(&packet.body[..FIRST_DATA]);
+        let header = EmpSetHeader::from_bytes(bytes);
+        if !packet.first
+            || !packet.last
+            || header.organization_id != ORGANIZATION_ID
+            || header.data_set_tag != DATA_SET_TAG
+        {
+            return Ok(None);
+        }
+        let length = usize::from(u16::from_be_bytes([
+            bytes[DATA_SET_LENGTH.start],
+            bytes[DATA_SET_LENGTH.start + 1],
+        ]));
+        // The four bytes are read whatever a length of 0 says.
+        let data = &packet.body[FIRST_DATA..];
+        let read = if length == 0 {
+            DATA_LEN
+        } else {
+            length.min(DATA_LEN)
+        };
+        let decoded = Self::decode(&data[..read])?;
+        let mut decoded = decoded.wrap(|value| (header, value), |warning| warning);
+        if length > DATA_LEN {
+            decoded.push_warning(EmpWarning::LongerThanContent { length });
+        }
+        Ok(Some(decoded))
     }
 
     /// [`into_packets`](IntoPackets::into_packets), with a header of the caller's and

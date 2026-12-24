@@ -123,7 +123,9 @@ an error.
 ### Video timing set (organization ID 1, data set tag 1)
 
 `Vtem` is one packet, for variable refresh rate and quick media switching. `decode` reads a
-set's data.
+set's data, and `decode_packet` the whole packet: the way to have the base timing that most
+senders leave past the length of a set of length 0. `EmpAssembler` warns of those bytes with
+`DataAfterLength` and does not keep them.
 
 | Field                       | Where in the data |
 |-----------------------------|-------------------|
