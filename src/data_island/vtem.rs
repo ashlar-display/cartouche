@@ -34,8 +34,18 @@ const MAX_FVA_FACTOR: u8 = 16;
 const MAX_REFRESH_RATE: u16 = 0x03FF;
 const MAX_TRANSFER_RATE: u8 = 0x1F;
 
-/// A set read from its packet: the header, and the set.
-type VtemAndHeader = Decoded<(EmpSetHeader, Vtem), EmpWarning>;
+/// A video timing set as its packet has it, from [`Vtem::decode_packet`].
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VtemPacket {
+    /// The set's header.
+    pub header: EmpSetHeader,
+    /// The fields in the data bytes, whatever the length says.
+    pub vtem: Vtem,
+    /// The length field: 0 says that nothing is on.
+    pub length: u16,
+}
 
 /// When the set gives its length as 0, to say that nothing is on.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -234,8 +244,8 @@ impl Vtem {
         if empty { 0 } else { DATA_LEN }
     }
 
-    /// Read a video timing set from its one packet, with the header: the way to have the
-    /// base timing of a set of length 0.
+    /// Read a video timing set from its one packet, with its header and length: the way to
+    /// have the base timing of a set of length 0.
     ///
     /// `None` when the packet is not a video timing set: not both first and last, or of
     /// another organization ID or data set tag.
@@ -243,7 +253,9 @@ impl Vtem {
     /// # Errors
     ///
     /// [`DecodeError::LengthTooShort`] for a length of 1 to 3.
-    pub fn decode_packet(packet: &EmpPacket) -> Result<Option<VtemAndHeader>, DecodeError> {
+    pub fn decode_packet(
+        packet: &EmpPacket,
+    ) -> Result<Option<Decoded<VtemPacket, EmpWarning>>, DecodeError> {
         let mut bytes = [0u8; FIRST_DATA];
         bytes.copy_from_slice(&packet.body[..FIRST_DATA]);
         let header = EmpSetHeader::from_bytes(bytes);
@@ -266,7 +278,20 @@ impl Vtem {
             length.min(DATA_LEN)
         };
         let decoded = Self::decode(&data[..read])?;
-        let mut decoded = decoded.wrap(|value| (header, value), |warning| warning);
+        // Read from two bytes, so it fits.
+        let field = length as u16;
+        let mut decoded = decoded.wrap(
+            |vtem| VtemPacket {
+                header,
+                vtem,
+                length: field,
+            },
+            |warning| warning,
+        );
+        let value = decoded.value.vtem;
+        if length == 0 && (value.vrr_enable || value.qms_enable || value.fva_factor > 1) {
+            decoded.push_warning(EmpWarning::FeatureInEmptySet);
+        }
         if length > DATA_LEN {
             decoded.push_warning(EmpWarning::LongerThanContent { length });
         }

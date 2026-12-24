@@ -203,7 +203,9 @@ fn a_packet_gives_the_base_timing_of_a_set_of_length_0() {
         body,
     };
     let decoded = Vtem::decode_packet(&packet).unwrap().unwrap();
-    assert_eq!(decoded.value, (off.header(), off));
+    assert_eq!(decoded.value.header, off.header());
+    assert_eq!(decoded.value.vtem, off);
+    assert_eq!(decoded.value.length, 0);
     assert!(decoded.iter_warnings().next().is_none());
 
     for (first, last, index, value) in [
@@ -287,4 +289,17 @@ fn a_packets_reserved_bits_and_trailing_bytes_are_warned() {
     // With a longer length the bytes are data.
     let longer = lone(&[0x04, 0, 1, 0, 1, 0, 5, 0x01, 8, 0, 120, 0xAA]);
     packet_warnings(&longer, &[EmpWarning::LongerThanContent { length: 5 }]);
+}
+
+#[test]
+fn a_packet_that_contradicts_its_length_of_0_is_warned() {
+    for md0 in [0x01, 0x04, 0x10] {
+        let packet = lone(&[0x04, 0, 1, 0, 1, 0, 0, md0]);
+        packet_warnings(&packet, &[EmpWarning::FeatureInEmptySet]);
+    }
+    // M_CONST is not a feature.
+    packet_warnings(&lone(&[0x04, 0, 1, 0, 1, 0, 0, 0x02]), &[]);
+    let on = lone(&[0x04, 0, 1, 0, 1, 0, 4, 0x01]);
+    assert_eq!(Vtem::decode_packet(&on).unwrap().unwrap().value.length, 4);
+    packet_warnings(&on, &[]);
 }

@@ -370,6 +370,9 @@ pub enum EmpWarning {
     VrrWithQms,
     /// A fast vactive factor was given with quick media switching.
     FvaWithQms,
+    /// A video timing set of length 0, which says that nothing is on, has a feature on in
+    /// its bytes.
+    FeatureInEmptySet,
 }
 
 /// Warnings produced while decoding an Audio Clock Regeneration packet.

@@ -36,7 +36,7 @@ mod general_control;
 pub use general_control::{GcpColorDepth, GeneralControl};
 
 mod vtem;
-pub use vtem::{Vtem, VtemEmptyWhen, VtemEncodeOptions};
+pub use vtem::{Vtem, VtemEmptyWhen, VtemEncodeOptions, VtemPacket};
 
 /// Types from here up are InfoFrames.
 const FIRST_INFOFRAME_TYPE: u8 = 0x80;
