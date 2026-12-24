@@ -12,12 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The type-0x20 Dynamic HDR InfoFrame is removed: no surveyed source sends it. Gone are
   `DynamicHdrInfoFrame`, `DynamicHdrFragment`, `DynamicHdrIter`, the `DynamicHdr` variants
   of `InfoFrame`, `Warning` and `InfoFramePacket::DynamicHdrFragment`, the
-  `DecodeError::EmptySequence` variant and the sequence warnings of `DynamicHdrWarning`. A
+  `DecodeError::EmptySequence` variant and, of `DynamicHdrWarning`, the sequence warnings and
+  `ChecksumMismatch`. A
   type-0x20 packet decodes as `Unknown`. `Hdr10PlusMetadata` and `SlHdrMetadata` remain, as
   codecs of metadata bytes.
 - `decode` returned `Ok(Unknown)` for every type-0x83 packet and every Vendor-Specific
-  InfoFrame with the HDMI OUI. It now returns their own variants (see Added), and an error
-  for one of another version or too short for its content.
+  InfoFrame with the HDMI or the HDR10+ OUI. It now returns their own variants (see Added),
+  and an error for one of another version or too short for its content.
 - `InfoFrame::Unknown` and `InfoFramePacket::Unknown` hold the whole 31-byte `packet` in
   place of `type_code`, `version` and `payload`, which dropped the length and checksum
   bytes. Encoding sends it unchanged and no longer computes a length or checksum.
@@ -77,9 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decoded to `Unknown` before. Dolby Vision's frame, which has the same OUI and a
   length of 24, decodes to `InfoFramePacket::DolbyVisionVsif`.
 - `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
-  name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
-  field only with `alloc`, so code building it would stop compiling when another crate turns
-  `alloc` on.
+  name and build them.
 
 ### Fixed
 
