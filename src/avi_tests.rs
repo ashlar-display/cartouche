@@ -462,3 +462,23 @@ fn a_bar_past_the_length_is_warned_of() {
         }
     )));
 }
+
+/// A length of 6 covers half a bar, which is not read; a length past the four bars reads no
+/// further.
+#[test]
+fn the_unread_bytes_start_where_the_whole_bars_end() {
+    for (length, byte) in [(6, 9), (15, 17), (27, 18)] {
+        let mut packet = [0u8; 31];
+        packet[2] = length;
+        packet[byte] = 0xB0;
+        let decoded = AviInfoFrame::decode(&packet).unwrap();
+        assert!(
+            decoded.iter_warnings().any(|w| *w
+                == AviWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits: 0xB0
+                }),
+            "length {length}"
+        );
+    }
+}

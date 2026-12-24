@@ -236,3 +236,18 @@ fn a_byte_nobody_reads_is_warned_of() {
     assert!(warned(30));
     assert!(!warned(29 - 1));
 }
+
+/// An unknown descriptor keeps every byte, so none of them is warned of as dropped.
+#[test]
+fn the_bytes_of_an_unknown_descriptor_are_not_dropped() {
+    let mut packet = [0u8; 31];
+    packet[4] = 1 << 3;
+    packet[29] = 0xB0;
+    packet[30] = 0xB0;
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    assert!(
+        !decoded
+            .iter_warnings()
+            .any(|w| matches!(w, crate::warn::HdrStaticWarning::ReservedBitsSet { .. }))
+    );
+}
