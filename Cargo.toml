@@ -22,11 +22,6 @@ serde = ["dep:serde", "display-types/serde"]
 display-types = { version = "0.8.1", default-features = false }
 serde = { version = "1.0", optional = true, features = ["derive"] }
 
-# The example decodes a Dynamic HDR frame, which needs `alloc`; without it Cargo skips it.
-[[example]]
-name = "roundtrip"
-required-features = ["alloc"]
-
 [dev-dependencies]
 serde_json = "1.0.149"
 

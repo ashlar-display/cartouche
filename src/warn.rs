@@ -138,13 +138,6 @@ pub enum HdmiForumVsiWarning {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DynamicHdrWarning {
-    /// A reserved field was set to a non-zero value.
-    ReservedFieldNonZero {
-        /// Zero-indexed byte position within the metadata.
-        byte: u8,
-        /// Zero-indexed bit position within the byte.
-        bit: u8,
-    },
     /// A field contained a value the standard does not define.
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.

@@ -239,7 +239,6 @@ The knee point and anchors have two bits fewer than the metadata's.
 
 | Warning | When |
 |---------|------|
-| `ReservedFieldNonZero { byte, bit }` | A reserved bit in the metadata was set. Decoding continues. |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
 | `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
 | `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |

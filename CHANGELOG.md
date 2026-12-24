@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DynamicHdrInfoFrame`, `DynamicHdrFragment`, `DynamicHdrIter`, the `DynamicHdr` variants
   of `InfoFrame`, `Warning` and `InfoFramePacket::DynamicHdrFragment`, the
   `DecodeError::EmptySequence` variant and, of `DynamicHdrWarning`, the sequence warnings and
-  `ChecksumMismatch`. A
+  `ChecksumMismatch` and `ReservedFieldNonZero`, which nothing raises any more. A
   type-0x20 packet decodes as `Unknown`. `Hdr10PlusMetadata` and `SlHdrMetadata` remain, as
   codecs of metadata bytes.
 - `decode` returned `Ok(Unknown)` for every type-0x83 packet and every Vendor-Specific
