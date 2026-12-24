@@ -110,7 +110,7 @@ impl<'a> BitReader<'a> {
 /// MSB-first bit-stream writer.
 ///
 /// Packs fields into a fixed-size stack buffer for encoding HDR10+ and SL-HDR
-/// payloads. A value that does not fit is recorded in `out_of_range` for the caller
+/// payloads. Something that cannot be written is recorded in `error` for the caller
 /// to report. Panics on buffer overflow, which values within range cannot reach.
 struct BitWriter {
     buf: [u8; MAX_DYNAMIC_HDR_PAYLOAD],
@@ -119,8 +119,8 @@ struct BitWriter {
     /// Next bit to write within `buf[byte_pos]`, counting from the MSB.
     /// 0 = MSB (bit 7), 7 = LSB (bit 0).
     bit_pos: u8,
-    /// The first field given a value the bitstream cannot hold.
-    out_of_range: Option<&'static str>,
+    /// The first reason the value being written cannot be.
+    error: Option<EncodeError>,
 }
 
 impl BitWriter {
@@ -129,13 +129,23 @@ impl BitWriter {
             buf: [0u8; MAX_DYNAMIC_HDR_PAYLOAD],
             byte_pos: 0,
             bit_pos: 0,
-            out_of_range: None,
+            error: None,
         }
     }
 
     /// Record that `field` cannot be written as given.
     fn reject(&mut self, field: &'static str) {
-        self.out_of_range.get_or_insert(field);
+        self.error
+            .get_or_insert(EncodeError::FieldOutOfRange { field });
+    }
+
+    /// Reject a table with anything but default entries in `rest`, the part its count
+    /// leaves unwritten.
+    fn require_empty<T: Default + PartialEq>(&mut self, field: &'static str, rest: &[T]) {
+        if rest.iter().any(|entry| *entry != T::default()) {
+            self.error
+                .get_or_insert(EncodeError::DataBeyondCount { field });
+        }
     }
 
     /// Write a field narrower than its Rust type, rejecting a value wider than `bits`.
@@ -521,9 +531,9 @@ impl DynamicHdrIter {
     /// The packets of an encoded metadata payload.
     fn encoded(
         format_id: u8,
-        metadata: Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str>,
+        metadata: Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError>,
     ) -> Result<Decoded<Self, DynamicHdrWarning>, EncodeError> {
-        let (buf, len) = metadata.map_err(|field| EncodeError::FieldOutOfRange { field })?;
+        let (buf, len) = metadata?;
         Ok(Decoded::new(Self {
             format_id,
             total_bytes: len as u16,

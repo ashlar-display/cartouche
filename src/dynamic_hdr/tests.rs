@@ -1833,3 +1833,53 @@ fn hdr10plus_oversized_peak_luminance_table_is_malformed() {
         Err(DecodeError::MalformedPayload)
     ));
 }
+
+/// Data a count leaves out is refused rather than left out.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn data_beyond_a_count_is_refused() {
+    use crate::encode::IntoPackets;
+    type Change = fn(&mut Hdr10PlusMetadata);
+    let cases: [(&str, Change); 4] = [
+        ("windows", |m| m.windows.windows[1].maxscl = [7; 3]),
+        ("actual_peak_luminance.entries", |m| {
+            m.mastering_display_actual_peak_luminance
+                .as_mut()
+                .unwrap()
+                .entries[0][1] = 1
+        }),
+        ("distribution_maxrgb.percentiles", |m| {
+            m.windows.windows[0].distribution_maxrgb.percentiles[2] = 1
+        }),
+        ("bezier_curve_anchors.anchors", |m| {
+            m.windows.windows[0]
+                .tone_mapping
+                .as_mut()
+                .unwrap()
+                .bezier_curve_anchors
+                .anchors[2] = 1
+        }),
+    ];
+    for (table, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        assert_eq!(
+            DynamicHdrInfoFrame::Hdr10Plus(meta)
+                .into_packets()
+                .map(|_| ()),
+            Err(crate::error::EncodeError::DataBeyondCount { field: table })
+        );
+    }
+
+    let (_, mut meta) = make_slhdr_full_body_payload();
+    match &mut meta.body.as_mut().unwrap().payload {
+        SlHdrPayload::Mode0(m) => m.saturation_gain.y[14] = 1,
+        other => panic!("expected Mode0, got {other:?}"),
+    }
+    assert_eq!(
+        DynamicHdrInfoFrame::SlHdr(meta).into_packets().map(|_| ()),
+        Err(crate::error::EncodeError::DataBeyondCount {
+            field: "saturation_gain.y"
+        })
+    );
+}

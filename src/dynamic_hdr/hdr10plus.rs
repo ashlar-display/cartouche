@@ -1,5 +1,5 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
 // HDR10+ metadata types
@@ -302,9 +302,9 @@ impl Hdr10PlusMetadata {
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf` — or the name of the first
-    /// field whose value the bitstream cannot hold.
-    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str> {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
+    /// value cannot be written.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.application_identifier, 8);
@@ -342,9 +342,12 @@ impl Hdr10PlusMetadata {
         // Stored as count − 1, so there is no way to write none.
         let count = usize::from(self.windows.count);
         if !(1..=self.windows.windows.len()).contains(&count) {
-            return Err("windows.count");
+            return Err(EncodeError::FieldOutOfRange {
+                field: "windows.count",
+            });
         }
-        let windows = &self.windows.windows[..count];
+        let (windows, unused) = self.windows.windows.split_at(count);
+        w.require_empty("windows", unused);
         w.write_u8(self.windows.count - 1, 2);
         for win in windows {
             Self::encode_window(&mut w, win);
@@ -368,6 +371,7 @@ impl Hdr10PlusMetadata {
                     4,
                     anchors.anchors.len(),
                 );
+                w.require_empty("bezier_curve_anchors.anchors", &anchors.anchors[count..]);
                 for &anchor in &anchors.anchors[..count] {
                     w.write_field("bezier_curve_anchors.anchors", anchor.into(), 10);
                 }
@@ -379,8 +383,8 @@ impl Hdr10PlusMetadata {
             w.write_field("color_saturation_weight", weight.into(), 6);
         }
 
-        match w.out_of_range {
-            Some(field) => Err(field),
+        match w.error {
+            Some(error) => Err(error),
             None => Ok(w.finish()),
         }
     }
@@ -389,7 +393,11 @@ impl Hdr10PlusMetadata {
         let capacity = lum.entries.len();
         let rows = w.write_count("actual_peak_luminance.num_rows", lum.num_rows, 5, capacity);
         let cols = w.write_count("actual_peak_luminance.num_cols", lum.num_cols, 5, capacity);
+        for row in &lum.entries[rows..] {
+            w.require_empty("actual_peak_luminance.entries", row);
+        }
         for row in &lum.entries[..rows] {
+            w.require_empty("actual_peak_luminance.entries", &row[cols..]);
             for &entry in &row[..cols] {
                 w.write_field("actual_peak_luminance.entries", entry.into(), 4);
             }
@@ -418,6 +426,14 @@ impl Hdr10PlusMetadata {
             distribution.count,
             4,
             distribution.percentages.len(),
+        );
+        w.require_empty(
+            "distribution_maxrgb.percentages",
+            &distribution.percentages[count..],
+        );
+        w.require_empty(
+            "distribution_maxrgb.percentiles",
+            &distribution.percentiles[count..],
         );
         for i in 0..count {
             w.write_field(

@@ -268,7 +268,8 @@ dropped.
 A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
 packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that
 exceeds its table, a mode that names a variant with its own representation, or an unknown
-format's payload longer than 256 packets carry.
+format's payload longer than 256 packets carry. `DataBeyondCount { field }` means a table
+holds a non-default entry past its count, which would not be written.
 
 ## Fragment wire layout
 

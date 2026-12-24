@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Encoding Dynamic HDR metadata with a value the bitstream cannot hold truncated it
   without a warning or panicked. `into_packets` now returns
   `EncodeError::FieldOutOfRange`.
+- Dynamic HDR entries past a table's count were left out without a word. `into_packets`
+  now returns `EncodeError::DataBeyondCount`.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
   rest of the payload from the wrong place; it is now `MalformedPayload`.
 - The documentation attributed HDR10+ to ETSI TS 103 433, which is where SL-HDR comes from.

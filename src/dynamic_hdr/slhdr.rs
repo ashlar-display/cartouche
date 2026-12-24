@@ -1,5 +1,5 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
 // SL-HDR metadata types (ETSI TS 103 433-1 Table A.1)
@@ -438,9 +438,9 @@ impl SlHdrMetadata {
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
     ///
-    /// Returns `(buf, len)` — the populated prefix of `buf` — or the name of the first
-    /// field whose value the bitstream cannot hold.
-    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str> {
+    /// Returns `(buf, len)` — the populated prefix of `buf` — or the first reason the
+    /// value cannot be written.
+    pub(crate) fn encode(&self) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
         w.write_u8(self.itu_t_t35_country_code, 8);
@@ -467,8 +467,8 @@ impl SlHdrMetadata {
             Self::encode_body(&mut w, body);
         }
 
-        match w.out_of_range {
-            Some(field) => Err(field),
+        match w.error {
+            Some(error) => Err(error),
             None => Ok(w.finish()),
         }
     }
@@ -557,6 +557,16 @@ impl SlHdrMetadata {
         );
         let gain = &m.saturation_gain;
         let gain_count = w.write_count("saturation_gain.count", gain.count, 4, gain.x.len());
+        w.require_empty(
+            "tone_mapping_output_fine_tuning.x",
+            &tuning.x[tuning_count..],
+        );
+        w.require_empty(
+            "tone_mapping_output_fine_tuning.y",
+            &tuning.y[tuning_count..],
+        );
+        w.require_empty("saturation_gain.x", &gain.x[gain_count..]);
+        w.require_empty("saturation_gain.y", &gain.y[gain_count..]);
         for i in 0..tuning_count {
             w.write_u8(m.tone_mapping_output_fine_tuning.x[i], 8);
             w.write_u8(m.tone_mapping_output_fine_tuning.y[i], 8);
@@ -575,6 +585,10 @@ impl SlHdrMetadata {
     fn encode_table127(w: &mut BitWriter, table: &SlHdrTable127) {
         w.write_bool(table.x.is_none()); // uniform sampling flag
         let count = w.write_count("table.count", table.count, 7, table.y.len());
+        if let Some(ref x) = table.x {
+            w.require_empty("table.x", &x[count..]);
+        }
+        w.require_empty("table.y", &table.y[count..]);
         for i in 0..count {
             if let Some(ref x) = table.x {
                 w.write_u16(x[i], 16);

@@ -13,6 +13,11 @@ pub enum EncodeError {
         /// Name of the field.
         field: &'static str,
     },
+    /// A table holds something past its count, which would not be written.
+    DataBeyondCount {
+        /// Name of the table.
+        field: &'static str,
+    },
 }
 
 /// A hard decode failure.
