@@ -5,21 +5,6 @@ what comes next.
 
 ## Planned
 
-### Extended Metadata Packets
-
-EMPs (VTEM, CVTEM) join `decode_packet`. An EMP carries no InfoFrame checksum, its HB1 holds
-first and last flags and its HB2 a sequence index (Xilinx's
-`v_hdmi_common/src/xv_hdmic.c`, `XV_HdmiC_GenerateCvtem`; Amlogic's
-`hdmitx21/hw/hdmi_tx_pktmgmt.c`); an EMP spans several packets, so a separate stateful
-assembler
-collects a sequence. Until then an EMP is
-`DataIslandPacket::Unknown`.
-
-### Private warning storage
-
-At the next breaking release, `Decoded<T, W>` gets the same API in every build, `alloc`
-adding methods only.
-
 ### Broader test corpus
 
 Real-world captured InfoFrame packets from hardware, providing regression coverage and
