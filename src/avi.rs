@@ -1,5 +1,6 @@
 use display_types::ColorFormat;
 
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
@@ -510,7 +511,7 @@ impl IntoPackets for AviInfoFrame {
             }
         }
         let mut hp = [0u8; 30];
-        hp[0] = 0x82; // type code (AVI)
+        hp[0] = type_code::AVI;
         hp[1] = if self.vic > MAX_VERSION_2_VIC {
             VERSION_3
         } else {
