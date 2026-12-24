@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The HDMI Forum VSIF is the frame senders write: a version byte after the OUI, then ALLM in
+  bit 1, the deep colour indication and the 3D format, with a length of 5 or more. 0.4.0 had
+  no version byte and put ALLM in bit 7 of the byte after the OUI, so a sink read it as off.
+  `HdmiForumVsi` has `allm`, `deep_color` and `three_d` (`ThreeD`); its FRL rate, FAPA, FVA,
+  VRR, `M_VRR` and DSC fields are gone, as no sender or receiver has them in this frame.
+  `HdmiForumVsiWarning` gains `UnexpectedHeader`.
 - The Audio InfoFrame is read and written where senders put its fields. 0.4.0 had the coding
   type one bit low (AC-3 went out as LPCM), the LFE playback level where the level shift
   value belongs, and its codes for 0 dB and +10 dB swapped.
@@ -21,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
   hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
   `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
-  `descriptor_id`, also 0 in `Unknown`, which read back as Type 1; HDMI Forum VSI `m_vrr`.
+  `descriptor_id`, also 0 in `Unknown`, which read back as Type 1.
 - `EncodeError::OutsideStandard`, for HDR10+ and SL-HDR metadata that could be written and
   that the standard or a rule does not allow, with the value and the HDR10+ window.
   `FieldOutOfRange` is what cannot be written at all.

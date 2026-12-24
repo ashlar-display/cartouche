@@ -6,8 +6,8 @@
 transmitted in the data island periods between active video lines of the HDMI signal. The
 negotiated video configuration cannot be signaled to the sink without correct InfoFrames:
 the AVI InfoFrame communicates color space and colorimetry; the HDR InfoFrames communicate
-mastering metadata and dynamic tone mapping; the HDMI Forum VSI communicates ALLM, VRR, and
-DSC state.
+mastering metadata and dynamic tone mapping; the HDMI Forum VSI communicates ALLM, the deep
+colour indication and the 3D format.
 
 Encoding and decoding are equally in scope. Decoding supports diagnostic tooling, protocol
 inspection, receiver-side implementations, and any context where an InfoFrame needs to be
@@ -360,12 +360,9 @@ common case for HDR10.
 
 ### HDMI Forum Vendor-Specific InfoFrame
 
-Carries HDMI Forum–defined auxiliary signaling: ALLM (Auto Low Latency Mode), VRR
-(Variable Refresh Rate), DSC (Display Stream Compression), QMS (Quick Media Switching),
-and FRL rate signaling. Defined by the HDMI Forum VSDB and SCDS blocks.
-
-This is the InfoFrame most tightly coupled to HDMI 2.1 features. Several of its fields
-mirror the state written to SCDC registers by culvert and plumbob.
+Carries ALLM (Auto Low Latency Mode), the deep colour indication (bits per component) and,
+for 3D video, the 3D format. The FRL rate, VRR and DSC have no field in this frame: they are
+sink capabilities in the HDMI Forum VSDB, and the link state is written over SCDC.
 
 ---
 

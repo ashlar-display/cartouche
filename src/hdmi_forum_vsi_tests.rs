@@ -1,58 +1,206 @@
 use super::*;
 use crate::encode::IntoPackets;
 
-fn full_frame() -> HdmiForumVsi {
-    HdmiForumVsi {
-        allm: true,
-        frl_rate: HdmiForumFrl::Rate10Gbps4Lanes,
-        fapa_start_location: true,
-        fva: false,
-        vrr_en: true,
-        m_const: false,
-        qms_en: true,
-        neg_mvrr: false,
-        m_vrr: 0x0ABC,
-        dsc_1p2: true,
-        dsc_native_420: false,
-        dsc_all_bpc: true,
-        dsc_max_frl_rate: HdmiForumFrl::Rate6Gbps4Lanes,
-        dsc_max_slices: HdmiDscMaxSlices::Slices8At400Mhz,
-        dsc_10bpc: true,
-        dsc_12bpc: false,
+/// A packet put together by hand: the header, the OUI, the version byte and what follows.
+fn sent(length: u8, from_pb5: &[u8]) -> [u8; 31] {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x81, 1, length]);
+    packet[4..8].copy_from_slice(&[0xD8, 0x5D, 0xC4, 1]);
+    packet[8..8 + from_pb5.len()].copy_from_slice(from_pb5);
+    packet[3] = crate::checksum::expected_checksum(&packet);
+    packet
+}
+
+fn decoded(packet: &[u8; 31]) -> Decoded<HdmiForumVsi, HdmiForumVsiWarning> {
+    HdmiForumVsi::decode(packet).unwrap()
+}
+
+/// Whether decoding `packet` warns of exactly these, in order. No `Vec`: the tests run
+/// without `alloc` too.
+fn warns(packet: &[u8; 31], expected: &[HdmiForumVsiWarning]) -> bool {
+    decoded(packet).iter_warnings().eq(expected.iter())
+}
+
+fn encoded(frame: HdmiForumVsi) -> [u8; 31] {
+    frame.into_packets().unwrap().value.next().unwrap()
+}
+
+const PLAIN: HdmiForumVsi = HdmiForumVsi {
+    allm: false,
+    deep_color: None,
+    three_d: None,
+};
+
+fn side_by_side() -> ThreeD {
+    let mut data = [0; 21];
+    data[0] = 0x40;
+    ThreeD {
+        structure: 8,
+        flags: 0,
+        data,
+        data_len: 1,
+    }
+}
+
+/// What NVIDIA, AMD, Amlogic and Rockchip send for ALLM.
+#[test]
+fn allm_as_senders_write_it() {
+    let packet = sent(5, &[0x02]);
+    assert!(warns(&packet, &[]));
+    let frame = decoded(&packet).value;
+    assert_eq!(
+        frame,
+        HdmiForumVsi {
+            allm: true,
+            ..PLAIN
+        }
+    );
+    assert_eq!(encoded(frame), packet);
+}
+
+/// AMD's codes: 1, 3, 5 and 9 for 8, 10, 12 and 16 bits.
+#[test]
+fn deep_color_codes() {
+    for (code, bits) in [(1, 8), (3, 10), (5, 12), (9, 16)] {
+        let packet = sent(5, &[code << 4]);
+        assert!(warns(&packet, &[]));
+        let frame = decoded(&packet).value;
+        assert_eq!(frame.deep_color, Some(bits));
+        assert!(!frame.allm);
+        assert_eq!(encoded(frame), packet);
     }
 }
 
 #[test]
-fn round_trip() {
-    let frame = full_frame();
-    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().next().is_none());
-    assert_eq!(decoded.value, frame);
+fn a_deep_color_code_with_no_meaning_is_warned_of() {
+    for code in [10, 15] {
+        let packet = sent(5, &[code << 4]);
+        assert_eq!(decoded(&packet).value.deep_color, None);
+        let unknown = HdmiForumVsiWarning::UnknownEnumValue {
+            field: "deep_color",
+            raw: code,
+        };
+        assert!(warns(&packet, &[unknown]));
+    }
 }
 
 #[test]
-fn oui_in_correct_positions() {
-    let packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    assert_eq!(&packet[4..7], &HDMI_FORUM_OUI);
+fn a_bit_depth_with_no_code_is_refused() {
+    for bits in [0, 7, 17] {
+        let frame = HdmiForumVsi {
+            deep_color: Some(bits),
+            ..PLAIN
+        };
+        let field = "deep_color";
+        assert_eq!(
+            frame.into_packets().err(),
+            Some(EncodeError::FieldOutOfRange { field })
+        );
+    }
+}
+
+/// 3D: the structure in PB6's high nibble, what it announces from PB7.
+#[test]
+fn three_d_is_read_and_written() {
+    let packet = sent(7, &[0x01, 0x80, 0x40]);
+    assert!(warns(&packet, &[]));
+    let frame = decoded(&packet).value;
+    assert_eq!(frame.three_d, Some(side_by_side()));
+    assert_eq!(encoded(frame), packet);
+
+    // Frame packing, as AMD sends it: PB6 is all zero and still counted.
+    let packet = sent(6, &[0x01]);
+    assert!(warns(&packet, &[]));
+    let frame = decoded(&packet).value;
+    assert_eq!(frame.three_d.as_ref().unwrap().data_len, 0);
+    assert_eq!(encoded(frame), packet);
+
+    let three_d = decoded(&sent(6, &[0x01, 0x6A])).value.three_d.unwrap();
+    assert_eq!((three_d.structure, three_d.flags), (6, 0x0A));
+}
+
+#[test]
+fn every_byte_of_3d_data_is_kept() {
+    let mut from_pb5 = [0xAB; 23];
+    from_pb5[0] = 0x01;
+    let packet = sent(27, &from_pb5);
+    assert!(warns(&packet, &[]));
+    let frame = decoded(&packet).value;
+    assert_eq!(frame.three_d.as_ref().unwrap().data, [0xAB; 21]);
+    assert_eq!(encoded(frame), packet);
+}
+
+#[test]
+fn what_3d_cannot_hold_is_refused() {
+    let refused = |change: fn(&mut ThreeD)| {
+        let mut three_d = side_by_side();
+        change(&mut three_d);
+        let frame = HdmiForumVsi {
+            three_d: Some(three_d),
+            ..PLAIN
+        };
+        frame.into_packets().map(|_| ()).err()
+    };
+    let out = |field| Some(EncodeError::FieldOutOfRange { field });
+    assert_eq!(refused(|d| d.structure = 16), out("3d_structure"));
+    assert_eq!(refused(|d| d.flags = 16), out("3d_flags"));
+    assert_eq!(refused(|d| d.data_len = 22), out("data_len"));
+    assert_eq!(
+        refused(|d| d.data_len = 0),
+        Some(EncodeError::DataBeyondCount { field: "data" })
+    );
+    assert_eq!(refused(|d| (d.structure, d.flags) = (15, 15)), None);
+    assert_eq!(refused(|d| d.data_len = 21), None);
+}
+
+#[test]
+fn a_header_no_sender_writes_is_warned_of() {
+    let header = |packet: &[u8; 31], field, found| {
+        decoded(packet)
+            .iter_warnings()
+            .filter(|w| matches!(w, HdmiForumVsiWarning::UnexpectedHeader { .. }))
+            .eq([HdmiForumVsiWarning::UnexpectedHeader { field, found }].iter())
+    };
+    let mut packet = sent(5, &[0]);
+    packet[1] = 2;
+    assert!(header(&packet, "version", 2));
+    packet[1] = 1;
+    packet[7] = 0;
+    assert!(header(&packet, "data_version", 0));
+    // Without 3D the length is 5; with it, 6 or more.
+    assert!(header(&sent(4, &[0]), "length", 4));
+    assert!(header(&sent(6, &[0]), "length", 6));
+    assert!(header(&sent(5, &[0x01]), "length", 5));
+}
+
+#[test]
+fn reserved_bits_and_unread_bytes_are_warned_of() {
+    for bit in [2, 3] {
+        let reserved = HdmiForumVsiWarning::ReservedFieldNonZero { byte: 8, bit };
+        assert!(warns(&sent(5, &[1 << bit]), &[reserved]));
+    }
+    let dropped = |byte| HdmiForumVsiWarning::ReservedBitsSet { byte, bits: 0xB0 };
+    // Without 3D, PB6 is the first byte nobody reads.
+    assert!(warns(&sent(5, &[0, 0xB0]), &[dropped(9)]));
+    // With it, the first byte past the length is.
+    assert!(warns(&sent(7, &[0x01, 0, 0, 0xB0]), &[dropped(11)]));
 }
 
 #[test]
 fn checksum_mismatch_warning() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    packet[3] = packet[3].wrapping_add(1);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(
-        decoded
-            .iter_warnings()
-            .any(|w| matches!(w, HdmiForumVsiWarning::ChecksumMismatch { .. }))
-    );
-    assert_eq!(decoded.value, full_frame());
+    let mut packet = sent(5, &[0x02]);
+    let expected = packet[3];
+    packet[3] = expected.wrapping_add(1);
+    let mismatch = HdmiForumVsiWarning::ChecksumMismatch {
+        expected,
+        found: packet[3],
+    };
+    assert!(warns(&packet, &[mismatch]));
 }
 
 #[test]
 fn truncated_length_is_error() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
+    let mut packet = sent(5, &[0]);
     packet[2] = 28;
     assert!(matches!(
         HdmiForumVsi::decode(&packet),
@@ -60,178 +208,15 @@ fn truncated_length_is_error() {
     ));
 }
 
-#[test]
-fn unknown_frl_rate_warns_and_decodes() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    // frl_rate occupies PB4 bits [6:4]; set to 0x07 (7) which is out of range
-    packet[7] = (packet[7] & 0x8F) | (0x07 << 4);
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::UnknownEnumValue {
-            field: "frl_rate",
-            raw: 7
-        }
-    )));
-}
-
-#[test]
-fn reserved_bits_pb7_warning() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    packet[10] |= 0x08; // set reserved bit 3 of PB7 (byte 10)
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::ReservedFieldNonZero { byte: 10, bit: 3 }
-    )));
-}
-
-#[test]
-fn reserved_bits_pb8_warning() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    packet[11] |= 0x10; // set reserved bit 4 of PB8 (byte 11)
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::ReservedFieldNonZero { byte: 11, bit: 4 }
-    )));
-}
-
-#[test]
-fn unknown_dsc_max_frl_rate_warns() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    // dsc_max_frl_rate occupies PB7 bits [2:0]; set to 7 (out of range)
-    packet[10] = (packet[10] & 0xF8) | 0x07;
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::UnknownEnumValue {
-            field: "dsc_max_frl_rate",
-            raw: 7
-        }
-    )));
-}
-
-#[test]
-fn unknown_dsc_max_slices_warns() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    // dsc_max_slices occupies PB8 bits [3:0]; set to 0x0F (out of range)
-    packet[11] = (packet[11] & 0xF0) | 0x0F;
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::UnknownEnumValue {
-            field: "dsc_max_slices",
-            raw: 15
-        }
-    )));
-}
-
-#[test]
-fn reserved_bit_warning() {
-    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
-    packet[7] |= 0x01; // set reserved bit 0 of PB4
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    packet[3] = packet[3].wrapping_sub(sum);
-    let decoded = HdmiForumVsi::decode(&packet).unwrap();
-    assert!(decoded.iter_warnings().any(|w| matches!(
-        w,
-        HdmiForumVsiWarning::ReservedFieldNonZero { byte: 7, bit: 0 }
-    )));
-}
-
 #[cfg(feature = "serde")]
 #[test]
 fn hdmi_forum_vsi_round_trip() {
-    use super::*;
-    use display_types::HdmiForumFrl;
-    use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
     let vsi = HdmiForumVsi {
         allm: true,
-        frl_rate: HdmiForumFrl::Rate8Gbps4Lanes,
-        fapa_start_location: true,
-        fva: false,
-        vrr_en: true,
-        m_const: false,
-        qms_en: true,
-        neg_mvrr: false,
-        m_vrr: 120,
-        dsc_1p2: true,
-        dsc_native_420: false,
-        dsc_all_bpc: true,
-        dsc_max_frl_rate: HdmiForumFrl::NotSupported,
-        dsc_max_slices: HdmiDscMaxSlices::NotSupported,
-        dsc_10bpc: true,
-        dsc_12bpc: false,
+        deep_color: Some(10),
+        three_d: Some(side_by_side()),
     };
     let json = serde_json::to_string(&vsi).unwrap();
     let back: HdmiForumVsi = serde_json::from_str(&json).unwrap();
     assert_eq!(vsi, back);
-}
-
-#[test]
-fn an_over_wide_m_vrr_is_refused() {
-    let mut frame = full_frame();
-    frame.m_vrr = 0x0FFF;
-    assert!(frame.clone().into_packets().is_ok());
-    frame.m_vrr = 0x1000;
-    let field = "m_vrr";
-    assert_eq!(
-        frame.into_packets().err(),
-        Some(crate::error::EncodeError::FieldOutOfRange { field })
-    );
-}
-
-/// Each flag of PB5 on its own, and `M_VRR`'s high bits beside them.
-#[test]
-fn each_vrr_field_has_its_own_bits() {
-    let pb5 = |frame: HdmiForumVsi| frame.into_packets().unwrap().value.next().unwrap()[8];
-    let mut off = full_frame();
-    (off.vrr_en, off.m_const, off.qms_en, off.neg_mvrr, off.m_vrr) =
-        (false, false, false, false, 0);
-    type Change = fn(&mut HdmiForumVsi);
-    let cases: [(u8, Change); 5] = [
-        (0x80, |f| f.vrr_en = true),
-        (0x40, |f| f.m_const = true),
-        (0x20, |f| f.qms_en = true),
-        (0x10, |f| f.neg_mvrr = true),
-        (0x0F, |f| f.m_vrr = 0x0F00),
-    ];
-    for (expected, change) in cases {
-        let mut frame = off.clone();
-        change(&mut frame);
-        assert_eq!(pb5(frame), expected);
-    }
-}
-
-/// A byte past what is read is warned of, and one that is read is not.
-#[test]
-fn a_byte_nobody_reads_is_warned_of() {
-    let warned = |byte: usize| {
-        let mut packet = [0u8; 31];
-        packet[2] = 13;
-        packet[byte] = 0xB0;
-        HdmiForumVsi::decode(&packet)
-            .unwrap()
-            .iter_warnings()
-            .any(|w| {
-                matches!(
-                    w,
-                    crate::warn::HdmiForumVsiWarning::ReservedBitsSet { bits: 0xB0, .. }
-                )
-            })
-    };
-    assert!(warned(12));
-    assert!(warned(30));
-    assert!(!warned(12 - 1));
 }

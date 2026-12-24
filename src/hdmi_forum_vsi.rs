@@ -1,78 +1,92 @@
-use display_types::HdmiForumFrl;
-use display_types::cea861::hdmi_forum::HdmiDscMaxSlices;
-
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::HdmiForumVsiWarning;
-
-/// `M_VRR`, 12 bits across PB5 and PB6.
-const MAX_M_VRR: u16 = 0x0FFF;
 
 /// HDMI Forum OUI transmitted in PB1–PB3 of every HDMI Forum VSIF.
 ///
 /// Byte order as it appears on the wire: PB1 = 0xD8, PB2 = 0x5D, PB3 = 0xC4.
 pub(crate) const HDMI_FORUM_OUI: [u8; 3] = [0xD8, 0x5D, 0xC4];
 
-/// An HDMI Forum Vendor-Specific InfoFrame (HDMI 2.1, type code 0x81).
+// The layout, as these write it:
+// NVIDIA/open-gpu-kernel-modules a4b95f6a src/common/modeset/timing/nvt_edidext_861.c:2884-2930,
+// torvalds/linux 4dce97c6 drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c:582-648,
+// rockchip-linux/kernel 1ba51b05 drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c:1612-1622,
+// CoreELEC/common_drivers 44c281f0 drivers/media/vout/hdmitx_common/hdmitx_packet.c:46-55,
+// Xilinx/embeddedsw 5aebf0de .../v_hdmi_common/src/xv_hdmic_vsif.c:825-842;
+// and as these read it: the last at :417-430, CoreELEC/common_drivers
+// drivers/media/vin/tvin/hdmirx/hdmi_rx_pktinfo.c:969-976 and TCLOpenSource/rt2851a f6d78b4e
+// .../hdmirx/hdmi_info_packet.c:1408-1410.
+/// The header version every one of them writes.
+const HEADER_VERSION: u8 = 1;
+/// The version byte, PB4, that every one of them writes after the OUI.
+const DATA_VERSION: u8 = 1;
+/// The length with nothing after PB5.
+const LENGTH: u8 = 5;
+/// The length with PB6, which is there when 3D is.
+const LENGTH_3D: u8 = 6;
+/// The longest an `InfoFrame` can be, PB1 to PB27.
+const MAX_LENGTH: u8 = 27;
+/// PB5: the 3D fields from PB6 are valid.
+const VALID_3D: u8 = 1 << 0;
+/// PB5: Auto Low Latency Mode.
+const ALLM: u8 = 1 << 1;
+/// PB5 bits that none of the senders writes.
+const PB5_RESERVED_BITS: [u8; 2] = [2, 3];
+/// Where the deep colour indication starts in PB5.
+const DEEP_COLOR_SHIFT: u8 = 4;
+/// The deep colour code is the bits per component less this; 0 is no indication.
+const DEEP_COLOR_OFFSET: u8 = 7;
+/// The fewest and most bits per component the indication has a code for.
+const MIN_BITS: u8 = 8;
+const MAX_BITS: u8 = 16;
+/// Where the 3D structure starts in PB6.
+const STRUCTURE_SHIFT: u8 = 4;
+/// A 4-bit field: the 3D structure and the flags beside it.
+const NIBBLE: u8 = 0x0F;
+/// Where PB4, PB5, PB6 and PB7 are in the packet.
+const PB4: usize = 7;
+const PB5: usize = 8;
+const PB6: usize = 9;
+const PB7: usize = 10;
+/// The bytes from PB7 to PB27.
+const MAX_3D_DATA: usize = 21;
+
+/// An HDMI Forum Vendor-Specific InfoFrame (type code 0x81).
 ///
-/// Carries HDMI 2.1 auxiliary signaling: ALLM, VRR, DSC, QMS, and FRL rate.
-/// Identified on the wire by the HDMI Forum OUI (0xD8, 0x5D, 0xC4) in
-/// PB1–PB3.
+/// Identified on the wire by the HDMI Forum OUI (0xD8, 0x5D, 0xC4) in PB1–PB3.
 ///
-/// # Bit layout
+/// # Layout
 ///
-/// - PB4: `allm`\[7\], `frl_rate`\[6:4\], `fapa_start_location`\[3\], `fva`\[2\]
-/// - PB5: `vrr_en`\[7\], `m_const`\[6\], `qms_en`\[5\], `neg_mvrr`\[4\], `m_vrr`\[11:8\] in \[3:0\]
-/// - PB6: `m_vrr`\[7:0\]
-/// - PB7: `dsc_1p2`\[7\], `dsc_native_420`\[6\], `dsc_all_bpc`\[5\], `dsc_max_frl_rate`\[2:0\]
-/// - PB8: `dsc_12bpc`\[7\], `dsc_10bpc`\[6\], `dsc_max_slices`\[3:0\]
+/// - PB4: the version, 1
+/// - PB5: deep colour indication \[7:4\], ALLM \[1\], 3D valid \[0\]
+/// - PB6, with 3D: 3D structure \[7:4\], flags \[3:0\]
+/// - PB7 on, with 3D: what the structure and the flags announce
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HdmiForumVsi {
-    // ---- PB4: general flags ----
-    /// Auto Low Latency Mode (ALLM). Requests the sink to activate its lowest
-    /// latency rendering pipeline.
+    /// Auto Low Latency Mode: asks the sink for its lowest latency processing.
     pub allm: bool,
-    /// Current Fixed Rate Link (FRL) rate in use on this link.
-    pub frl_rate: HdmiForumFrl,
-    /// FAPA (Frame-Average Picture Activity) measurement start location.
-    ///
-    /// `false` = first horizontal blank of the frame; `true` = first
-    /// horizontal blank following the first active video line.
-    pub fapa_start_location: bool,
-    /// Fast VActive (FVA). The source is using reduced vertical blanking.
-    pub fva: bool,
+    /// The deep colour indication: bits per component, 8 to 16, or `None` for no
+    /// indication. Not every sender gives it.
+    pub deep_color: Option<u8>,
+    /// The 3D format, where the video is 3D.
+    pub three_d: Option<ThreeD>,
+}
 
-    // ---- PB5–PB6: VRR / QMS ----
-    /// Variable Refresh Rate enable.
-    pub vrr_en: bool,
-    /// M_VRR constant — the source is transmitting at a fixed M_VRR value.
-    pub m_const: bool,
-    /// Quick Media Switching (QMS) enable.
-    pub qms_en: bool,
-    /// Negative M_VRR values are in use.
-    pub neg_mvrr: bool,
-    /// M_VRR parameter (12-bit, values 0–4095).
-    ///
-    /// Meaningful only when `vrr_en` or `qms_en` is set.
-    pub m_vrr: u16,
-
-    // ---- PB7–PB8: DSC ----
-    /// Source is using VESA DSC 1.2a compressed video transport.
-    pub dsc_1p2: bool,
-    /// DSC stream uses YCbCr 4:2:0 native pixel encoding.
-    pub dsc_native_420: bool,
-    /// DSC stream uses a non-standard bits-per-pixel value (`DSC_All_BPC`).
-    pub dsc_all_bpc: bool,
-    /// Maximum FRL rate the DSC-compressed stream requires.
-    pub dsc_max_frl_rate: HdmiForumFrl,
-    /// Maximum number of horizontal DSC slices used by the stream.
-    pub dsc_max_slices: HdmiDscMaxSlices,
-    /// DSC stream uses 10 bpc compressed video.
-    pub dsc_10bpc: bool,
-    /// DSC stream uses 12 bpc compressed video.
-    pub dsc_12bpc: bool,
+/// The 3D part of an [`HdmiForumVsi`], from PB6 on.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreeD {
+    /// The 3D structure code, 4 bits: senders write 0 for frame packing, 6 for top and
+    /// bottom and 8 for side by side (half).
+    pub structure: u8,
+    /// PB6 bits 3–0, as they are. Only `Xilinx` gives them meanings.
+    pub flags: u8,
+    /// PB7 on, as they are.
+    pub data: [u8; 21],
+    /// How many bytes of `data` are sent.
+    pub data_len: u8,
 }
 
 impl HdmiForumVsi {
@@ -90,27 +104,14 @@ impl HdmiForumVsi {
         packet: &[u8; 31],
     ) -> Result<Decoded<HdmiForumVsi, HdmiForumVsiWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
         let mut decoded = Decoded::new(HdmiForumVsi {
             allm: false,
-            frl_rate: HdmiForumFrl::NotSupported,
-            fapa_start_location: false,
-            fva: false,
-            vrr_en: false,
-            m_const: false,
-            qms_en: false,
-            neg_mvrr: false,
-            m_vrr: 0,
-            dsc_1p2: false,
-            dsc_native_420: false,
-            dsc_all_bpc: false,
-            dsc_max_frl_rate: HdmiForumFrl::NotSupported,
-            dsc_max_slices: HdmiDscMaxSlices::NotSupported,
-            dsc_10bpc: false,
-            dsc_12bpc: false,
+            deep_color: None,
+            three_d: None,
         });
 
         // Checksum.
@@ -123,79 +124,61 @@ impl HdmiForumVsi {
             });
         }
 
-        // PB4 (byte 7): ALLM[7], FRL_Rate[6:4], FAPA_Start_Location[3], FVA[2], rsvd[1:0]
-        let pb4 = packet[7];
-        for bit in [0u8, 1] {
-            if pb4 & (1 << bit) != 0 {
-                decoded.push_warning(HdmiForumVsiWarning::ReservedFieldNonZero { byte: 7, bit });
+        let pb5 = packet[PB5];
+        for bit in PB5_RESERVED_BITS {
+            if pb5 & (1 << bit) != 0 {
+                decoded.push_warning(HdmiForumVsiWarning::ReservedFieldNonZero {
+                    byte: PB5 as u8,
+                    bit,
+                });
             }
         }
-        decoded.value.allm = pb4 & 0x80 != 0;
-        decoded.value.fapa_start_location = pb4 & 0x08 != 0;
-        decoded.value.fva = pb4 & 0x04 != 0;
+        decoded.value.allm = pb5 & ALLM != 0;
+        decoded.value.deep_color = match pb5 >> DEEP_COLOR_SHIFT {
+            0 => None,
+            code if code <= MAX_BITS - DEEP_COLOR_OFFSET => Some(code + DEEP_COLOR_OFFSET),
+            code => {
+                decoded.push_warning(HdmiForumVsiWarning::UnknownEnumValue {
+                    field: "deep_color",
+                    raw: code,
+                });
+                None
+            }
+        };
 
-        let frl_raw = (pb4 >> 4) & 0x07;
-        if frl_raw > 6 {
-            decoded.push_warning(HdmiForumVsiWarning::UnknownEnumValue {
-                field: "frl_rate",
-                raw: frl_raw,
+        let three_d = pb5 & VALID_3D != 0;
+        // Where the bytes nobody reads start.
+        let mut unread = PB6;
+        if three_d {
+            let data_len = usize::from(length.saturating_sub(LENGTH_3D)).min(MAX_3D_DATA);
+            let mut data = [0u8; MAX_3D_DATA];
+            data[..data_len].copy_from_slice(&packet[PB7..][..data_len]);
+            decoded.value.three_d = Some(ThreeD {
+                structure: packet[PB6] >> STRUCTURE_SHIFT,
+                flags: packet[PB6] & NIBBLE,
+                data,
+                data_len: data_len as u8,
             });
+            unread = PB7 + data_len;
         }
-        decoded.value.frl_rate = HdmiForumFrl::from_raw(frl_raw);
 
-        // PB5 (byte 8): VRR_En[7], M_CONST[6], QMS_En[5], Neg_MVRR[4], M_VRR[11:8] in [3:0]
-        let pb5 = packet[8];
-        decoded.value.vrr_en = pb5 & 0x80 != 0;
-        decoded.value.m_const = pb5 & 0x40 != 0;
-        decoded.value.qms_en = pb5 & 0x20 != 0;
-        decoded.value.neg_mvrr = pb5 & 0x10 != 0;
-
-        // PB6 (byte 9): M_VRR[7:0]
-        let m_vrr_hi = (pb5 & 0x0F) as u16;
-        let m_vrr_lo = packet[9] as u16;
-        decoded.value.m_vrr = (m_vrr_hi << 8) | m_vrr_lo;
-
-        // PB7 (byte 10): DSC_1p2[7], DSC_Native_420[6], DSC_All_BPC[5], rsvd[4:3], DSC_Max_FRL_Rate[2:0]
-        let pb7 = packet[10];
-        for bit in [3u8, 4] {
-            if pb7 & (1 << bit) != 0 {
-                decoded.push_warning(HdmiForumVsiWarning::ReservedFieldNonZero { byte: 10, bit });
+        let length_expected = if three_d {
+            length >= LENGTH_3D
+        } else {
+            length == LENGTH
+        };
+        for (field, found, expected) in [
+            ("version", packet[1], packet[1] == HEADER_VERSION),
+            ("data_version", packet[PB4], packet[PB4] == DATA_VERSION),
+            ("length", length, length_expected),
+        ] {
+            if !expected {
+                decoded.push_warning(HdmiForumVsiWarning::UnexpectedHeader { field, found });
             }
         }
-        decoded.value.dsc_1p2 = pb7 & 0x80 != 0;
-        decoded.value.dsc_native_420 = pb7 & 0x40 != 0;
-        decoded.value.dsc_all_bpc = pb7 & 0x20 != 0;
-
-        let dsc_frl_raw = pb7 & 0x07;
-        if dsc_frl_raw > 6 {
-            decoded.push_warning(HdmiForumVsiWarning::UnknownEnumValue {
-                field: "dsc_max_frl_rate",
-                raw: dsc_frl_raw,
-            });
-        }
-        decoded.value.dsc_max_frl_rate = HdmiForumFrl::from_raw(dsc_frl_raw);
-
-        // PB8 (byte 11): DSC_12bpc[7], DSC_10bpc[6], rsvd[5:4], DSC_Max_Slices[3:0]
-        let pb8 = packet[11];
-        for bit in [4u8, 5] {
-            if pb8 & (1 << bit) != 0 {
-                decoded.push_warning(HdmiForumVsiWarning::ReservedFieldNonZero { byte: 11, bit });
-            }
-        }
-        decoded.value.dsc_12bpc = pb8 & 0x80 != 0;
-        decoded.value.dsc_10bpc = pb8 & 0x40 != 0;
-
-        let slices_raw = pb8 & 0x0F;
-        if slices_raw > 7 {
-            decoded.push_warning(HdmiForumVsiWarning::UnknownEnumValue {
-                field: "dsc_max_slices",
-                raw: slices_raw,
-            });
-        }
-        decoded.value.dsc_max_slices = HdmiDscMaxSlices::from_raw(slices_raw);
 
         // Last, so that they are the first to go where there is room for only a few.
-        for (byte, &bits) in packet.iter().enumerate().skip(12) {
+        for (byte, &bits) in packet.iter().enumerate().skip(unread) {
             if bits != 0 {
                 decoded.push_warning(HdmiForumVsiWarning::ReservedBitsSet {
                     byte: byte as u8,
@@ -212,62 +195,54 @@ impl IntoPackets for HdmiForumVsi {
     type Iter = SinglePacketIter;
     type Warning = HdmiForumVsiWarning;
 
-    fn into_packets(
-        self,
-    ) -> Result<
-        crate::decoded::Decoded<SinglePacketIter, HdmiForumVsiWarning>,
-        crate::error::EncodeError,
-    > {
-        if self.m_vrr > MAX_M_VRR {
-            return Err(crate::error::EncodeError::FieldOutOfRange { field: "m_vrr" });
-        }
-        let mut hp = [0u8; 30];
-        hp[0] = 0x81; // type code (VSIF)
-        hp[1] = 0x01; // version
-        hp[2] = 8; // length: PB1–PB8
-
-        // PB1–PB3: HDMI Forum OUI
-        hp[3] = HDMI_FORUM_OUI[0];
-        hp[4] = HDMI_FORUM_OUI[1];
-        hp[5] = HDMI_FORUM_OUI[2];
-
-        // PB4: ALLM[7], FRL_Rate[6:4], FAPA_Start_Location[3], FVA[2]
-        let frl_raw = self.frl_rate as u8;
-        hp[6] = ((self.allm as u8) << 7)
-            | ((frl_raw & 0x07) << 4)
-            | ((self.fapa_start_location as u8) << 3)
-            | ((self.fva as u8) << 2);
-
-        // PB5: VRR_En[7], M_CONST[6], QMS_En[5], Neg_MVRR[4], M_VRR[11:8] in [3:0]
-        hp[7] = ((self.vrr_en as u8) << 7)
-            + ((self.m_const as u8) << 6)
-            + ((self.qms_en as u8) << 5)
-            + ((self.neg_mvrr as u8) << 4)
-            + ((self.m_vrr >> 8) as u8);
-
-        // PB6: M_VRR[7:0]
-        hp[8] = (self.m_vrr & 0xFF) as u8;
-
-        // PB7: DSC_1p2[7], DSC_Native_420[6], DSC_All_BPC[5], DSC_Max_FRL_Rate[2:0]
-        let dsc_frl_raw = self.dsc_max_frl_rate as u8;
-        hp[9] = ((self.dsc_1p2 as u8) << 7)
-            | ((self.dsc_native_420 as u8) << 6)
-            | ((self.dsc_all_bpc as u8) << 5)
-            | (dsc_frl_raw & 0x07);
-
-        // PB8: DSC_12bpc[7], DSC_10bpc[6], DSC_Max_Slices[3:0]
-        let slices_raw = self.dsc_max_slices as u8;
-        hp[10] =
-            ((self.dsc_12bpc as u8) << 7) | ((self.dsc_10bpc as u8) << 6) | (slices_raw & 0x0F);
-
-        let checksum = crate::checksum::compute_checksum(&hp);
+    fn into_packets(self) -> Result<Decoded<SinglePacketIter, HdmiForumVsiWarning>, EncodeError> {
+        let code = match self.deep_color {
+            None => 0,
+            Some(bits @ MIN_BITS..=MAX_BITS) => bits - DEEP_COLOR_OFFSET,
+            Some(_) => {
+                return Err(EncodeError::FieldOutOfRange {
+                    field: "deep_color",
+                });
+            }
+        };
 
         let mut packet = [0u8; 31];
-        packet[..3].copy_from_slice(&hp[..3]);
-        packet[3] = checksum;
-        packet[4..].copy_from_slice(&hp[3..]);
+        packet[0] = 0x81; // type code (VSIF)
+        packet[1] = HEADER_VERSION;
+        packet[2] = LENGTH;
+        packet[4..7].copy_from_slice(&HDMI_FORUM_OUI);
+        packet[PB4] = DATA_VERSION;
+        // The fields of PB5 do not overlap.
+        packet[PB5] = code << DEEP_COLOR_SHIFT;
+        if self.allm {
+            packet[PB5] += ALLM;
+        }
 
-        Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
+        if let Some(three_d) = self.three_d {
+            for (value, field) in [
+                (three_d.structure, "3d_structure"),
+                (three_d.flags, "3d_flags"),
+            ] {
+                if value > NIBBLE {
+                    return Err(EncodeError::FieldOutOfRange { field });
+                }
+            }
+            let data_len = usize::from(three_d.data_len);
+            if data_len > MAX_3D_DATA {
+                return Err(EncodeError::FieldOutOfRange { field: "data_len" });
+            }
+            if three_d.data[data_len..].iter().any(|&byte| byte != 0) {
+                return Err(EncodeError::DataBeyondCount { field: "data" });
+            }
+            packet[2] = LENGTH_3D + three_d.data_len;
+            packet[PB5] += VALID_3D;
+            packet[PB6] = (three_d.structure << STRUCTURE_SHIFT) + three_d.flags;
+            packet[PB7..].copy_from_slice(&three_d.data);
+        }
+
+        packet[3] = crate::checksum::expected_checksum(&packet);
+
+        Ok(Decoded::new(SinglePacketIter::new(packet)))
     }
 }
 
