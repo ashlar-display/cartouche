@@ -126,6 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last flags, the sequence index and the body. `Warning` gains `Emp`.
 - Writing an extended metadata set (`data_island::EmpSet`): its header and data, split
   over as many packets as it needs, with `EmpEncodeOptions` for the padding of the last.
+- Reading a set from its packets (`data_island::EmpAssembler`), into a buffer the caller
+  lends, with `EmpAssemblyError`. Whether a set with packets missing or out of order is
+  refused or returned with warnings is a setting (`BrokenSets`).
 - The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
   type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
   `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.

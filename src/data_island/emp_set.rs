@@ -22,6 +22,10 @@ const AFR: u8 = 0x08;
 const VFR: u8 = 0x04;
 /// PB0 bit 1.
 const SYNC: u8 = 0x02;
+/// PB0 bit 0, reserved.
+pub(super) const PB0_RESERVED: (usize, u8) = (0, 0x01);
+/// PB1, reserved.
+pub(super) const ORGANIZATION_ID_RESERVED: (usize, u8) = (1, 0xFF);
 /// Where the flags are in the first body.
 const FLAGS: usize = 0;
 /// Where the organization ID is. PB1, before it, is zero.
@@ -29,11 +33,11 @@ const ORGANIZATION_ID: usize = 2;
 /// Where the data set tag is, high byte first.
 const DATA_SET_TAG: core::ops::Range<usize> = 3..5;
 /// Where the data set length is, high byte first.
-const DATA_SET_LENGTH: core::ops::Range<usize> = 5..7;
+pub(super) const DATA_SET_LENGTH: core::ops::Range<usize> = 5..7;
 /// Where the data starts in the first body.
-const FIRST_DATA: usize = 7;
+pub(super) const FIRST_DATA: usize = 7;
 /// Bytes in a packet's body.
-const BODY_LEN: usize = 28;
+pub(super) const BODY_LEN: usize = 28;
 /// Data bytes in the first packet.
 const FIRST_DATA_LEN: usize = BODY_LEN - FIRST_DATA;
 /// The most packets a set has: the sequence index is one byte.
@@ -103,6 +107,24 @@ pub struct EmpSetHeader {
 }
 
 impl EmpSetHeader {
+    /// The header in PB0 to PB6 of a first packet. The length there is not part of it.
+    pub(super) fn from_bytes(bytes: [u8; FIRST_DATA]) -> Self {
+        let flags = bytes[FLAGS];
+        Self {
+            new: flags & NEW != 0,
+            end: flags & END != 0,
+            data_set_type: DataSetType::from_code(flags >> DATA_SET_TYPE_SHIFT),
+            afr: flags & AFR != 0,
+            vfr: flags & VFR != 0,
+            sync: flags & SYNC != 0,
+            organization_id: bytes[ORGANIZATION_ID],
+            data_set_tag: u16::from_be_bytes([
+                bytes[DATA_SET_TAG.start],
+                bytes[DATA_SET_TAG.start + 1],
+            ]),
+        }
+    }
+
     /// PB0 to PB6 of the first packet, for data of `len` bytes.
     fn to_bytes(self, len: u16) -> [u8; FIRST_DATA] {
         let mut bytes = [0u8; FIRST_DATA];

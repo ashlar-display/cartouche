@@ -324,6 +324,34 @@ pub enum EmpWarning {
         /// The reserved bits that were set.
         bits: u8,
     },
+    /// A set was still open when another began, and was dropped.
+    DroppedSet {
+        /// The data bytes it had.
+        received: u16,
+    },
+    /// A packet was not the next of its set.
+    OutOfOrder {
+        /// The sequence index that was due.
+        expected: u16,
+        /// The one that came.
+        found: u8,
+    },
+    /// The last packet came before all the data.
+    Incomplete {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+    /// The packets ended with no last packet.
+    Unfinished {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+    /// Bytes after the data were not zero.
+    DataAfterLength,
 }
 
 /// Warnings produced while decoding an Audio Clock Regeneration packet.

@@ -83,7 +83,7 @@ HB2 is the packet's place in its set, not a length, and there is no checksum. HB
 bits are warned if set.
 
 `EmpSet` writes a whole set: the header in the first body, then the data, 21 bytes in the
-first packet and 28 in each later one. Reading a set back from its packets is not provided.
+first packet and 28 in each later one. `EmpAssembler` reads one back.
 
 | `EmpSetHeader` field | Where in the first body |
 |----------------------|-------------------------|
@@ -100,6 +100,25 @@ PB5 and PB6 are the data's length, high byte first, counting data bytes only. A 
 most 256 packets, so 7161 data bytes; longer data is refused, as how senders split it is
 not known. The bytes after the data in the last packet are zero, or with
 `EmpPadding::KeepPrevious` those of the packet before, as one sender leaves them.
+
+### Reading a set
+
+`EmpAssembler` takes the packets one at a time and collects the data in a buffer the caller
+lends. A set runs from the packet marked first to the one marked last. Call `finish` after
+the last packet there is, or a set that lost its last one goes unreported.
+
+| Case | `BrokenSets::Reject` (default) | `BrokenSets::Accept` |
+|------|--------------------------------|----------------------|
+| sequence index out of order | error | warning; the data in the order it arrived |
+| last packet before the data is complete | error | warning; the data so far |
+| no last packet (`finish`) | error | warning; the data so far |
+| no first packet | error | error: there is no header to read |
+| length over the buffer | error | error |
+
+An error is given once for a set; its other packets are passed over. A first packet while
+a set is open drops that set and warns on the new one. Reserved bits of PB0 and PB1 and
+non-zero bytes after the data are warned. No organization ID or data set tag makes a set
+an error.
 
 ## SPD InfoFrame (0x83)
 

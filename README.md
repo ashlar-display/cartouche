@@ -18,7 +18,7 @@ cartouche encodes and decodes HDMI InfoFrames: AVI, Audio, HDR Static Metadata, 
 Product Description, and the HDMI 1.4, HDMI Forum and HDR10+ Vendor-Specific InfoFrames. It also
 reads and writes the other data island packets that describe or control the stream: General
 Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, gamut metadata, and single Extended
-Metadata Packets. It writes extended metadata sets, and reads and writes HDR10+ and SL-HDR
+Metadata Packets. It reads and writes extended metadata sets, and HDR10+ and SL-HDR
 dynamic metadata as the bytes such a set carries. It is a pure encoding/decoding library with no
 I/O and no allocation requirement.
 

@@ -78,6 +78,44 @@ pub enum DecodeError {
     },
 }
 
+/// Why an extended metadata set cannot be put together from its packets.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EmpAssemblyError {
+    /// The set is longer than the buffer.
+    BufferTooSmall {
+        /// The bytes the set needs.
+        needed: usize,
+    },
+    /// A packet of a set whose first packet was not seen.
+    NoFirstPacket {
+        /// The packet's sequence index.
+        sequence_index: u8,
+    },
+    /// A packet was not the next of its set.
+    OutOfOrder {
+        /// The sequence index that was due.
+        expected: u16,
+        /// The one that came.
+        found: u8,
+    },
+    /// The last packet came before all the data.
+    Incomplete {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+    /// The packets ended with no last packet.
+    Unfinished {
+        /// The set's length field.
+        length: u16,
+        /// The data bytes that arrived.
+        received: u16,
+    },
+}
+
 /// Why HDR10+ or SL-HDR metadata cannot be parsed.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +156,28 @@ impl core::fmt::Display for EncodeError {
 }
 
 impl core::error::Error for EncodeError {}
+
+impl core::fmt::Display for EmpAssemblyError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::BufferTooSmall { needed } => write!(f, "the set needs {needed} bytes"),
+            Self::NoFirstPacket { sequence_index } => {
+                write!(f, "packet {sequence_index} of a set with no first packet")
+            }
+            Self::OutOfOrder { expected, found } => {
+                write!(f, "packet {found} where {expected} was due")
+            }
+            Self::Incomplete { length, received } => {
+                write!(f, "the last packet came after {received} of {length} bytes")
+            }
+            Self::Unfinished { length, received } => {
+                write!(f, "no last packet, after {received} of {length} bytes")
+            }
+        }
+    }
+}
+
+impl core::error::Error for EmpAssemblyError {}
 
 impl core::fmt::Display for DecodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
