@@ -52,3 +52,18 @@ follows when ISRC1's `continued` is set. Each is at the start of the body.
 Two public implementations have the flags so; one register map has them the other way round.
 `decode_packet_with` takes `PacketOptions::isrc_flag_order`, and the value carries the order,
 so it is written as it was read.
+
+## Gamut metadata (0x0A)
+
+| Field                    | Where        |
+|--------------------------|--------------|
+| `affected_gamut_seq_num` | HB1 bits 0–3 |
+| `gbd_profile`            | HB1 bits 4–6 |
+| `next_field`             | HB1 bit 7    |
+| `current_gamut_seq_num`  | HB2 bits 0–3 |
+| `packet_sequence`        | HB2 bits 4–5 |
+| `no_current_gbd`         | HB2 bit 7    |
+| `data`                   | the 28 body bytes |
+
+The body is not interpreted: which profiles give it a length and checksum, and the layout of
+the boundary data, are not known from two public sources.

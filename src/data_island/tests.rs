@@ -424,3 +424,83 @@ fn isrc1_status_over_3_bits_is_refused() {
         Err(EncodeError::FieldOutOfRange { field: "status" })
     );
 }
+
+#[test]
+fn gamut_header_fields_are_where_the_packet_has_them() {
+    let data: [u8; 28] = core::array::from_fn(|i| 0x20 + i as u8);
+    // HB1: next field, profile 5, affected 9. HB2: no current GBD, sequence 2, current 6.
+    let packet = plain([0x0A, 0x80 | 0x50 | 0x09, 0x80 | 0x20 | 0x06], &data);
+    let decoded = decode_packet(&packet).unwrap();
+    let expected = GamutMetadata {
+        affected_gamut_seq_num: 9,
+        gbd_profile: 5,
+        next_field: true,
+        current_gamut_seq_num: 6,
+        packet_sequence: 2,
+        no_current_gbd: true,
+        data,
+    };
+    assert_eq!(decoded.value, DataIslandPacket::GamutMetadata(expected));
+    assert!(decoded.iter_warnings().next().is_none());
+    assert_eq!(send(expected), packet);
+    // The flags off.
+    assert_eq!(send(GamutMetadata::default()), plain([0x0A, 0, 0], &[]));
+}
+
+#[test]
+fn gamut_reserved_bit_is_warned() {
+    let decoded = decode_packet(&plain([0x0A, 0, 0x40], &[])).unwrap();
+    let expected = Warning::GamutMetadata(crate::warn::GamutMetadataWarning::ReservedBitsSet {
+        byte: 2,
+        bits: 0x40,
+    });
+    assert_eq!(decoded.iter_warnings().count(), 1);
+    assert!(decoded.iter_warnings().all(|w| *w == expected));
+}
+
+#[test]
+fn gamut_fields_too_wide_are_refused() {
+    let largest = GamutMetadata {
+        affected_gamut_seq_num: 15,
+        gbd_profile: 7,
+        current_gamut_seq_num: 15,
+        packet_sequence: 3,
+        ..GamutMetadata::default()
+    };
+    assert!(largest.into_packets().is_ok());
+    for (value, field) in [
+        (
+            GamutMetadata {
+                affected_gamut_seq_num: 16,
+                ..largest
+            },
+            "affected_gamut_seq_num",
+        ),
+        (
+            GamutMetadata {
+                gbd_profile: 8,
+                ..largest
+            },
+            "gbd_profile",
+        ),
+        (
+            GamutMetadata {
+                current_gamut_seq_num: 16,
+                ..largest
+            },
+            "current_gamut_seq_num",
+        ),
+        (
+            GamutMetadata {
+                packet_sequence: 4,
+                ..largest
+            },
+            "packet_sequence",
+        ),
+    ] {
+        assert_eq!(
+            value.into_packets().map(|_| ()),
+            Err(EncodeError::FieldOutOfRange { field })
+        );
+    }
+}

@@ -299,6 +299,20 @@ pub enum IsrcWarning {
     },
 }
 
+/// Warnings produced while decoding a gamut metadata packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GamutMetadataWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -331,4 +345,6 @@ pub enum Warning {
     Acp(AcpWarning),
     /// A warning from decoding an ISRC1 or ISRC2 packet.
     Isrc(IsrcWarning),
+    /// A warning from decoding a gamut metadata packet.
+    GamutMetadata(GamutMetadataWarning),
 }
