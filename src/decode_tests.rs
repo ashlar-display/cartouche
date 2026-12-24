@@ -38,6 +38,7 @@ fn avi_packet() -> [u8; 31] {
         right_bar: 0,
     }
     .into_packets()
+    .unwrap()
     .value
     .next()
     .unwrap()
@@ -55,6 +56,7 @@ fn audio_packet() -> [u8; 31] {
         downmix_inhibit: false,
     }
     .into_packets()
+    .unwrap()
     .value
     .next()
     .unwrap()
@@ -75,6 +77,7 @@ fn hdr_static_packet() -> [u8; 31] {
         }),
     }
     .into_packets()
+    .unwrap()
     .value
     .next()
     .unwrap()
@@ -100,6 +103,7 @@ fn hdmi_forum_vsi_packet() -> [u8; 31] {
         dsc_12bpc: false,
     }
     .into_packets()
+    .unwrap()
     .value
     .next()
     .unwrap()

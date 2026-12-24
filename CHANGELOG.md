@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
 - `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
   `None` means uniform sampling.
+- `IntoPackets::into_packets` returns `Result`: a value that cannot be written is the new
+  `EncodeError`, with no packets.
 - With the `serde` feature, Dynamic HDR metadata serialized by 0.4.0 does not deserialize:
   a type that lost a field refuses unknown fields, so that nothing is dropped unnoticed.
 
@@ -27,7 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `dynamic_hdr` exports every HDR10+ and SL-HDR metadata type, so a caller can name and
   build them.
-- `DynamicHdrWarning::FieldOutOfRange`.
 
 ### Fixed
 
@@ -39,8 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mode, or a uniform sampling flag and the table's X values.
 
 - Encoding Dynamic HDR metadata with a value the bitstream cannot hold truncated it
-  without a warning or panicked. `into_packets` now warns with `FieldOutOfRange` and
-  yields no packets.
+  without a warning or panicked. `into_packets` now returns
+  `EncodeError::FieldOutOfRange`.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
   rest of the payload from the wrong place; it is now `MalformedPayload`.
 - The documentation attributed HDR10+ to ETSI TS 103 433, which is where SL-HDR comes from.

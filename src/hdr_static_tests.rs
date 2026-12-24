@@ -20,7 +20,7 @@ fn type1_frame() -> HdrStaticInfoFrame {
 #[test]
 fn round_trip() {
     let frame = type1_frame();
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().next().is_none());
     assert_eq!(decoded.value, frame);
@@ -28,7 +28,7 @@ fn round_trip() {
 
 #[test]
 fn checksum_mismatch_warning() {
-    let mut packet = type1_frame().into_packets().value.next().unwrap();
+    let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
     packet[3] = packet[3].wrapping_add(1);
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(
@@ -41,7 +41,7 @@ fn checksum_mismatch_warning() {
 
 #[test]
 fn truncated_length_is_error() {
-    let mut packet = type1_frame().into_packets().value.next().unwrap();
+    let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
     packet[2] = 28;
     assert!(matches!(
         HdrStaticInfoFrame::decode(&packet),
@@ -51,7 +51,7 @@ fn truncated_length_is_error() {
 
 #[test]
 fn unknown_eotf_warns_and_falls_back() {
-    let mut packet = type1_frame().into_packets().value.next().unwrap();
+    let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
     packet[4] = (packet[4] & !0x07) | 0x07; // set EOTF to 7 (reserved)
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -77,7 +77,7 @@ fn eotf_variants_round_trip() {
             eotf,
             ..type1_frame()
         };
-        let packet = frame.clone().into_packets().value.next().unwrap();
+        let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
         let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
         assert!(decoded.iter_warnings().next().is_none());
         assert_eq!(decoded.value.eotf, eotf);
@@ -96,7 +96,7 @@ fn unknown_metadata_round_trip() {
             data,
         },
     };
-    let packet = frame.clone().into_packets().value.next().unwrap();
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(decoded.iter_warnings().any(|w| matches!(
         w,
@@ -120,7 +120,7 @@ fn unknown_metadata_round_trip() {
 
 #[test]
 fn reserved_pb1_bits_warning() {
-    let mut packet = type1_frame().into_packets().value.next().unwrap();
+    let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
     packet[4] |= 0x40; // set reserved bit 6 of PB1
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
@@ -133,7 +133,7 @@ fn reserved_pb1_bits_warning() {
 
 #[test]
 fn unknown_descriptor_id_warns() {
-    let mut packet = type1_frame().into_packets().value.next().unwrap();
+    let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
     packet[4] = (packet[4] & !0x38) | (0x05 << 3); // set descriptor_id to 5
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);

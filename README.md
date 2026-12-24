@@ -59,7 +59,7 @@ let frame = AviInfoFrame {
     left_bar: 0,
     right_bar: 0,
 };
-let encoded = frame.into_packets();
+let encoded = frame.into_packets().expect("every field fits");
 for warning in encoded.iter_warnings() {
     eprintln!("encode warning: {:?}", warning);
 }
@@ -141,12 +141,13 @@ start. For the four traditional types the transmission loop is already uniform:
 ```rust
 # use cartouche::encode::IntoPackets;
 # fn transmit(_packet: &[u8; 31]) {}
-# fn send(frame: cartouche::avi::AviInfoFrame) {
-let encoded = frame.into_packets();
+# fn send(frame: cartouche::avi::AviInfoFrame) -> Result<(), cartouche::error::EncodeError> {
+let encoded = frame.into_packets()?;
 // check encoded.iter_warnings()
 for packet in encoded.value {
     transmit(&packet);
 }
+# Ok(())
 # }
 ```
 

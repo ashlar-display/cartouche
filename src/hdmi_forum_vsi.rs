@@ -199,7 +199,12 @@ impl IntoPackets for HdmiForumVsi {
     type Iter = SinglePacketIter;
     type Warning = HdmiForumVsiWarning;
 
-    fn into_packets(self) -> crate::decoded::Decoded<SinglePacketIter, HdmiForumVsiWarning> {
+    fn into_packets(
+        self,
+    ) -> Result<
+        crate::decoded::Decoded<SinglePacketIter, HdmiForumVsiWarning>,
+        crate::error::EncodeError,
+    > {
         let mut hp = [0u8; 30];
         hp[0] = 0x81; // type code (VSIF)
         hp[1] = 0x01; // version
@@ -246,7 +251,7 @@ impl IntoPackets for HdmiForumVsi {
         packet[3] = checksum;
         packet[4..].copy_from_slice(&hp[3..]);
 
-        crate::decoded::Decoded::new(SinglePacketIter::new(packet))
+        Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }
 }
 

@@ -29,21 +29,25 @@ impl Iterator for SinglePacketIter {
 ///
 /// # Warnings
 ///
-/// Like the decode path, `into_packets` returns a [`Decoded`](crate::decoded::Decoded) that pairs the
-/// packet iterator with any warnings produced during encoding. Callers should
-/// check [`Decoded::iter_warnings`](crate::decoded::Decoded::iter_warnings) before transmitting packets.
+/// A value that cannot be written is an [`EncodeError`](crate::error::EncodeError), with no
+/// packets. Otherwise, like the decode path, `into_packets` returns a
+/// [`Decoded`](crate::decoded::Decoded) that pairs the packet iterator with any warnings
+/// produced during encoding. Callers should check
+/// [`Decoded::iter_warnings`](crate::decoded::Decoded::iter_warnings) before transmitting
+/// packets.
 ///
 /// # Example
 ///
 /// ```rust
 /// # use cartouche::encode::IntoPackets;
 /// # fn transmit(_: &[u8; 31]) {}
-/// # fn example<F: IntoPackets>(frame: F) {
-/// let encoded = frame.into_packets();
+/// # fn example<F: IntoPackets>(frame: F) -> Result<(), cartouche::error::EncodeError> {
+/// let encoded = frame.into_packets()?;
 /// // (check encoded.iter_warnings() here)
 /// for packet in encoded.value {
 ///     transmit(&packet);
 /// }
+/// # Ok(())
 /// # }
 /// ```
 pub trait IntoPackets {
@@ -54,5 +58,11 @@ pub trait IntoPackets {
 
     /// Consume the frame and return a [`Decoded`](crate::decoded::Decoded) containing the packet
     /// iterator and any encode-time warnings.
-    fn into_packets(self) -> crate::decoded::Decoded<Self::Iter, Self::Warning>;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncodeError`](crate::error::EncodeError) when the value cannot be written.
+    fn into_packets(
+        self,
+    ) -> Result<crate::decoded::Decoded<Self::Iter, Self::Warning>, crate::error::EncodeError>;
 }

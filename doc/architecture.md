@@ -119,16 +119,17 @@ All InfoFrame types implement an `IntoPackets` trait that yields an iterator of
 pub trait IntoPackets {
     type Iter: Iterator<Item = [u8; 31]>;
     type Warning;
-    fn into_packets(self) -> Decoded<Self::Iter, Self::Warning>;
+    fn into_packets(self) -> Result<Decoded<Self::Iter, Self::Warning>, EncodeError>;
 }
 ```
 
-`into_packets` mirrors the decode path: it returns `Decoded<Iter, Warning>` so that
+`into_packets` mirrors the decode path: a value that cannot be written is an `EncodeError`,
+with no packets; otherwise it returns `Decoded<Iter, Warning>` so that
 encode-time anomalies (field values outside the defined range) are surfaced as warnings
 rather than silently discarded. The transmission loop:
 
 ```rust
-let encoded = frame.into_packets();
+let encoded = frame.into_packets()?;
 for warning in encoded.iter_warnings() {
     // handle encode warnings
 }

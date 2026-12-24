@@ -297,7 +297,10 @@ impl IntoPackets for AudioInfoFrame {
     type Iter = SinglePacketIter;
     type Warning = AudioWarning;
 
-    fn into_packets(self) -> crate::decoded::Decoded<SinglePacketIter, AudioWarning> {
+    fn into_packets(
+        self,
+    ) -> Result<crate::decoded::Decoded<SinglePacketIter, AudioWarning>, crate::error::EncodeError>
+    {
         let ct: u8 = match self.coding_type {
             AudioCodingType::ReferToStream => 0,
             AudioCodingType::Lpcm => 1,
@@ -367,7 +370,7 @@ impl IntoPackets for AudioInfoFrame {
         packet[3] = checksum;
         packet[4..].copy_from_slice(&hp[3..]); // PB1..PB27
 
-        crate::decoded::Decoded::new(SinglePacketIter::new(packet))
+        Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }
 }
 

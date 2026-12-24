@@ -10,7 +10,7 @@ pub use crate::dynamic_hdr::slhdr::{
     SlHdrPictureInfo, SlHdrTable15, SlHdrTable127,
 };
 use crate::encode::IntoPackets;
-use crate::error::DecodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 
 /// Maximum byte length of an assembled Dynamic HDR metadata payload.
@@ -467,7 +467,7 @@ impl IntoPackets for DynamicHdrInfoFrame {
     type Iter = DynamicHdrIter;
     type Warning = DynamicHdrWarning;
 
-    fn into_packets(self) -> Decoded<DynamicHdrIter, DynamicHdrWarning> {
+    fn into_packets(self) -> Result<Decoded<DynamicHdrIter, DynamicHdrWarning>, EncodeError> {
         match self {
             DynamicHdrInfoFrame::Unknown {
                 format_id,
@@ -477,18 +477,18 @@ impl IntoPackets for DynamicHdrInfoFrame {
                 #[cfg(any(feature = "alloc", feature = "std"))]
                 {
                     if payload.len() > MAX_SEQUENCE_PAYLOAD {
-                        return DynamicHdrIter::refused(format_id, "payload");
+                        return Err(EncodeError::FieldOutOfRange { field: "payload" });
                     }
-                    Decoded::new(DynamicHdrIter {
+                    Ok(Decoded::new(DynamicHdrIter {
                         format_id,
                         total_bytes: payload.len() as u16,
                         offset: 0,
                         seq_num: 0,
                         payload,
-                    })
+                    }))
                 }
                 #[cfg(not(any(feature = "alloc", feature = "std")))]
-                Decoded::new(DynamicHdrIter::empty(format_id))
+                Ok(Decoded::new(DynamicHdrIter::empty(format_id)))
             }
             DynamicHdrInfoFrame::Hdr10Plus(meta) => {
                 DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode())
@@ -502,6 +502,7 @@ impl IntoPackets for DynamicHdrInfoFrame {
 
 impl DynamicHdrIter {
     /// An iterator with no packets.
+    #[cfg(not(any(feature = "alloc", feature = "std")))]
     fn empty(format_id: u8) -> Self {
         Self {
             format_id,
@@ -517,23 +518,13 @@ impl DynamicHdrIter {
         }
     }
 
-    /// No packets, and the warning naming the field that could not be written.
-    fn refused(format_id: u8, field: &'static str) -> Decoded<Self, DynamicHdrWarning> {
-        let mut decoded = Decoded::new(Self::empty(format_id));
-        decoded.push_warning(DynamicHdrWarning::FieldOutOfRange { field });
-        decoded
-    }
-
     /// The packets of an encoded metadata payload.
     fn encoded(
         format_id: u8,
         metadata: Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), &'static str>,
-    ) -> Decoded<Self, DynamicHdrWarning> {
-        let (buf, len) = match metadata {
-            Ok(encoded) => encoded,
-            Err(field) => return Self::refused(format_id, field),
-        };
-        Decoded::new(Self {
+    ) -> Result<Decoded<Self, DynamicHdrWarning>, EncodeError> {
+        let (buf, len) = metadata.map_err(|field| EncodeError::FieldOutOfRange { field })?;
+        Ok(Decoded::new(Self {
             format_id,
             total_bytes: len as u16,
             offset: 0,
@@ -544,7 +535,7 @@ impl DynamicHdrIter {
             payload: buf,
             #[cfg(not(any(feature = "alloc", feature = "std")))]
             payload_len: len,
-        })
+        }))
     }
 }
 

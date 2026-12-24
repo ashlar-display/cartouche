@@ -27,7 +27,7 @@ fuzz_target!(|data: &[u8]| {
     // Round-trip: decode → encode → decode; both decoded values must agree.
     if let Ok(first) = DynamicHdrInfoFrame::decode_sequence(&packets) {
         let re_packets: Vec<[u8; 31]> =
-            first.value.clone().into_packets().value.collect();
+            first.value.clone().into_packets().expect("a decoded value encodes").value.collect();
         if !re_packets.is_empty() {
             if let Ok(second) = DynamicHdrInfoFrame::decode_sequence(&re_packets) {
                 assert_eq!(first.value, second.value, "round-trip mismatch");

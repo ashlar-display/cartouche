@@ -66,7 +66,7 @@ use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::encode::IntoPackets;
 
 let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
-let encoded = frame.into_packets();
+let encoded = frame.into_packets()?;
 for packet in encoded.value {
     transmit(&packet); // each packet is [u8; 31]
 }
@@ -265,10 +265,10 @@ dropped.
 | `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
 | `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
 
-One warning comes from encoding. `FieldOutOfRange { field }` is returned by `into_packets`
-when a value cannot be written: it is wider than its bit field, a count exceeds its table, a
-mode names a variant that has its own representation, or an unknown format's payload is
-longer than 256 packets carry. No packets are yielded.
+A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
+packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that
+exceeds its table, a mode that names a variant with its own representation, or an unknown
+format's payload longer than 256 packets carry.
 
 ## Fragment wire layout
 
