@@ -3,7 +3,7 @@
 Dynamic HDR (CEA-861 type code `0x20`) carries per-frame or per-scene tone-mapping
 metadata. Unlike every other InfoFrame type, the payload is variable-length and spread
 across a sequence of consecutive packets. Two format identifiers are currently decoded
-into typed structs: HDR10+ (`0x04`, ETSI TS 103 433-1) and SL-HDR (`0x02`,
+into typed structs: HDR10+ (`0x04`) and SL-HDR (`0x02`,
 ETSI TS 103 433-1 Table A.1). Unrecognised format identifiers are preserved as
 `Unknown`.
 
@@ -76,7 +76,7 @@ for packet in encoded.value {
 
 | Variant              | Format ID | Standard                |
 |----------------------|-----------|-------------------------|
-| `Hdr10Plus(meta)`    | `0x04`    | ETSI TS 103 433-1 §6.1  |
+| `Hdr10Plus(meta)`    | `0x04`    | —                       |
 | `SlHdr(meta)`        | `0x02`    | ETSI TS 103 433-1 §A.1  |
 | `Unknown { .. }`     | any other | —                       |
 

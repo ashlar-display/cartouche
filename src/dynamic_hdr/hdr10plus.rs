@@ -2,10 +2,10 @@ use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD};
 use crate::error::DecodeError;
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
-// HDR10+ metadata types (ETSI TS 103 433-1)
+// HDR10+ metadata types
 // ---------------------------------------------------------------------------
 
-/// HDR10+ dynamic metadata (ETSI TS 103 433-1, format identifier `0x04`).
+/// HDR10+ dynamic metadata (format identifier `0x04`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
@@ -162,7 +162,7 @@ pub struct ActualPeakLuminance {
     pub entries: [[u8; 25]; 25],
 }
 impl Hdr10PlusMetadata {
-    /// Parse a HDR10+ metadata payload (ETSI TS 103 433-1 §6.1).
+    /// Parse a HDR10+ metadata payload.
     ///
     /// `push_warning` is called for each non-fatal anomaly encountered (reserved
     /// bits set, unrecognised `application_mode` value).

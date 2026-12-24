@@ -91,7 +91,7 @@ warning, not an error.
 ### Dynamic HDR InfoFrames
 
 Dynamic HDR (HDMI 2.1) breaks the 31-byte model. The metadata payload — which
-may be in formats including HDR10+ (ETSI TS 103 433) and SL-HDR — can reach several
+may be in formats including HDR10+ and SL-HDR — can reach several
 hundred bytes and is transmitted across a sequence of 29-byte-payload packets. Each
 packet in the sequence carries a subset of the metadata; the receiver reassembles them in
 order. The packet header structure is the same as traditional InfoFrames; the payload
@@ -422,7 +422,7 @@ mirror the state written to SCDC registers by culvert and plumbob.
 ### Dynamic HDR InfoFrame
 
 Carries per-frame or per-scene dynamic tone mapping metadata for formats including HDR10+
-(ETSI TS 103 433) and SL-HDR. Unlike all other InfoFrame types, the payload is variable
+and SL-HDR. Unlike all other InfoFrame types, the payload is variable
 length and spans multiple 29-byte-payload packets transmitted in sequence.
 
 The Dynamic HDR InfoFrame introduces additional packet-level structure: each packet

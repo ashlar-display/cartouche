@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   yields no packets.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the
   rest of the payload from the wrong place; it is now `MalformedPayload`.
+- The documentation attributed HDR10+ to ETSI TS 103 433, which is where SL-HDR comes from.
 
 ### Internal
 

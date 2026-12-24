@@ -32,7 +32,7 @@ const MAX_SEQUENCE_PAYLOAD: usize = 256 * CHUNK_LEN;
 /// MSB-first bit-stream reader.
 ///
 /// Used to parse HDR10+ and SL-HDR payloads, whose fields are bit-packed
-/// with no byte alignment (ETSI TS 103 433-1 §6.1).
+/// with no byte alignment.
 struct BitReader<'a> {
     data: &'a [u8],
     /// Index of the byte currently being read.
@@ -216,7 +216,7 @@ impl BitWriter {
 /// A Dynamic HDR InfoFrame.
 ///
 /// Carries per-frame or per-scene dynamic tone mapping metadata for formats
-/// including HDR10+ (ETSI TS 103 433) and SL-HDR. Unlike all other InfoFrame
+/// including HDR10+ and SL-HDR. Unlike all other InfoFrame
 /// types, the payload is variable length and spans multiple packets.
 ///
 /// Use [`DynamicHdrFragment::decode`] to decode individual packets as they
@@ -236,7 +236,7 @@ impl BitWriter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DynamicHdrInfoFrame {
-    /// HDR10+ dynamic metadata (ETSI TS 103 433-1, format identifier `0x04`).
+    /// HDR10+ dynamic metadata (format identifier `0x04`).
     Hdr10Plus(Hdr10PlusMetadata),
     /// SL-HDR dynamic metadata (ETSI TS 103 433-1 Table A.1, format identifier
     /// `0x02`).
