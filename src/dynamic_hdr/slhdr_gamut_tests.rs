@@ -47,16 +47,19 @@ const WIDE: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::Standard,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 const ANY: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::FieldWidths,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 const NARROW: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Bt709),
     limits: ValueLimits::Standard,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 
 fn decode(bytes: &[u8], options: SlHdrOptions) -> SlHdrMetadata {

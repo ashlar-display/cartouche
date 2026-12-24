@@ -209,6 +209,12 @@ const MIN_MASTERING_MAXIMUM: u16 = 125;
 const AMLOGIC_MESSAGE_IDC: u8 = 1;
 /// The width of the repetition period in a message with that idc.
 const AMLOGIC_REPETITION_PERIOD_BITS: u8 = 17;
+
+/// Whether the original picture info comes straight after its flag: see
+/// [`SlHdrOptions::original_picture_info_follows_its_flag`].
+fn original_picture_info_follows_its_flag(message_idc: u8, options: SlHdrOptions) -> bool {
+    message_idc == AMLOGIC_MESSAGE_IDC || options.original_picture_info_follows_its_flag
+}
 const AMLOGIC_MAX_MODE_VALUE_MINUS1: u8 = 1;
 const AMLOGIC_CURVE_POINTS: u8 = 65;
 /// In cd/m²; the minimum is 0.
@@ -604,6 +610,20 @@ impl SlHdrMetadata {
         }
     }
 
+    fn decode_picture_info(r: &mut BitReader<'_>) -> Result<SlHdrPictureInfo, DecodeError> {
+        Ok(SlHdrPictureInfo {
+            primaries: r.read_u8(8)?,
+            max_luminance: r.read_u16(16)?,
+            min_luminance: r.read_u16(16)?,
+        })
+    }
+
+    fn encode_picture_info(w: &mut BitWriter, info: &SlHdrPictureInfo) {
+        w.write_u8(info.primaries, 8);
+        w.write_u16(info.max_luminance, 16);
+        w.write_u16(info.min_luminance, 16);
+    }
+
     fn decode_body(
         r: &mut BitReader<'_>,
         message_idc: u8,
@@ -617,27 +637,22 @@ impl SlHdrMetadata {
             (r.read_bool()?, 0)
         };
         let original_picture_info_present_flag = r.read_bool()?;
+        let inline = original_picture_info_follows_its_flag(message_idc, options);
+        let mut original_picture_info = None;
+        if inline && original_picture_info_present_flag {
+            original_picture_info = Some(Self::decode_picture_info(r)?);
+        }
         let target_picture_info_present_flag = r.read_bool()?;
         let src_mdcv_info_present_flag = r.read_bool()?;
         let sl_hdr_extension_present_flag = r.read_bool()?;
         let sl_hdr_payload_mode = r.read_u8(3)?;
 
-        let original_picture_info = if original_picture_info_present_flag {
-            Some(SlHdrPictureInfo {
-                primaries: r.read_u8(8)?,
-                max_luminance: r.read_u16(16)?,
-                min_luminance: r.read_u16(16)?,
-            })
-        } else {
-            None
-        };
+        if !inline && original_picture_info_present_flag {
+            original_picture_info = Some(Self::decode_picture_info(r)?);
+        }
 
         let target_picture_info = if target_picture_info_present_flag {
-            Some(SlHdrPictureInfo {
-                primaries: r.read_u8(8)?,
-                max_luminance: r.read_u16(16)?,
-                min_luminance: r.read_u16(16)?,
-            })
+            Some(Self::decode_picture_info(r)?)
         } else {
             None
         };
@@ -915,6 +930,10 @@ impl SlHdrMetadata {
             w.write_bool(body.sl_hdr_persistence_flag);
         }
         w.write_bool(body.original_picture_info.is_some());
+        let inline = original_picture_info_follows_its_flag(message_idc, options);
+        if let (true, Some(info)) = (inline, &body.original_picture_info) {
+            Self::encode_picture_info(w, info);
+        }
         w.write_bool(body.target_picture_info.is_some());
         w.write_bool(body.src_mdcv_info.is_some());
         #[cfg(any(feature = "alloc", feature = "std"))]
@@ -930,15 +949,11 @@ impl SlHdrMetadata {
         }
         w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
 
-        if let Some(ref info) = body.original_picture_info {
-            w.write_u8(info.primaries, 8);
-            w.write_u16(info.max_luminance, 16);
-            w.write_u16(info.min_luminance, 16);
+        if let (false, Some(info)) = (inline, &body.original_picture_info) {
+            Self::encode_picture_info(w, info);
         }
         if let Some(ref info) = body.target_picture_info {
-            w.write_u8(info.primaries, 8);
-            w.write_u16(info.max_luminance, 16);
-            w.write_u16(info.min_luminance, 16);
+            Self::encode_picture_info(w, info);
         }
         if let Some(ref mdcv) = body.src_mdcv_info {
             for component in mdcv.primaries.iter() {

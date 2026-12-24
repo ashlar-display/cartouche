@@ -1476,7 +1476,10 @@ fn message_idc_1_has_a_repetition_period() {
     w.write_u8(0, 7); // minor version
     w.write_bool(false); // cancel
     w.write_u32(0x1_0002, 17); // repetition period
-    w.write_bool(false); // original picture info
+    w.write_bool(true); // original picture info, which follows its flag
+    w.write_u8(9, 8);
+    w.write_u16(4000, 16);
+    w.write_u16(5, 16);
     w.write_bool(true); // target picture info
     w.write_bool(false); // mastering display info
     w.write_bool(false); // extension
@@ -1498,6 +1501,11 @@ fn message_idc_1_has_a_repetition_period() {
     w.write_u8(0, 4);
     let (bytes, len) = w.finish();
 
+    // The layout does not hang on the rule.
+    let plain =
+        SlHdrMetadata::decode_with(&bytes[..len], SlHdrOptions::default(), &mut |_| {}).unwrap();
+    assert_eq!(plain.body.unwrap().repetition_period, 0x1_0002);
+
     let mut options = SlHdrOptions::default();
     options.rules.message_idc_1 = true;
     let mut warnings = 0;
@@ -1506,6 +1514,10 @@ fn message_idc_1_has_a_repetition_period() {
     let body = meta.body.as_ref().unwrap();
     assert_eq!(body.repetition_period, 0x1_0002);
     assert!(!body.sl_hdr_persistence_flag);
+    assert_eq!(
+        body.original_picture_info.as_ref().unwrap().max_luminance,
+        4000
+    );
     assert_eq!(
         body.target_picture_info.as_ref().unwrap().max_luminance,
         100
@@ -1533,4 +1545,37 @@ fn message_idc_1_has_a_repetition_period() {
     let mut other = meta.clone();
     other.terminal_provider_oriented_code_message_idc = 0;
     refused(&other, "sl_hdr_repetition_period");
+}
+
+/// With message idc 0 the original picture info comes after the payload mode, and straight
+/// after its flag when the option says so.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn the_original_picture_info_can_follow_its_flag() {
+    let mut meta = SlHdrMetadata {
+        body: Some(SlHdrBody::default()),
+        ..Default::default()
+    };
+    meta.body.as_mut().unwrap().original_picture_info = Some(SlHdrPictureInfo {
+        primaries: 9,
+        max_luminance: 4000,
+        min_luminance: 5,
+    });
+    let following = SlHdrOptions {
+        original_picture_info_follows_its_flag: true,
+        ..Default::default()
+    };
+    for (options, at_the_flag) in [(SlHdrOptions::default(), false), (following, true)] {
+        let mut out = [0; MAX_METADATA_LEN];
+        let len = meta.encode_with(options, &mut out).unwrap();
+        // The header is 6 bytes and 7 bits of the seventh, then cancel and persistence.
+        let mut r = BitReader::new(&out[..len]);
+        for bits in [8, 16, 8, 4, 4, 7, 1, 1] {
+            r.read_u32(bits).unwrap();
+        }
+        assert!(r.read_bool().unwrap());
+        assert_eq!(r.read_u8(8).unwrap() == 9, at_the_flag);
+        let decoded = SlHdrMetadata::decode_with(&out[..len], options, &mut |_| {}).unwrap();
+        assert_eq!(decoded, meta);
+    }
 }

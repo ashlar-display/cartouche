@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which 0.4.0 dropped with no sign.
 - `SlHdrBody` has `repetition_period`, which a message with message idc 1 carries in 17 bits
   where another has its persistence flag. Such a message was read and written with the
-  flag, so everything after it was 16 bits out.
+  flag, so everything after it was 16 bits out. Its original picture info follows its flag.
+- `SlHdrOptions` has `original_picture_info_follows_its_flag`, for the receiver that reads it
+  there in every message.
 - An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read back from one.
   0.4.0 cut it to 7 bits, sending or reading another mode.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message

@@ -80,6 +80,12 @@ pub struct SlHdrOptions {
     pub limits: ValueLimits,
     /// Where one implementation is looser or stricter than the standard.
     pub rules: SlHdrRules,
+    /// Read and write the original picture info straight after the flag that says it is
+    /// there, as the `Amlogic` receiver does (`CoreELEC/common_drivers` 44c281f0,
+    /// `amprime_sl.c:723-731`). ETSI TS 103 433-1 puts it after all the flags and the
+    /// payload mode, the default. A message with message idc 1, which only that receiver
+    /// defines, is read and written its way whatever this says.
+    pub original_picture_info_follows_its_flag: bool,
 }
 
 /// Rules of single implementations that differ from ETSI TS 103 433-1's, all of the
