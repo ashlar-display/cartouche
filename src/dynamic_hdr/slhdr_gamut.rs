@@ -83,7 +83,7 @@ pub struct SlHdrOptions {
 }
 
 /// Rules of single implementations that differ from ETSI TS 103 433-1's, all of the
-/// `Amlogic` receiver (`CoreELEC/linux-amlogic` 44c281f0, `amprime_sl.c`). Each is off by
+/// `Amlogic` receiver (`CoreELEC/common_drivers` 44c281f0, `amprime_sl.c`). Each is off by
 /// default. `decode_with` warns by them and `encode_with` refuses by them, unless the
 /// options allow any value.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
