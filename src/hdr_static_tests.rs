@@ -5,9 +5,7 @@ fn type1_frame() -> HdrStaticInfoFrame {
     HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [0x3D13, 0x8000],
-            primaries_blue: [0x1DB5, 0x0452],
-            primaries_red: [0x84D0, 0x3D13],
+            display_primaries: [[0x3D13, 0x8000], [0x1DB5, 0x0452], [0x84D0, 0x3D13]],
             white_point: [0x3D13, 0x4042],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,
@@ -161,9 +159,7 @@ fn hdr_static_info_frame_round_trip() {
     let frame = HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [0x8500, 0x6600],
-            primaries_blue: [0x1D00, 0x0900],
-            primaries_red: [0x8A00, 0x3E00],
+            display_primaries: [[0x8500, 0x6600], [0x1D00, 0x0900], [0x8A00, 0x3E00]],
             white_point: [0x3D13, 0x4042],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,
@@ -318,7 +314,10 @@ fn a_sender_s_packet_is_read_and_written() {
     let StaticMetadata::Type1(md) = &frame.metadata else {
         panic!("not type 1");
     };
-    assert_eq!(md.primaries_green, [0x1234, 0x2345]);
+    assert_eq!(
+        md.display_primaries,
+        [[0x1234, 0x2345], [0x3456, 0x4567], [0x5678, 0x6789]]
+    );
     assert_eq!(md.white_point, [0x789A, 0x89AB]);
     assert_eq!((md.max_cll, md.max_fall), (900, 400));
     assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);

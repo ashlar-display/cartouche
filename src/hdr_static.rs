@@ -29,17 +29,16 @@ pub enum Eotf {
 /// get CIE 1931 xy). Mastering luminance values are in cd/m²; MaxCLL and
 /// MaxFALL are in cd/m².
 ///
-/// Primary order follows CTA-861 / SMPTE ST 2086: green first, then blue,
-/// then red.
+/// The three primaries are in the order of the wire and carry no colour names, because
+/// senders disagree on it: Linux compositors (gamescope, `KWin`, Mutter) write red, green,
+/// blue, and `Amlogic`'s driver green, blue, red
+/// (`stack/reviews/infoframe-layout-refsurvey-2026-12`). Which colour a point is shows in
+/// its coordinates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticMetadataType1 {
-    /// Mastering display green primary chromaticity (x, y) × 50 000.
-    pub primaries_green: [u16; 2],
-    /// Mastering display blue primary chromaticity (x, y) × 50 000.
-    pub primaries_blue: [u16; 2],
-    /// Mastering display red primary chromaticity (x, y) × 50 000.
-    pub primaries_red: [u16; 2],
+    /// The mastering display's three primaries, (x, y) × 50 000 each, in wire order.
+    pub display_primaries: [[u16; 2]; 3],
     /// Mastering display white point (x, y) × 50 000.
     pub white_point: [u16; 2],
     /// Maximum mastering display luminance in cd/m².
@@ -197,9 +196,7 @@ impl HdrStaticInfoFrame {
                     u16::from_le_bytes([packet[at], packet[at + 1]])
                 };
                 let md = StaticMetadataType1 {
-                    primaries_green: [word(0), word(1)],
-                    primaries_blue: [word(2), word(3)],
-                    primaries_red: [word(4), word(5)],
+                    display_primaries: [[word(0), word(1)], [word(2), word(3)], [word(4), word(5)]],
                     white_point: [word(6), word(7)],
                     max_mastering_luminance: word(8),
                     min_mastering_luminance: word(9),
@@ -264,12 +261,12 @@ impl IntoPackets for HdrStaticInfoFrame {
             StaticMetadata::Type1(md) => {
                 // PB2 is 0, the type-1 descriptor ID.
                 let words = [
-                    md.primaries_green[0],
-                    md.primaries_green[1],
-                    md.primaries_blue[0],
-                    md.primaries_blue[1],
-                    md.primaries_red[0],
-                    md.primaries_red[1],
+                    md.display_primaries[0][0],
+                    md.display_primaries[0][1],
+                    md.display_primaries[1][0],
+                    md.display_primaries[1][1],
+                    md.display_primaries[2][0],
+                    md.display_primaries[2][1],
                     md.white_point[0],
                     md.white_point[1],
                     md.max_mastering_luminance,
