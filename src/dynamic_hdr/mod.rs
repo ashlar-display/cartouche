@@ -290,7 +290,8 @@ impl DynamicHdrInfoFrame {
     /// - [`DynamicHdrWarning::ChecksumMismatch`] — for any packet whose
     ///   checksum does not verify.
     /// - [`DynamicHdrWarning::BytesBeyondTotal`] — the chunks add up to more than
-    ///   `total_bytes`; all of them are kept.
+    ///   `total_bytes`; all of them are given to the format's decoder. Only an `Unknown`
+    ///   frame, with `alloc`, keeps the extra bytes.
     pub fn decode_sequence(
         packets: &[[u8; 31]],
     ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {

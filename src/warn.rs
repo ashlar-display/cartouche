@@ -161,7 +161,8 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
-    /// The chunks of a sequence add up to more than its `total_bytes`. All are kept.
+    /// The chunks of a sequence add up to more than its `total_bytes`. All of them are given
+    /// to the format's decoder; only an `Unknown` frame, with `alloc`, keeps the extra bytes.
     BytesBeyondTotal {
         /// The sequence's `total_bytes`.
         expected: u16,
