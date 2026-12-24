@@ -192,7 +192,7 @@ fn defined_mode(mode: u8) -> bool {
 
 pub(super) fn decode(
     r: &mut BitReader<'_>,
-    push_warning: &mut impl FnMut(DynamicHdrWarning),
+    push_warning: &mut dyn FnMut(DynamicHdrWarning),
 ) -> Result<SlHdrGamutMapping, DecodeError> {
     let mode = r.read_u8(8)?;
     if mode == MODE_PARAMETERS {
@@ -212,7 +212,7 @@ pub(super) fn decode(
 
 fn decode_params(
     r: &mut BitReader<'_>,
-    push_warning: &mut impl FnMut(DynamicHdrWarning),
+    push_warning: &mut dyn FnMut(DynamicHdrWarning),
 ) -> Result<SlHdrGamutParams, DecodeError> {
     let saturation = match r.read_u8(MODE_BITS)? {
         SATURATION_INACTIVE => SlHdrSaturationMapping::Inactive,

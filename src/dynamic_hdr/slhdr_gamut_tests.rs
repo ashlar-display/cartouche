@@ -428,3 +428,49 @@ fn an_all_zero_source_display_says_nothing() {
     );
     assert_eq!(encode(&metadata, NARROW), refused("gamut_mapping"));
 }
+
+/// One reader taken through what no single message holds: a foreign header, an assumed
+/// gamut, a reserved saturation mode, cropping, and a payload mode that is not defined.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
+    let mut metadata = with_block(SlHdrGamutMapping::Parameters(SlHdrGamutParams {
+        saturation: SlHdrSaturationMapping::Reserved,
+        cropping_mode_scg: 1,
+        cm_cropped_lm_enabled_flag: Some(true),
+        ..Default::default()
+    }));
+    assert_eq!(encode(&metadata, WIDE), refused("sat_mapping_mode"));
+    metadata.terminal_provider_code = 1;
+    let (reserved, reserved_len) = metadata.encode_buffer(ANY).unwrap();
+    let mut unknown = PLAIN;
+    // The payload mode, the last three bits of the flags byte.
+    unknown[6] |= 7;
+
+    let mut seen = alloc::vec::Vec::new();
+    let mut push = |w: DynamicHdrWarning| seen.push(w.field());
+    let read = SlHdrMetadata::decode_with(
+        &reserved[..reserved_len],
+        SlHdrOptions::default(),
+        &mut push,
+    )
+    .unwrap();
+    assert_eq!(read, metadata);
+    SlHdrMetadata::decode_with(&unknown, SlHdrOptions::default(), &mut push).unwrap();
+    // A byte past the gamut mapping block.
+    let mut long = [0xFF; PLAIN.len() + 1];
+    long[..PLAIN.len()].copy_from_slice(&PLAIN);
+    SlHdrMetadata::decode_with(&long, SlHdrOptions::default(), &mut push).unwrap();
+    assert_eq!(
+        seen,
+        [
+            "gamut_mapping",
+            "sat_mapping_mode",
+            "terminal_provider_code",
+            "sl_hdr_payload_mode",
+            "payload",
+            "gamut_mapping",
+            "data",
+        ]
+    );
+}

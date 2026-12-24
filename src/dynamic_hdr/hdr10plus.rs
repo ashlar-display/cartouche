@@ -332,6 +332,16 @@ impl Hdr10PlusMetadata {
         options: Hdr10PlusOptions,
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
+        Self::decode_payload(payload, options, push_warning)
+    }
+
+    /// [`decode_with`](Self::decode_with), compiled once however many kinds of
+    /// `push_warning` there are.
+    fn decode_payload(
+        payload: &[u8],
+        options: Hdr10PlusOptions,
+        push_warning: &mut dyn FnMut(DynamicHdrWarning),
+    ) -> Result<Self, DecodeError> {
         let mut r = BitReader::new(payload);
 
         let itu_t_t35_country_code = r.read_u8(8)?;
@@ -404,7 +414,7 @@ impl Hdr10PlusMetadata {
 
     /// Report each thing about the value that SMPTE ST 2094-40 or the format's header does
     /// not allow. A decoder warns with these and an encoder refuses on them.
-    fn check_limits(&self, report: &mut impl FnMut(DynamicHdrWarning)) {
+    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
         for (field, found, expected) in [
             (
                 "itu_t_t35_country_code",

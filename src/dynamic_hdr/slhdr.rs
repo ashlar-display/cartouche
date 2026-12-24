@@ -200,7 +200,7 @@ const MAX_CURVE_POINTS: u8 = 65;
 
 impl SlHdrBody {
     /// `limit` is told each value, and whether it is allowed.
-    fn check_limits(&self, limit: &mut impl FnMut(&'static str, u32, bool)) {
+    fn check_limits(&self, limit: &mut dyn FnMut(&'static str, u32, bool)) {
         for (field, info, allowed) in [
             (
                 "original_picture_primaries",
@@ -291,7 +291,7 @@ impl SlHdrTable127 {
         &self,
         fields: [&'static str; 3],
         max: [u16; 2],
-        limit: &mut impl FnMut(&'static str, u32, bool),
+        limit: &mut dyn FnMut(&'static str, u32, bool),
     ) {
         limit(fields[0], self.count.into(), self.count <= MAX_CURVE_POINTS);
         let used = usize::from(self.count);
@@ -426,6 +426,16 @@ impl SlHdrMetadata {
         options: SlHdrOptions,
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
+        Self::decode_payload(payload, options, push_warning)
+    }
+
+    /// [`decode_with`](Self::decode_with), compiled once however many kinds of
+    /// `push_warning` there are.
+    fn decode_payload(
+        payload: &[u8],
+        options: SlHdrOptions,
+        push_warning: &mut dyn FnMut(DynamicHdrWarning),
+    ) -> Result<Self, DecodeError> {
         let mut r = BitReader::new(payload);
 
         let itu_t_t35_country_code = r.read_u8(8)?;
@@ -467,7 +477,7 @@ impl SlHdrMetadata {
     /// Report each thing about the value that ETSI TS 103 433-1 does not allow. A decoder
     /// warns with these and an encoder refuses on them. The gamut mapping block's modes
     /// are checked where they are read and written.
-    fn check_limits(&self, report: &mut impl FnMut(DynamicHdrWarning)) {
+    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
         for (field, found, expected) in [
             (
                 "itu_t_t35_country_code",
@@ -508,7 +518,7 @@ impl SlHdrMetadata {
     fn decode_body(
         r: &mut BitReader<'_>,
         options: SlHdrOptions,
-        push_warning: &mut impl FnMut(DynamicHdrWarning),
+        push_warning: &mut dyn FnMut(DynamicHdrWarning),
     ) -> Result<SlHdrBody, DecodeError> {
         let sl_hdr_persistence_flag = r.read_bool()?;
         let original_picture_info_present_flag = r.read_bool()?;

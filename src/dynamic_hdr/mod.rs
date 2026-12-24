@@ -89,7 +89,7 @@ impl<'a> BitReader<'a> {
 
     /// Warn about what the metadata read so far leaves over: whole bytes, or set bits in
     /// the last byte's padding. Neither is kept.
-    fn warn_unread(mut self, push_warning: &mut impl FnMut(DynamicHdrWarning)) {
+    fn warn_unread(mut self, push_warning: &mut dyn FnMut(DynamicHdrWarning)) {
         let remaining = self.remaining_bits();
         // Under eight, so it reads.
         let padding = self.read_bits((remaining % 8) as u8).unwrap_or(0);
