@@ -159,6 +159,11 @@ pub enum DynamicHdrWarning {
         /// The value found.
         value: u32,
     },
+    /// Data a rule in the options requires is not there.
+    Required {
+        /// Name of the field.
+        field: &'static str,
+    },
     /// Data is there that the message's version does not allow.
     NotAllowedInVersion {
         /// Name of the field.
@@ -190,6 +195,7 @@ impl DynamicHdrWarning {
             | Self::UnexpectedHeader { field, .. }
             | Self::ValueOutOfRange { field, .. }
             | Self::NotAllowedInVersion { field }
+            | Self::Required { field }
             | Self::DataNotRetained { field } => field,
             Self::DataNotRead { .. } => "data",
             Self::MasteringGamutAssumed => "gamut_mapping",

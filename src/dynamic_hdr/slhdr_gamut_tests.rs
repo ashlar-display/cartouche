@@ -1,7 +1,7 @@
 use super::ValueLimits;
 use super::{
     MAX_METADATA_LEN, MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrMetadata,
-    SlHdrOptions, SlHdrSaturationMapping, SlHdrSaturationRatios,
+    SlHdrOptions, SlHdrRules, SlHdrSaturationMapping, SlHdrSaturationRatios,
 };
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
@@ -36,17 +36,27 @@ const PLAIN: [u8; 35] = [
     0x00, 0x01, 0x00,
 ];
 
+const NO_RULES: SlHdrRules = SlHdrRules {
+    message_idc_1: false,
+    mode_value_of_0_or_1: false,
+    picture_and_display_info_required: false,
+    target_of_100_and_0: false,
+    curves_of_65_points: false,
+};
 const WIDE: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::Standard,
+    rules: NO_RULES,
 };
 const ANY: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::FieldWidths,
+    rules: NO_RULES,
 };
 const NARROW: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Bt709),
     limits: ValueLimits::Standard,
+    rules: NO_RULES,
 };
 
 fn decode(bytes: &[u8], options: SlHdrOptions) -> SlHdrMetadata {

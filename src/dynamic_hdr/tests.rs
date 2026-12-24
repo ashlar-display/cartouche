@@ -1294,3 +1294,125 @@ fn a_foreign_header_is_warned_about_when_the_rest_does_not_parse() {
     assert!(SlHdrMetadata::decode(&hdr10plus, &mut count).is_err());
     assert!(seen >= 2, "{seen}");
 }
+
+/// Each rule of a single implementation: off, the message is as the standard has it; on,
+/// it is warned and refused, or for the looser one, the reverse.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn each_slhdr_implementation_rule_is_a_setting() {
+    use crate::dynamic_hdr::{SlHdrOptions, SlHdrRules, ValueLimits};
+    type Change = fn(&mut SlHdrMetadata);
+    type Rule = fn(&mut SlHdrRules);
+    fn body(m: &mut SlHdrMetadata) -> &mut SlHdrBody {
+        m.body.as_mut().unwrap()
+    }
+    /// A message that passes every stricter rule.
+    fn strictest() -> SlHdrMetadata {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        body(&mut meta)
+            .src_mdcv_info
+            .as_mut()
+            .unwrap()
+            .max_mastering_luminance = 1000;
+        let target = body(&mut meta).target_picture_info.as_mut().unwrap();
+        (target.max_luminance, target.min_luminance) = (100, 0);
+        meta
+    }
+    let any = SlHdrOptions {
+        limits: ValueLimits::FieldWidths,
+        ..Default::default()
+    };
+    let mut out = [0; MAX_METADATA_LEN];
+    let heard = |meta: &SlHdrMetadata, options, field| {
+        let mut out = [0; MAX_METADATA_LEN];
+        let len = meta.encode_with(any, &mut out).unwrap();
+        let mut heard = false;
+        SlHdrMetadata::decode_with(&out[..len], options, &mut |w| heard |= w.field() == field)
+            .unwrap();
+        heard
+    };
+    let cases: [(&str, Change, Rule); 7] = [
+        (
+            "sl_hdr_mode_value_minus1",
+            |m| m.sl_hdr_mode_value_minus1 = 2,
+            |r| r.mode_value_of_0_or_1 = true,
+        ),
+        (
+            "target_picture_info",
+            |m| body(m).target_picture_info = None,
+            |r| r.picture_and_display_info_required = true,
+        ),
+        (
+            "src_mdcv_info",
+            |m| body(m).src_mdcv_info = None,
+            |r| r.picture_and_display_info_required = true,
+        ),
+        (
+            "target_picture_max_luminance",
+            |m| body(m).target_picture_info.as_mut().unwrap().max_luminance = 101,
+            |r| r.target_of_100_and_0 = true,
+        ),
+        (
+            "target_picture_min_luminance",
+            |m| body(m).target_picture_info.as_mut().unwrap().min_luminance = 1,
+            |r| r.target_of_100_and_0 = true,
+        ),
+        (
+            "luminance_mapping.count",
+            |m| {
+                body(m).payload = SlHdrPayload::Mode1(SlHdrMode1 {
+                    colour_correction: SlHdrTable127 {
+                        count: 65,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+            },
+            |r| r.curves_of_65_points = true,
+        ),
+        (
+            "colour_correction.count",
+            |m| {
+                body(m).payload = SlHdrPayload::Mode1(SlHdrMode1 {
+                    luminance_mapping: SlHdrTable127 {
+                        count: 65,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+            },
+            |r| r.curves_of_65_points = true,
+        ),
+    ];
+    for (field, change, rule) in cases {
+        let mut meta = strictest();
+        change(&mut meta);
+        let mut options = SlHdrOptions::default();
+        assert!(meta.encode_with(options, &mut out).is_ok(), "{field}");
+        assert!(!heard(&meta, options, field), "{field}");
+        rule(&mut options.rules);
+        assert_eq!(
+            meta.encode_with(options, &mut out),
+            Err(EncodeError::FieldOutOfRange { field })
+        );
+        assert!(heard(&meta, options, field), "{field}");
+        assert!(
+            strictest().encode_with(options, &mut out).is_ok(),
+            "{field}"
+        );
+    }
+
+    // The message idc: 1 is refused unless the rule allows it, and 2 even then.
+    let mut meta = strictest();
+    meta.terminal_provider_oriented_code_message_idc = 1;
+    let mut options = SlHdrOptions::default();
+    let field = "terminal_provider_oriented_code_message_idc";
+    let refused = Err(EncodeError::FieldOutOfRange { field });
+    assert_eq!(meta.encode_with(options, &mut out), refused);
+    assert!(heard(&meta, options, field));
+    options.rules.message_idc_1 = true;
+    assert!(meta.encode_with(options, &mut out).is_ok());
+    assert!(!heard(&meta, options, field));
+    meta.terminal_provider_oriented_code_message_idc = 2;
+    assert_eq!(meta.encode_with(options, &mut out), refused);
+}

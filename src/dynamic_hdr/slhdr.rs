@@ -1,6 +1,6 @@
 use super::{
-    BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, SlHdrGamutMapping, SlHdrOptions, ValueLimits,
-    copy_metadata, slhdr_gamut,
+    BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, SlHdrGamutMapping, SlHdrOptions, SlHdrRules,
+    ValueLimits, copy_metadata, slhdr_gamut,
 };
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
@@ -191,6 +191,13 @@ const MAX_COLOUR_CORRECTION_X: u16 = 2048;
 const MAX_COLOUR_CORRECTION_Y: u16 = 2047;
 /// In cd/m².
 const MIN_MASTERING_MAXIMUM: u16 = 125;
+
+// Rules of the Amlogic receiver; see `SlHdrRules`.
+const AMLOGIC_MESSAGE_IDC: u8 = 1;
+const AMLOGIC_MAX_MODE_VALUE_MINUS1: u8 = 1;
+const AMLOGIC_CURVE_POINTS: u8 = 65;
+/// In cd/m²; the minimum is 0.
+const AMLOGIC_TARGET_MAXIMUM: u16 = 100;
 /// BT.709, BT.2020 and P3-D65; a target picture is one of the first two.
 const ORIGINAL_PRIMARIES: [u8; 3] = [1, 9, 12];
 const TARGET_PRIMARIES: [u8; 2] = [1, 9];
@@ -200,7 +207,29 @@ const MAX_CURVE_POINTS: u8 = 65;
 
 impl SlHdrBody {
     /// `limit` is told each value, and whether it is allowed.
-    fn check_limits(&self, limit: &mut dyn FnMut(&'static str, u32, bool)) {
+    fn check_limits(&self, rules: SlHdrRules, limit: &mut dyn FnMut(&'static str, u32, bool)) {
+        if rules.target_of_100_and_0
+            && let Some(ref target) = self.target_picture_info
+        {
+            let maximum = target.max_luminance;
+            limit(
+                "target_picture_max_luminance",
+                maximum.into(),
+                maximum == AMLOGIC_TARGET_MAXIMUM,
+            );
+            let minimum = target.min_luminance;
+            limit("target_picture_min_luminance", minimum.into(), minimum == 0);
+        }
+        if rules.curves_of_65_points
+            && let SlHdrPayload::Mode1(ref mode1) = self.payload
+        {
+            for (field, count) in [
+                ("luminance_mapping.count", mode1.luminance_mapping.count),
+                ("colour_correction.count", mode1.colour_correction.count),
+            ] {
+                limit(field, count.into(), count == AMLOGIC_CURVE_POINTS);
+            }
+        }
         for (field, info, allowed) in [
             (
                 "original_picture_primaries",
@@ -445,6 +474,7 @@ impl SlHdrMetadata {
             itu_t_t35_country_code,
             terminal_provider_code,
             terminal_provider_oriented_code_message_idc,
+            options.rules,
             push_warning,
         );
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
@@ -476,7 +506,7 @@ impl SlHdrMetadata {
             sl_hdr_spec_minor_version_idc,
             body,
         };
-        metadata.check_limits(push_warning);
+        metadata.check_limits(options.rules, push_warning);
         Ok(metadata)
     }
 
@@ -486,8 +516,16 @@ impl SlHdrMetadata {
         itu_t_t35_country_code: u8,
         terminal_provider_code: u16,
         terminal_provider_oriented_code_message_idc: u8,
+        rules: SlHdrRules,
         report: &mut dyn FnMut(DynamicHdrWarning),
     ) {
+        let message_idc = if rules.message_idc_1
+            && terminal_provider_oriented_code_message_idc == AMLOGIC_MESSAGE_IDC
+        {
+            AMLOGIC_MESSAGE_IDC
+        } else {
+            SLHDR_MESSAGE_IDC
+        };
         for (field, found, expected) in [
             (
                 "itu_t_t35_country_code",
@@ -502,7 +540,7 @@ impl SlHdrMetadata {
             (
                 "terminal_provider_oriented_code_message_idc",
                 terminal_provider_oriented_code_message_idc.into(),
-                SLHDR_MESSAGE_IDC.into(),
+                message_idc.into(),
             ),
         ] {
             if found != expected {
@@ -514,7 +552,21 @@ impl SlHdrMetadata {
     /// Report each value that ETSI TS 103 433-1 does not allow. With `check_header`, what a
     /// decoder warns about and an encoder refuses. The gamut mapping block's modes are
     /// checked where they are read and written.
-    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
+    fn check_limits(&self, rules: SlHdrRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
+        if let Some(ref body) = self.body
+            && rules.picture_and_display_info_required
+        {
+            if body.target_picture_info.is_none() {
+                report(DynamicHdrWarning::Required {
+                    field: "target_picture_info",
+                });
+            }
+            if body.src_mdcv_info.is_none() {
+                report(DynamicHdrWarning::Required {
+                    field: "src_mdcv_info",
+                });
+            }
+        }
         let mut limit = |field, value: u32, ok: bool| {
             if !ok {
                 report(DynamicHdrWarning::ValueOutOfRange { field, value });
@@ -524,10 +576,11 @@ impl SlHdrMetadata {
         limit(
             "sl_hdr_mode_value_minus1",
             mode.into(),
-            mode <= MAX_MODE_VALUE_MINUS1,
+            mode <= MAX_MODE_VALUE_MINUS1
+                && (!rules.mode_value_of_0_or_1 || mode <= AMLOGIC_MAX_MODE_VALUE_MINUS1),
         );
         if let Some(ref body) = self.body {
-            body.check_limits(&mut limit);
+            body.check_limits(rules, &mut limit);
         }
     }
 
@@ -800,9 +853,10 @@ impl SlHdrMetadata {
                 self.itu_t_t35_country_code,
                 self.terminal_provider_code,
                 self.terminal_provider_oriented_code_message_idc,
+                options.rules,
                 &mut reject,
             );
-            self.check_limits(&mut reject);
+            self.check_limits(options.rules, &mut reject);
         }
 
         match w.error {

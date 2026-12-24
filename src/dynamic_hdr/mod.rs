@@ -264,8 +264,8 @@ pub enum ValueLimits {
 }
 
 pub use crate::dynamic_hdr::slhdr_gamut::{
-    MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
-    SlHdrSaturationRatios,
+    MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrRules,
+    SlHdrSaturationMapping, SlHdrSaturationRatios,
 };
 
 #[cfg(test)]

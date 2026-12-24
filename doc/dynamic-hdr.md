@@ -157,6 +157,17 @@ other than 1, 9 and 12, or target primaries other than 1 and 9; a mastering maxi
 more table points than allowed, or mode-1 values over 8192 and 8191 (luminance x and y) and
 2048 and 2047 (colour x and y); and reserved gamut mapping modes.
 
+The Amlogic receiver differs from this. Each difference is a field of `options.rules`, off by
+default, as for [HDR10+](#value-limits):
+
+| Rule | Effect |
+|------|--------|
+| `message_idc_1` | also allows message idc 1 |
+| `mode_value_of_0_or_1` | refuses `sl_hdr_mode_value_minus1` 2 |
+| `picture_and_display_info_required` | the target picture and source mastering display must be described |
+| `target_of_100_and_0` | the target picture is 100 cd/m² at most and 0 at least |
+| `curves_of_65_points` | both table-based curves have 65 points |
+
 ### `SlHdrBody`
 
 | Field                        | Bits | Notes                                                     |
@@ -280,6 +291,7 @@ The knee point and anchors have two bits fewer than the metadata's.
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
 | `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
 | `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
+| `Required { field }` | Data a rule in the options requires is not there. |
 | `NotAllowedInVersion { field }` | Data is there that the HDR10+ version does not allow. |
 | `MasteringGamutAssumed` | An SL-HDR message did not say the mastering gamut, and the caller did not either. |
 | `DataNotRead { bytes }` | The data goes on after the metadata, or the last byte's padding is not zero. |

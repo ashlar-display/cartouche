@@ -78,6 +78,30 @@ pub struct SlHdrOptions {
     pub mastering_gamut: Option<MasteringGamut>,
     /// Which values `encode` refuses.
     pub limits: ValueLimits,
+    /// Where one implementation is looser or stricter than the standard.
+    pub rules: SlHdrRules,
+}
+
+/// Rules of single implementations that differ from ETSI TS 103 433-1's, all of the
+/// `Amlogic` receiver (`CoreELEC/linux-amlogic` 44c281f0, `amprime_sl.c`). Each is off by
+/// default. `decode_with` warns by them and `encode_with` refuses by them, unless the
+/// options allow any value.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct SlHdrRules {
+    /// Looser: `terminal_provider_oriented_code_message_idc` may be 1 as well as 0.
+    pub message_idc_1: bool,
+    /// Stricter: `sl_hdr_mode_value_minus1` is 0 or 1.
+    pub mode_value_of_0_or_1: bool,
+    /// Stricter: the message describes its target picture and its source mastering
+    /// display.
+    pub picture_and_display_info_required: bool,
+    /// Stricter: the target picture is 100 cd/m² at most and 0 at least.
+    pub target_of_100_and_0: bool,
+    /// Stricter: both curves of the table-based payload have 65 points.
+    pub curves_of_65_points: bool,
 }
 
 /// The gamut mapping block.
