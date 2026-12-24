@@ -27,43 +27,47 @@ stored inline.
 
 ## `Hdr10PlusMetadata`
 
-Top-level fields:
+The fields in the order they are sent, most significant bit first. A field marked "per
+window" is sent once for each window before the next field starts.
 
-| Field                                                    | Bits | Notes                                              |
-|----------------------------------------------------------|------|----------------------------------------------------|
-| `application_identifier`                                 | 8    |                                                    |
-| `application_mode`                                       | 8    | `ApplicationMode`: 0 = `SceneBased`; 1 = `FrameBased`, which carries the 1-bit `scene_frame_switching_flag`; others warn and decode as `Other` |
-| `targeted_system_display_maximum_luminance`              | 27   | cd/m²                                              |
-| `targeted_system_display_actual_peak_luminance`          | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
-| `windows`                                                | —    | 1–3 windows; see `Hdr10PlusWindows`                |
-| `mastering_display_actual_peak_luminance`                | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
-| `color_saturation_weight`                                | 6    | `Some` when the `color_saturation_mapping_flag` bit is set |
+| Field | Bits | Notes |
+|-------|------|-------|
+| `itu_t_t35_country_code` | 8 | `0xB5` |
+| `terminal_provider_code` | 16 | `0x003C` |
+| `terminal_provider_oriented_code` | 16 | `0x0001` |
+| `application_identifier` | 8 | 4 |
+| `application_version` | 8 | 0 or 1 |
+| `windows.count` | 2 | The number of windows, 1 to 3 |
+| `windows.windows[n].geometry` | 153 | Per window after the first; see `WindowGeometry` |
+| `targeted_system_display_maximum_luminance` | 27 | cd/m² |
+| `targeted_system_display_actual_peak_luminance` | 1 + | A flag, then the table if set |
+| `maxscl`, `average_maxrgb`, `distribution_maxrgb`, `fraction_bright_pixels` | 3×17, 17, 4 + 24 each, 10 | Per window |
+| `mastering_display_actual_peak_luminance` | 1 + | A flag, then the table if set |
+| `tone_mapping` | 1 + | Per window: a flag, then the knee point and anchors if set |
+| `color_saturation_weight` | 1 + | Per window, after its `tone_mapping`: a flag, then 6 bits if set |
 
-### `Hdr10PlusWindows`
+A header that is not HDR10+'s, a version other than 0 or 1 and more than 9 anchors in
+version 1 are warned and kept as read; `encode` refuses the last.
 
-`windows.count` (1–3) is the number of valid entries in `windows.windows`. Only
-`windows.windows[..count as usize]` is populated.
+### Layout settings
 
-Each `Hdr10PlusWindow`:
+Implementations differ in two places. `decode_with` and `encode_with` take a
+`Hdr10PlusLayout`; `decode` and `encode` use its default, which most implementations do.
 
-| Field                              | Bits | Notes                                            |
-|------------------------------------|------|--------------------------------------------------|
-| `upper_left_corner_x`              | 16   |                                                  |
-| `upper_left_corner_y`              | 16   |                                                  |
-| `lower_right_corner_x`             | 16   |                                                  |
-| `lower_right_corner_y`             | 16   |                                                  |
-| `center_of_ellipse_x`              | 16   |                                                  |
-| `center_of_ellipse_y`              | 16   |                                                  |
-| `rotation_angle`                   | 8    |                                                  |
-| `semimajor_axis_internal_ellipse`  | 16   |                                                  |
-| `semimajor_axis_external_ellipse`  | 16   |                                                  |
-| `semiminor_axis_external_ellipse`  | 16   |                                                  |
-| `overlap_process_option`           | 1    |                                                  |
-| `maxscl`                           | 3×17 | Maximum scene-referred linear values (R, G, B)   |
-| `average_maxrgb`                   | 17   |                                                  |
-| `distribution_maxrgb`              | —    | See `DistributionMaxrgb`                         |
-| `fraction_bright_pixels`           | 10   |                                                  |
-| `tone_mapping`                     | —    | `Some` when the `tone_mapping_flag` bit is set; see `ToneMapping` |
+| Field | Default | Other |
+|-------|---------|-------|
+| `window_geometry` | `AfterFirstWindow` | `EveryWindowInVersion0`: the first window carries geometry too, in version 0 |
+| `saturation_weight` | `PerWindow` | `PerMessage`: one flag and weight after all the tone mapping, held by the first window |
+
+The two differ only with several windows, or for window geometry in version 0.
+
+### `WindowGeometry`
+
+`upper_left_corner_x` and `_y`, `lower_right_corner_x` and `_y` and `center_of_ellipse_x`
+and `_y` (16 bits each), `rotation_angle` (8), `semimajor_axis_internal_ellipse`,
+`semimajor_axis_external_ellipse` and `semiminor_axis_external_ellipse` (16 each), and
+`overlap_process_option` (1). `encode` refuses geometry where the layout places none, and a
+window without it where the layout places it.
 
 ### `ToneMapping`
 
@@ -91,7 +95,8 @@ are valid.
 
 ### `BezierAnchors`
 
-`count` (up to 9) entries; only `anchors[..count]` is valid. Each anchor is 10 bits.
+`count` entries, up to 15 in version 0 and 9 in version 1; only `anchors[..count]` is valid.
+Each anchor is 10 bits.
 
 ### `ActualPeakLuminance`
 
@@ -189,4 +194,6 @@ and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries
 |---------|------|
 | `ReservedFieldNonZero { byte, bit }` | A reserved bit in the metadata was set. Decoding continues. |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
+| `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
+| `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |

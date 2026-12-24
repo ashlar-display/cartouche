@@ -14,9 +14,7 @@ use cartouche::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
     PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
 };
-use cartouche::dynamic_hdr::{
-    ApplicationMode, Hdr10PlusMetadata, Hdr10PlusWindows, MAX_METADATA_LEN,
-};
+use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 use cartouche::encode::IntoPackets;
 use cartouche::hdmi_forum_vsi::HdmiForumVsi;
 use cartouche::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
@@ -168,18 +166,8 @@ fn hdmi_forum_vsi_round_trip() {
 }
 
 fn hdr10plus_metadata_round_trip() {
-    let original = Hdr10PlusMetadata {
-        application_identifier: 4,
-        application_mode: ApplicationMode::SceneBased,
-        targeted_system_display_maximum_luminance: 1000,
-        targeted_system_display_actual_peak_luminance: None,
-        windows: Hdr10PlusWindows {
-            count: 1,
-            windows: Default::default(),
-        },
-        mastering_display_actual_peak_luminance: None,
-        color_saturation_weight: None,
-    };
+    let mut original = Hdr10PlusMetadata::default();
+    original.targeted_system_display_maximum_luminance = 1000;
 
     let mut bytes = [0; MAX_METADATA_LEN];
     let len = original.encode(&mut bytes).unwrap();

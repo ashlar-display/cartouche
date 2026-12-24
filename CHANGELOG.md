@@ -21,14 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `InfoFrame::Unknown` and `InfoFramePacket::Unknown` hold the whole 31-byte `packet` in
   place of `type_code`, `version` and `payload`, which dropped the length and checksum
   bytes. Encoding sends it unchanged and no longer computes a length or checksum.
-- `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
-  replaced by one field, `tone_mapping: Option<ToneMapping>`.
-- `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,
-  `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
-  removed: the flag written is whether the matching `Option` is `Some`.
+- `Hdr10PlusMetadata` is rewritten to the layout public implementations read and write:
+  0.4.0 could not decode real HDR10+ metadata. The data now starts at its ITU-T T.35 header,
+  which the type holds; `application_version` replaces `application_mode` and the switching
+  flag; window geometry is `Hdr10PlusWindow::geometry`; `color_saturation_weight` is a field
+  of each window; `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are one field,
+  `tone_mapping: Option<ToneMapping>`; `BezierAnchors::anchors` holds 15; the presence flags
+  of the peak luminance tables are gone. The HDR10+ types are `#[non_exhaustive]`: build one
+  from its `Default` and assign.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
-- `Hdr10PlusMetadata::application_mode` is an `ApplicationMode`, which holds
-  `scene_frame_switching_flag` for the frame-based mode; the separate flag field is removed.
 - `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
 - `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
   `None` means uniform sampling.
@@ -43,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Hdr10PlusMetadata::encode` and `SlHdrMetadata::encode` write metadata into a caller's
   buffer.
+- `Hdr10PlusLayout`, with `decode_with` and `encode_with`, for the two places HDR10+
+  implementations differ. `DynamicHdrWarning` gains `UnexpectedHeader` and
+  `ValueOutOfRange`.
 - `decode_packet`, for data island packets of any type, and the General Control Packet
   (`data_island::GeneralControl`, type 0x03). `Warning` gains
   `GeneralControl`, `AudioClockRegeneration`, `Acp`, `Isrc`, `GamutMetadata`, `Spd` and

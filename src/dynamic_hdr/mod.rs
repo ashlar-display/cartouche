@@ -4,8 +4,10 @@
 //! packet, which this module does not build.
 
 pub use crate::dynamic_hdr::hdr10plus::{
-    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
-    Hdr10PlusWindow, Hdr10PlusWindows, KneePoint, ToneMapping,
+    ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, HDR10PLUS_APPLICATION_IDENTIFIER,
+    HDR10PLUS_COUNTRY_CODE, HDR10PLUS_PROVIDER_CODE, HDR10PLUS_PROVIDER_ORIENTED_CODE,
+    Hdr10PlusLayout, Hdr10PlusMetadata, Hdr10PlusWindow, Hdr10PlusWindows, KneePoint,
+    SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
     SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo,
@@ -227,6 +229,8 @@ impl BitWriter {
 }
 
 mod hdr10plus;
+#[cfg(test)]
+mod hdr10plus_tests;
 mod slhdr;
 #[cfg(test)]
 mod tests;

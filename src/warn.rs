@@ -152,6 +152,20 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// An identifying header field does not hold the value its format gives it.
+    UnexpectedHeader {
+        /// Name of the field.
+        field: &'static str,
+        /// The value found.
+        found: u16,
+    },
+    /// A value is outside the range its standard allows. It is kept as read.
+    ValueOutOfRange {
+        /// Name of the field.
+        field: &'static str,
+        /// The value found.
+        value: u16,
+    },
     /// Data was decoded past but not kept, because this build has no `alloc` to hold it.
     DataNotRetained {
         /// Name of the field.
