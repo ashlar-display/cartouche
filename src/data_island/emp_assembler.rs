@@ -53,8 +53,6 @@ struct Open {
     data_after_length: bool,
     /// The reserved bits of PB0 and PB1.
     reserved: [u8; 2],
-    /// The data bytes of the set this one dropped.
-    dropped: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -69,7 +67,8 @@ enum State {
 /// Puts extended metadata sets together, into a buffer the caller lends.
 ///
 /// A set runs from the packet marked first to the one marked last. The assembler follows
-/// one set at a time: a first packet drops a set still open, with a warning. Interleaved
+/// one set at a time: a first packet drops a set still open, which the next set returned,
+/// or else [`finish`](Self::finish), reports. Interleaved
 /// sets need one assembler each, fed by a caller that has sorted the packets. Call
 /// [`finish`](Self::finish) when there are no more packets.
 ///
@@ -99,6 +98,9 @@ pub struct EmpAssembler<'b> {
     buffer: &'b mut [u8],
     options: EmpAssemblerOptions,
     state: State,
+    /// Sets dropped and not yet reported. Kept apart from any one set, so that the set
+    /// that replaced one failing too does not lose the report.
+    dropped: u16,
 }
 
 impl<'b> EmpAssembler<'b> {
@@ -108,6 +110,7 @@ impl<'b> EmpAssembler<'b> {
             buffer,
             options,
             state: State::Idle,
+            dropped: 0,
         }
     }
 
@@ -169,13 +172,18 @@ impl<'b> EmpAssembler<'b> {
     }
 
     /// Say that there are no more packets. A set still open has lost its last packet.
+    /// After an error, call it again: there may be dropped sets to report as well.
     ///
     /// # Errors
     ///
-    /// [`EmpAssemblyError::Unfinished`] for an open set, with [`BrokenSets::Reject`].
+    /// [`EmpAssemblyError::Unfinished`] for an open set, with [`BrokenSets::Reject`], and
+    /// [`EmpAssemblyError::DroppedSets`] for sets dropped that no returned set has reported.
     pub fn finish(&mut self) -> Result<Option<Decoded<EmpSet<'_>, EmpWarning>>, EmpAssemblyError> {
         let State::Open(open) = core::mem::replace(&mut self.state, State::Idle) else {
-            return Ok(None);
+            return match core::mem::take(&mut self.dropped) {
+                0 => Ok(None),
+                count => Err(EmpAssemblyError::DroppedSets { count }),
+            };
         };
         let (length, received) = (open.length, open.received);
         if self.options.broken_sets == BrokenSets::Reject {
@@ -187,10 +195,9 @@ impl<'b> EmpAssembler<'b> {
 
     /// Read a first packet's header.
     fn start(&mut self, packet: &EmpPacket) -> Result<Open, EmpAssemblyError> {
-        let dropped = match self.state {
-            State::Open(open) => Some(open.received),
-            State::Idle | State::Skipping => None,
-        };
+        if let State::Open(_) = self.state {
+            self.dropped = self.dropped.saturating_add(1);
+        }
         let mut bytes = [0u8; FIRST_DATA];
         bytes.copy_from_slice(&packet.body[..FIRST_DATA]);
         let length = u16::from_be_bytes([
@@ -212,7 +219,6 @@ impl<'b> EmpAssembler<'b> {
             gaps: 0,
             data_after_length: false,
             reserved: [PB0_RESERVED, ORGANIZATION_ID_RESERVED].map(|(i, mask)| bytes[i] & mask),
-            dropped,
         })
     }
 
@@ -238,10 +244,11 @@ impl<'b> EmpAssembler<'b> {
 
     /// The open set, with its warnings, `truncated` first: what was lost matters most.
     fn complete(
-        &self,
+        &mut self,
         open: Open,
         truncated: Option<EmpWarning>,
     ) -> Decoded<EmpSet<'_>, EmpWarning> {
+        let dropped = core::mem::take(&mut self.dropped);
         let data = &self.buffer[..usize::from(open.received)];
         let mut decoded = Decoded::new(EmpSet {
             header: open.header,
@@ -250,8 +257,8 @@ impl<'b> EmpAssembler<'b> {
         if let Some(warning) = truncated {
             decoded.push_warning(warning);
         }
-        if let Some(received) = open.dropped {
-            decoded.push_warning(EmpWarning::DroppedSet { received });
+        if dropped != 0 {
+            decoded.push_warning(EmpWarning::DroppedSets { count: dropped });
         }
         if let Some((expected, found)) = open.first_gap {
             decoded.push_warning(EmpWarning::OutOfOrder {

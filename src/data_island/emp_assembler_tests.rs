@@ -244,7 +244,7 @@ fn a_first_packet_drops_the_open_set_and_says_so() {
     let packets = [first(FIRST, 50), first(ONLY, 2)];
     let decoded = last_of(&mut assembler, &packets);
     assert_eq!(decoded.value.data, [1, 2]);
-    warnings_are(&decoded, &[EmpWarning::DroppedSet { received: 21 }]);
+    warnings_are(&decoded, &[EmpWarning::DroppedSets { count: 1 }]);
 }
 
 #[test]
@@ -314,4 +314,50 @@ fn many_gaps_are_one_warning_after_the_one_for_the_lost_data() {
         ],
     );
     assert_eq!(decoded.warnings_dropped(), 0);
+}
+
+#[test]
+fn a_dropped_set_is_reported_though_the_one_after_it_fails() {
+    let mut buffer = [0; 64];
+    let mut assembler = EmpAssembler::new(&mut buffer, EmpAssemblerOptions::default());
+    assert!(assembler.push(&first(FIRST, 50)).unwrap().is_none());
+    // The set that drops it is longer than the buffer.
+    assert!(assembler.push(&first(FIRST, 65)).is_err());
+    let next = assembler.push(&first(ONLY, 2)).unwrap().unwrap();
+    warnings_are(&next, &[EmpWarning::DroppedSets { count: 1 }]);
+    // Reported once.
+    let after = assembler.push(&first(ONLY, 2)).unwrap().unwrap();
+    warnings_are(&after, &[]);
+}
+
+#[test]
+fn two_dropped_sets_are_counted_and_finish_reports_them() {
+    for broken_sets in [BrokenSets::Reject, BrokenSets::Accept] {
+        let mut buffer = [0; 64];
+        let mut assembler = EmpAssembler::new(&mut buffer, options(broken_sets));
+        assert!(assembler.push(&first(FIRST, 50)).unwrap().is_none());
+        assert!(assembler.push(&first(FIRST, 50)).unwrap().is_none());
+        assert!(assembler.push(&first(FIRST, 65)).is_err());
+        assert_eq!(
+            assembler.finish().err(),
+            Some(EmpAssemblyError::DroppedSets { count: 2 })
+        );
+        assert_eq!(assembler.finish().map(|set| set.is_some()), Ok(false));
+    }
+}
+
+#[test]
+fn finish_reports_an_unfinished_set_and_then_the_dropped_one() {
+    let mut buffer = [0; 64];
+    let mut assembler = EmpAssembler::new(&mut buffer, EmpAssemblerOptions::default());
+    assert!(assembler.push(&first(FIRST, 50)).unwrap().is_none());
+    assert!(assembler.push(&first(FIRST, 50)).unwrap().is_none());
+    assert!(matches!(
+        assembler.finish().err(),
+        Some(EmpAssemblyError::Unfinished { .. })
+    ));
+    assert_eq!(
+        assembler.finish().err(),
+        Some(EmpAssemblyError::DroppedSets { count: 1 })
+    );
 }

@@ -118,6 +118,10 @@ fn each_assembly_error_says_what_is_wrong() {
             EmpAssemblyError::Unfinished { length, received },
             "no last packet, after 21 of 50 bytes",
         ),
+        (
+            EmpAssemblyError::DroppedSets { count: 2 },
+            "2 sets were dropped",
+        ),
     ] {
         says(&error, expected);
     }

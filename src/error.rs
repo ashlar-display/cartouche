@@ -114,6 +114,12 @@ pub enum EmpAssemblyError {
         /// The data bytes that arrived.
         received: u16,
     },
+    /// Sets still open when another began were dropped, and no set returned since has
+    /// said so.
+    DroppedSets {
+        /// How many.
+        count: u16,
+    },
 }
 
 /// Why HDR10+ or SL-HDR metadata cannot be parsed.
@@ -173,6 +179,7 @@ impl core::fmt::Display for EmpAssemblyError {
             Self::Unfinished { length, received } => {
                 write!(f, "no last packet, after {received} of {length} bytes")
             }
+            Self::DroppedSets { count } => write!(f, "{count} sets were dropped"),
         }
     }
 }

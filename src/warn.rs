@@ -324,10 +324,10 @@ pub enum EmpWarning {
         /// The reserved bits that were set.
         bits: u8,
     },
-    /// A set was still open when another began, and was dropped.
-    DroppedSet {
-        /// The data bytes it had.
-        received: u16,
+    /// Sets still open when another began were dropped, since the last set returned.
+    DroppedSets {
+        /// How many.
+        count: u16,
     },
     /// Packets were not the next of their set.
     OutOfOrder {

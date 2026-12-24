@@ -116,7 +116,7 @@ the last packet there is, or a set that lost its last one goes unreported.
 | length over the buffer | error | error |
 
 An error is given once for a set; its other packets are passed over. A first packet while
-a set is open drops that set and warns on the new one. Reserved bits of PB0 and PB1 and
+a set is open drops that set: the next set returned warns of it, or `finish` gives an error. Reserved bits of PB0 and PB1 and
 non-zero bytes after the data are warned. No organization ID or data set tag makes a set
 an error.
 
