@@ -202,3 +202,17 @@ fn an_undefined_version_and_too_many_anchors_are_warned() {
             }])
     );
 }
+
+#[test]
+fn each_flag_is_its_own_bit() {
+    for (graphics_overlay, no_delay, byte) in [(true, false, 0x80), (false, true, 0x40)] {
+        let frame = Hdr10PlusVsif {
+            graphics_overlay,
+            no_delay,
+            ..frame()
+        };
+        let packet = encode(frame).unwrap();
+        assert_eq!(packet[30], byte);
+        assert_eq!(Hdr10PlusVsif::decode(&packet).unwrap().value, frame);
+    }
+}

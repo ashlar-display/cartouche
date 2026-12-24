@@ -36,9 +36,8 @@ const PB_FLAGS: usize = 30;
 const VERSION_SHIFT: u8 = 6;
 const LUMINANCE_SHIFT: u8 = 1;
 const COUNT_SHIFT: u8 = 4;
-/// Knee x is split 4 bits and 6, knee y 2 and 8.
-const KNEE_X_LOW_BITS: u8 = 6;
-const KNEE_Y_LOW_BITS: u8 = 8;
+/// Knee x is split 4 bits and 6, knee y 2 and 8: its 2 high bits share a byte with x.
+const KNEE_Y_HIGH_BITS: u8 = 2;
 const KNEE_X_HIGH_MASK: u8 = 0x0F;
 const KNEE_Y_HIGH_MASK: u8 = 0x03;
 const GRAPHICS_OVERLAY: u8 = 0x80;
@@ -142,10 +141,9 @@ impl Hdr10PlusVsif {
             average_maxrgb: packet[PB_AVERAGE],
             distribution,
             anchor_count: count_knee >> COUNT_SHIFT,
-            knee_point_x: u16::from(count_knee & KNEE_X_HIGH_MASK) << KNEE_X_LOW_BITS
-                | u16::from(knee >> (8 - KNEE_X_LOW_BITS)),
-            knee_point_y: u16::from(knee & KNEE_Y_HIGH_MASK) << KNEE_Y_LOW_BITS
-                | u16::from(packet[PB_KNEE_Y]),
+            knee_point_x: u16::from_be_bytes([count_knee & KNEE_X_HIGH_MASK, knee])
+                >> KNEE_Y_HIGH_BITS,
+            knee_point_y: u16::from_be_bytes([knee & KNEE_Y_HIGH_MASK, packet[PB_KNEE_Y]]),
             anchors,
             graphics_overlay: flags & GRAPHICS_OVERLAY != 0,
             no_delay: flags & NO_DELAY != 0,
@@ -221,15 +219,17 @@ impl IntoPackets for Hdr10PlusVsif {
         packet[1] = VERSION;
         packet[2] = LENGTH;
         packet[OUI].copy_from_slice(&HDR10PLUS_OUI);
-        packet[PB_VERSION_LUMINANCE] = self.application_version << VERSION_SHIFT
-            | self.targeted_max_luminance << LUMINANCE_SHIFT;
+        // The fields of a byte do not overlap, so they are added.
+        packet[PB_VERSION_LUMINANCE] = (self.application_version << VERSION_SHIFT)
+            + (self.targeted_max_luminance << LUMINANCE_SHIFT);
         packet[PB_AVERAGE] = self.average_maxrgb;
         packet[PB_DISTRIBUTION].copy_from_slice(&self.distribution);
-        packet[PB_COUNT_KNEE_X] =
-            self.anchor_count << COUNT_SHIFT | (self.knee_point_x >> KNEE_X_LOW_BITS) as u8;
-        packet[PB_KNEE_X_Y] = (self.knee_point_x as u8) << (8 - KNEE_X_LOW_BITS)
-            | (self.knee_point_y >> KNEE_Y_LOW_BITS) as u8;
-        packet[PB_KNEE_Y] = self.knee_point_y as u8;
+        // Knee x starts 4 bits into PB15, and knee y right after it, in PB16.
+        let [x_high, x_low] = (self.knee_point_x << KNEE_Y_HIGH_BITS).to_be_bytes();
+        let [y_high, y_low] = self.knee_point_y.to_be_bytes();
+        packet[PB_COUNT_KNEE_X] = (self.anchor_count << COUNT_SHIFT) + x_high;
+        packet[PB_KNEE_X_Y] = x_low + y_high;
+        packet[PB_KNEE_Y] = y_low;
         packet[PB_ANCHORS].copy_from_slice(&self.anchors);
         if self.graphics_overlay {
             packet[PB_FLAGS] |= GRAPHICS_OVERLAY;
