@@ -21,6 +21,14 @@ fuzz_target!(|data: &[u8]| {
             let mut layout = Hdr10PlusOptions::default();
             layout.window_geometry = window_geometry;
             layout.saturation_weight = saturation_weight;
+            let rule = |bit: u32| data.len() & (1 << bit) != 0;
+            layout.rules.ten_percentiles_in_version_1 = rule(0);
+            layout.rules.only_version_1 = rule(1);
+            layout.rules.only_recommended_percentages = rule(2);
+            layout.rules.version_1_counts_in_every_version = rule(3);
+            layout.rules.zero_bright_fraction_in_version_1 = rule(4);
+            layout.rules.tables_of_at_least_two = rule(5);
+            layout.rules.zero_luminance_exactly_without_tone_mapping = rule(6);
             let mut warned = false;
             let Ok(first) = Hdr10PlusMetadata::decode_with(data, layout, &mut |_| warned = true)
             else {
@@ -48,6 +56,12 @@ fuzz_target!(|data: &[u8]| {
     for mastering_gamut in [None, Some(MasteringGamut::Bt709), Some(MasteringGamut::Wide)] {
         let mut options = SlHdrOptions::default();
         options.mastering_gamut = mastering_gamut;
+        let rule = |bit: u32| data.len() & (1 << bit) != 0;
+        options.rules.message_idc_1 = rule(0);
+        options.rules.mode_value_of_0_or_1 = rule(1);
+        options.rules.picture_and_display_info_required = rule(2);
+        options.rules.target_of_100_and_0 = rule(3);
+        options.rules.curves_of_65_points = rule(4);
         let mut warned = false;
         let Ok(first) = SlHdrMetadata::decode_with(data, options, &mut |_| warned = true) else {
             continue;
