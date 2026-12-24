@@ -319,6 +319,8 @@ fn a_sender_s_packet_is_read_and_written() {
         [[0x1234, 0x2345], [0x3456, 0x4567], [0x5678, 0x6789]]
     );
     assert_eq!(md.white_point, [0x789A, 0x89AB]);
+    assert_eq!(md.max_mastering_luminance, 1000);
+    assert_eq!(md.min_mastering_luminance, 5);
     assert_eq!((md.max_cll, md.max_fall), (900, 400));
     assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
 }
