@@ -225,3 +225,82 @@ fn an_unknown_packet_below_0x80_is_kept_whole() {
     assert_eq!(decoded.value, DataIslandPacket::Unknown { packet });
     assert!(decoded.iter_warnings().next().is_none());
 }
+
+#[test]
+fn audio_clock_values_are_where_the_packet_has_them() {
+    let packet = repeated([0x01, 0, 0], [0, 0x01, 0x23, 0x45, 0x0A, 0xBC, 0xDE]);
+    let decoded = decode_packet(&packet).unwrap();
+    let expected = AudioClockRegeneration {
+        cts: 0x1_2345,
+        n: 0xA_BCDE,
+    };
+    assert_eq!(
+        decoded.value,
+        DataIslandPacket::AudioClockRegeneration(expected)
+    );
+    assert!(decoded.iter_warnings().next().is_none());
+    assert_eq!(send(expected), packet);
+}
+
+#[test]
+fn audio_clock_reserved_bits_and_differing_subpackets_are_warned() {
+    use crate::warn::AudioClockRegenerationWarning as W;
+
+    for (byte, bits) in [(1usize, 0x01u8), (2, 0x80), (3, 0xFF), (4, 0xF0), (7, 0x10)] {
+        let mut packet = repeated([0x01, 0, 0], [0; 7]);
+        if byte < 3 {
+            packet[byte] = bits;
+        } else {
+            for n in 0..4 {
+                packet[byte + 7 * n] = bits;
+            }
+        }
+        let decoded = decode_packet(&packet).unwrap();
+        let expected = Warning::AudioClockRegeneration(W::ReservedBitsSet {
+            byte: byte as u8,
+            bits,
+        });
+        assert_eq!(decoded.iter_warnings().count(), 1, "byte {byte}");
+        assert!(
+            decoded.iter_warnings().all(|w| *w == expected),
+            "byte {byte}"
+        );
+    }
+
+    let mut packet = repeated([0x01, 0, 0], [0; 7]);
+    packet[30] = 1; // the last byte of the fourth subpacket
+    let decoded = decode_packet(&packet).unwrap();
+    let expected = Warning::AudioClockRegeneration(W::SubpacketsDiffer { subpacket: 3 });
+    assert_eq!(decoded.iter_warnings().count(), 1);
+    assert!(decoded.iter_warnings().all(|w| *w == expected));
+}
+
+#[test]
+fn audio_clock_values_over_20_bits_are_refused() {
+    let largest = AudioClockRegeneration {
+        n: 0xF_FFFF,
+        cts: 0xF_FFFF,
+    };
+    assert!(largest.into_packets().is_ok());
+    for (value, field) in [
+        (
+            AudioClockRegeneration {
+                cts: 0x10_0000,
+                ..largest
+            },
+            "cts",
+        ),
+        (
+            AudioClockRegeneration {
+                n: 0x10_0000,
+                ..largest
+            },
+            "n",
+        ),
+    ] {
+        assert_eq!(
+            value.into_packets().map(|_| ()),
+            Err(EncodeError::FieldOutOfRange { field })
+        );
+    }
+}

@@ -1,4 +1,4 @@
-use super::{BODY_START, SUBPACKET_LEN};
+use super::{BODY_START, SUBPACKET_LEN, differing_subpackets};
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::EncodeError;
@@ -119,12 +119,8 @@ impl GeneralControl {
 
         // The anomalies that matter most come first: without `alloc` only eight are kept.
         value.warn(&mut decoded);
-        let body = &packet[BODY_START..];
-        for (n, other) in body.chunks_exact(SUBPACKET_LEN).enumerate().skip(1) {
-            if other != subpacket {
-                decoded
-                    .push_warning(GeneralControlWarning::SubpacketsDiffer { subpacket: n as u8 });
-            }
+        for subpacket in differing_subpackets(packet) {
+            decoded.push_warning(GeneralControlWarning::SubpacketsDiffer { subpacket });
         }
 
         // HB1, HB2, the unused bits of SB0 and SB2, and SB3 to SB6 are zero.

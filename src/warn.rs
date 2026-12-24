@@ -251,6 +251,26 @@ pub enum GeneralControlWarning {
     },
 }
 
+/// Warnings produced while decoding an Audio Clock Regeneration packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AudioClockRegenerationWarning {
+    /// A subpacket differs from the first, which is the one read.
+    SubpacketsDiffer {
+        /// The subpacket, 1 to 3.
+        subpacket: u8,
+    },
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet; in the first subpacket for a
+        /// body byte.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -277,4 +297,6 @@ pub enum Warning {
     DynamicHdr(DynamicHdrWarning),
     /// A warning from decoding a General Control Packet.
     GeneralControl(GeneralControlWarning),
+    /// A warning from decoding an Audio Clock Regeneration packet.
+    AudioClockRegeneration(AudioClockRegenerationWarning),
 }

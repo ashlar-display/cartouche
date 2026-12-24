@@ -22,3 +22,13 @@ the first and warns with `SubpacketsDiffer` if another differs. Senders use both
 code 4 for 24 bits per pixel, so they stay distinct, and
 `GcpColorDepth::bits_per_pixel` gives 24 for both. No sender surveyed sets both AVMUTE
 flags; a packet with both is warned, when read and when written, and not refused.
+
+## Audio Clock Regeneration (0x01)
+
+| Field | Where | Notes |
+|-------|-------|-------|
+| `cts` | SB1 bits 0–3, SB2, SB3 | 20 bits, high byte first. |
+| `n`   | SB4 bits 0–3, SB5, SB6 | 20 bits, high byte first. |
+
+The subpacket is sent four times, as for the General Control Packet. The values to send are
+the caller's.
