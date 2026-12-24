@@ -127,7 +127,8 @@ fn info_frame_dynamic_hdr_round_trip() {
         format_id: 0x0A,
         payload: original_payload.clone(),
     });
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> =
+        frame.into_packets().unwrap().value.take(100).collect();
     // 30 bytes → 2 packets (23 + 7)
     assert_eq!(packets.len(), 2);
     assert_eq!(packets[0][0], 0x20); // Dynamic HDR type code

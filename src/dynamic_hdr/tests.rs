@@ -362,7 +362,7 @@ fn decode_sequence_unknown_payload_roundtrip() {
     let encoded = frame.into_packets().unwrap();
     assert!(encoded.iter_warnings().next().is_none());
 
-    let packets: alloc::vec::Vec<[u8; 31]> = encoded.value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> = encoded.value.take(100).collect();
     assert_eq!(packets.len(), 3);
 
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
@@ -480,7 +480,8 @@ fn into_packets_final_partial_chunk() {
         format_id: 0x7E,
         payload: alloc::vec![0xFFu8; 24],
     };
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> =
+        frame.into_packets().unwrap().value.take(100).collect();
     assert_eq!(packets.len(), 2);
     // length field = 4 + chunk_len
     assert_eq!(packets[0][2], 4 + 23);
@@ -655,7 +656,7 @@ fn hdr10plus_full_fields_round_trip() {
     use crate::encode::IntoPackets;
     let (_, original) = make_full_hdr10plus_payload();
     let frame = DynamicHdrInfoFrame::Hdr10Plus(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::Hdr10Plus(meta) => assert_eq!(meta, original),
@@ -847,7 +848,7 @@ fn hdr10plus_round_trip() {
     let frame = DynamicHdrInfoFrame::Hdr10Plus(original.clone());
 
     // Encode to packets then decode back.
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -1015,7 +1016,7 @@ fn slhdr_full_body_round_trip() {
     use crate::encode::IntoPackets;
     let (_, original) = make_slhdr_full_body_payload();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1098,7 +1099,7 @@ fn slhdr_cancelled_round_trip() {
     let payload = make_slhdr_cancelled_payload();
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1153,7 +1154,7 @@ fn slhdr_unknown_payload_mode_warning() {
     // Encoding must not panic and must round-trip the struct.
     use crate::encode::IntoPackets;
     let frame = DynamicHdrInfoFrame::SlHdr(meta.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(re_meta) => assert_eq!(re_meta.body, meta.body),
@@ -1212,7 +1213,7 @@ fn slhdr_extension_round_trip() {
     assert_eq!(ext.data, alloc::vec![0xAB, 0xCD]);
 
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1329,7 +1330,7 @@ fn slhdr_mode1_alt_sampling_round_trip() {
     }
 
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
     match decoded.value {
         DynamicHdrInfoFrame::SlHdr(meta) => assert_eq!(meta, original),
@@ -1393,7 +1394,7 @@ fn slhdr_mode1_round_trip() {
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
 
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -1411,7 +1412,7 @@ fn slhdr_mode0_round_trip() {
     let original = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let frame = DynamicHdrInfoFrame::SlHdr(original.clone());
 
-    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&pkts).unwrap();
 
     match decoded.value {
@@ -1474,7 +1475,7 @@ fn hdr10plus_max_size_encode_no_panic() {
 
     let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
     // Must not panic.
-    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
 }
 
 /// Regression for fuzz crash: encode a maximally-populated SL-HDR mode-1 frame
@@ -1536,7 +1537,7 @@ fn slhdr_max_size_encode_no_panic() {
 
     let frame = DynamicHdrInfoFrame::SlHdr(meta);
     // Must not panic.
-    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.collect();
+    let _pkts: alloc::vec::Vec<[u8; 31]> = frame.into_packets().unwrap().value.take(100).collect();
 }
 
 // ---------------------------------------------------------------------------
@@ -1855,8 +1856,13 @@ fn unknown_format_payload_longer_than_the_decoder_holds_is_refused() {
         payload: alloc::vec![0; len],
     };
     let longest = frame(MAX_DYNAMIC_HDR_PAYLOAD);
-    let packets: alloc::vec::Vec<[u8; 31]> =
-        longest.clone().into_packets().unwrap().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> = longest
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, longest);
     assert_eq!(refused_field(frame(MAX_DYNAMIC_HDR_PAYLOAD + 1)), "payload");
@@ -2009,7 +2015,13 @@ fn unknown_with_an_empty_payload_round_trips() {
         format_id: 0x7E,
         payload: alloc::vec![],
     };
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
 }
@@ -2257,7 +2269,21 @@ fn hdr10plus_full_size_peak_luminance_table_round_trips() {
         entries: [[1; 25]; 25],
     });
     let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
-    let packets: alloc::vec::Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
+    let packets: alloc::vec::Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
+}
+
+/// Every test that collects packets stops at 100, so that an iterator that never ends fails
+/// an assertion instead of using up memory. The longest real sequence stays below that.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn the_longest_sequence_is_shorter_than_the_test_bound() {
+    assert!(MAX_DYNAMIC_HDR_PAYLOAD.div_ceil(23) < 100);
 }

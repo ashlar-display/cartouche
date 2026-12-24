@@ -8,7 +8,13 @@ use cartouche::dynamic_hdr::{
 use cartouche::encode::IntoPackets;
 
 fn round_trip(frame: DynamicHdrInfoFrame) {
-    let packets: Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
+    let packets: Vec<[u8; 31]> = frame
+        .clone()
+        .into_packets()
+        .unwrap()
+        .value
+        .take(100)
+        .collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
 }
