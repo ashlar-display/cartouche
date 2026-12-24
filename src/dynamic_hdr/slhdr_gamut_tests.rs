@@ -464,9 +464,9 @@ fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
     assert_eq!(
         seen,
         [
+            "terminal_provider_code",
             "gamut_mapping",
             "sat_mapping_mode",
-            "terminal_provider_code",
             "sl_hdr_payload_mode",
             "payload",
             "gamut_mapping",

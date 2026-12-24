@@ -441,6 +441,12 @@ impl SlHdrMetadata {
         let itu_t_t35_country_code = r.read_u8(8)?;
         let terminal_provider_code = r.read_u16(16)?;
         let terminal_provider_oriented_code_message_idc = r.read_u8(8)?;
+        Self::check_header(
+            itu_t_t35_country_code,
+            terminal_provider_code,
+            terminal_provider_oriented_code_message_idc,
+            push_warning,
+        );
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
         let sl_hdr_spec_major_version_idc = r.read_u8(4)?;
         let sl_hdr_spec_minor_version_idc = r.read_u8(7)?;
@@ -474,24 +480,28 @@ impl SlHdrMetadata {
         Ok(metadata)
     }
 
-    /// Report each thing about the value that ETSI TS 103 433-1 does not allow. A decoder
-    /// warns with these and an encoder refuses on them. The gamut mapping block's modes
-    /// are checked where they are read and written.
-    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
+    /// Report a header that is not SL-HDR's. A decoder does this as soon as it has read
+    /// it, so that it is heard when what follows cannot be parsed.
+    fn check_header(
+        itu_t_t35_country_code: u8,
+        terminal_provider_code: u16,
+        terminal_provider_oriented_code_message_idc: u8,
+        report: &mut dyn FnMut(DynamicHdrWarning),
+    ) {
         for (field, found, expected) in [
             (
                 "itu_t_t35_country_code",
-                self.itu_t_t35_country_code.into(),
+                itu_t_t35_country_code.into(),
                 SLHDR_COUNTRY_CODE.into(),
             ),
             (
                 "terminal_provider_code",
-                self.terminal_provider_code,
+                terminal_provider_code,
                 SLHDR_PROVIDER_CODE,
             ),
             (
                 "terminal_provider_oriented_code_message_idc",
-                self.terminal_provider_oriented_code_message_idc.into(),
+                terminal_provider_oriented_code_message_idc.into(),
                 SLHDR_MESSAGE_IDC.into(),
             ),
         ] {
@@ -499,6 +509,12 @@ impl SlHdrMetadata {
                 report(DynamicHdrWarning::UnexpectedHeader { field, found });
             }
         }
+    }
+
+    /// Report each value that ETSI TS 103 433-1 does not allow. With `check_header`, what a
+    /// decoder warns about and an encoder refuses. The gamut mapping block's modes are
+    /// checked where they are read and written.
+    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
         let mut limit = |field, value: u32, ok: bool| {
             if !ok {
                 report(DynamicHdrWarning::ValueOutOfRange { field, value });
@@ -777,7 +793,14 @@ impl SlHdrMetadata {
 
         // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            self.check_limits(&mut |warning| w.reject(warning.field()));
+            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            Self::check_header(
+                self.itu_t_t35_country_code,
+                self.terminal_provider_code,
+                self.terminal_provider_oriented_code_message_idc,
+                &mut reject,
+            );
+            self.check_limits(&mut reject);
         }
 
         match w.error {

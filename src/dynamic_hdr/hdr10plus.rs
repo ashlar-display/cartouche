@@ -349,6 +349,14 @@ impl Hdr10PlusMetadata {
         let terminal_provider_oriented_code = r.read_u16(16)?;
         let application_identifier = r.read_u8(8)?;
         let application_version = r.read_u8(8)?;
+        Self::check_header(
+            itu_t_t35_country_code,
+            terminal_provider_code,
+            terminal_provider_oriented_code,
+            application_identifier,
+            application_version,
+            push_warning,
+        );
 
         // The count itself, so two bits cannot say more windows than there is room for.
         let count = r.read_u8(WINDOW_COUNT_BITS)?;
@@ -412,28 +420,36 @@ impl Hdr10PlusMetadata {
         Ok(metadata)
     }
 
-    /// Report each thing about the value that SMPTE ST 2094-40 or the format's header does
-    /// not allow. A decoder warns with these and an encoder refuses on them.
-    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
+    /// Report a header that is not HDR10+'s, or a version the standard does not define. A
+    /// decoder does this as soon as it has read them, so that it is heard when what follows
+    /// cannot be parsed.
+    fn check_header(
+        itu_t_t35_country_code: u8,
+        terminal_provider_code: u16,
+        terminal_provider_oriented_code: u16,
+        application_identifier: u8,
+        application_version: u8,
+        report: &mut dyn FnMut(DynamicHdrWarning),
+    ) {
         for (field, found, expected) in [
             (
                 "itu_t_t35_country_code",
-                self.itu_t_t35_country_code.into(),
+                itu_t_t35_country_code.into(),
                 HDR10PLUS_COUNTRY_CODE.into(),
             ),
             (
                 "terminal_provider_code",
-                self.terminal_provider_code,
+                terminal_provider_code,
                 HDR10PLUS_PROVIDER_CODE,
             ),
             (
                 "terminal_provider_oriented_code",
-                self.terminal_provider_oriented_code,
+                terminal_provider_oriented_code,
                 HDR10PLUS_PROVIDER_ORIENTED_CODE,
             ),
             (
                 "application_identifier",
-                self.application_identifier.into(),
+                application_identifier.into(),
                 HDR10PLUS_APPLICATION_IDENTIFIER.into(),
             ),
         ] {
@@ -441,13 +457,17 @@ impl Hdr10PlusMetadata {
                 report(DynamicHdrWarning::UnexpectedHeader { field, found });
             }
         }
-        if self.application_version > LAST_APPLICATION_VERSION {
+        if application_version > LAST_APPLICATION_VERSION {
             report(DynamicHdrWarning::UnknownEnumValue {
                 field: "application_version",
-                raw: self.application_version,
+                raw: application_version,
             });
         }
+    }
 
+    /// Report each value that the standard does not allow. With `check_header`, what a
+    /// decoder warns about and an encoder refuses.
+    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
         let mut limit = |field, value: u32, ok: bool| {
             if !ok {
                 report(DynamicHdrWarning::ValueOutOfRange { field, value });
@@ -739,7 +759,16 @@ impl Hdr10PlusMetadata {
 
         // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            self.check_limits(&mut |warning| w.reject(warning.field()));
+            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            Self::check_header(
+                self.itu_t_t35_country_code,
+                self.terminal_provider_code,
+                self.terminal_provider_oriented_code,
+                self.application_identifier,
+                self.application_version,
+                &mut reject,
+            );
+            self.check_limits(&mut reject);
         }
 
         match w.error {

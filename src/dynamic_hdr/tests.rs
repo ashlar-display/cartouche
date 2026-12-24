@@ -1277,3 +1277,20 @@ fn slhdr_values_outside_the_standard_are_warned_and_refused() {
         );
     }
 }
+
+/// A foreign header is why the rest cannot be parsed, so it is warned about first.
+#[test]
+fn a_foreign_header_is_warned_about_when_the_rest_does_not_parse() {
+    use crate::warn::DynamicHdrWarning;
+    // The start of an SL-HDR message to the HDR10+ decoder, and the reverse.
+    let mut seen = 0;
+    let mut count = |w| {
+        assert!(matches!(w, DynamicHdrWarning::UnexpectedHeader { .. }));
+        seen += 1;
+    };
+    let slhdr = [0xB5, 0x00, 0x3A, 0x00, 0x00, 0x00, 0x00];
+    assert!(Hdr10PlusMetadata::decode(&slhdr, &mut count).is_err());
+    let hdr10plus = [0xB5, 0x00, 0x3C, 0x00];
+    assert!(SlHdrMetadata::decode(&hdr10plus, &mut count).is_err());
+    assert!(seen >= 2, "{seen}");
+}
