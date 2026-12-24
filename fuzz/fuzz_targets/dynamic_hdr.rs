@@ -1,6 +1,9 @@
 #![no_main]
 
-use cartouche::dynamic_hdr::{DynamicHdrInfoFrame, Hdr10PlusMetadata, SlHdrMetadata};
+use cartouche::dynamic_hdr::{
+    DynamicHdrInfoFrame, ExcessBytes, Hdr10PlusMetadata, SequenceOptions, ShortSequence,
+    SlHdrMetadata,
+};
 use cartouche::encode::IntoPackets;
 use libfuzzer_sys::fuzz_target;
 
@@ -23,6 +26,16 @@ fuzz_target!(|data: &[u8]| {
             packet
         })
         .collect();
+
+    // Every combination of the sequence options must return, not panic.
+    for short in [ShortSequence::Refuse, ShortSequence::Accept] {
+        for excess in [ExcessBytes::Keep, ExcessBytes::Discard] {
+            let mut options = SequenceOptions::default();
+            options.short = short;
+            options.excess = excess;
+            let _ = DynamicHdrInfoFrame::decode_sequence_with(&packets, options);
+        }
+    }
 
     // Round-trip: decode → encode → decode; both decoded values must agree.
     if let Ok(first) = DynamicHdrInfoFrame::decode_sequence(&packets) {

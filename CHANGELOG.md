@@ -33,9 +33,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns
   `alloc` on.
+- `DynamicHdrInfoFrame::decode_sequence_with` takes `SequenceOptions` for a sequence whose
+  chunks do not add up to its `total_bytes`: `ShortSequence::Accept` reads it up to its
+  first gap, with the warning `BytesShortOfTotal`, and `ExcessBytes::Discard` drops the
+  bytes beyond.
 
 ### Fixed
 
+- `decode_sequence` took the total length and the format identifier from the first packet,
+  however garbled. It takes them from the first Dynamic HDR packet whose checksum verifies.
+
+- `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
+  buffer and went on appending later ones. It now returns the new
+  `DecodeError::PayloadTooLong`.
+- `decode_sequence` returned whatever had arrived when its chunks added up to less than
+  `total_bytes`, as with a packet missing or short. It
+  now returns `DecodeError::IncompleteSequence`, and warns with
+  `DynamicHdrWarning::BytesBeyondTotal` when more arrived than declared.
+  `decode_sequence_with` and `SequenceOptions` change both. The check is of the length
+  alone: a repeated packet standing in for a missing one is only warned as out of order.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.

@@ -116,8 +116,9 @@ values.
 
 The test suite reflects that balance:
 
-- `DecodeError::Truncated` is the only hard failure; everything else returns a frame with
-  warnings attached.
+- For a single packet `DecodeError::Truncated` is the only hard failure; everything else
+  returns a frame with warnings attached. A Dynamic HDR sequence is also refused when no
+  frame can be made of it.
 - Round-trip tests cover every field variant to confirm that no information is lost or
   corrupted in the encode/decode cycle.
 - Warning tests confirm that anomalous inputs are surfaced to the caller rather than

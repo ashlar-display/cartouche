@@ -1761,25 +1761,17 @@ mod serde_tests {
     }
 }
 
-/// A sequence whose chunks add up to more than the payload buffer holds decodes without
-/// panicking, and the payload it keeps stays within the buffer.
+/// A sequence whose chunks add up to more than the payload buffer holds is refused.
 #[test]
-#[cfg(any(feature = "alloc", feature = "std"))]
-fn oversized_sequence_stays_within_the_payload_buffer() {
+fn oversized_sequence_is_refused() {
     let chunk = [0xAAu8; 23];
     // 100 full chunks: 2300 bytes, more than MAX_DYNAMIC_HDR_PAYLOAD (2200).
-    let packets: alloc::vec::Vec<[u8; 31]> = (0..100u8)
-        .map(|i| make_packet(i, 2300, 0x7E, &chunk))
-        .collect();
-    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
-    match decoded.value {
-        DynamicHdrInfoFrame::Unknown { format_id, payload } => {
-            assert_eq!(format_id, 0x7E);
-            assert!(payload.len() <= MAX_DYNAMIC_HDR_PAYLOAD);
-            assert!(payload.len() >= MAX_DYNAMIC_HDR_PAYLOAD - chunk.len());
-        }
-        other => panic!("expected Unknown, got {other:?}"),
-    }
+    let packets: [[u8; 31]; 100] =
+        core::array::from_fn(|i| make_packet(i as u8, 2300, 0x7E, &chunk));
+    assert_eq!(
+        DynamicHdrInfoFrame::decode_sequence(&packets).map(|_| ()),
+        Err(DecodeError::PayloadTooLong)
+    );
 }
 
 // --- Values the bitstream cannot hold ---
@@ -2307,4 +2299,220 @@ fn hdr10plus_other_application_mode_round_trips() {
         .collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
+}
+
+#[test]
+fn decode_sequence_with_a_missing_packet_is_refused() {
+    let first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    assert_eq!(
+        DynamicHdrInfoFrame::decode_sequence(&[first]).map(|_| ()),
+        Err(DecodeError::IncompleteSequence {
+            expected: 46,
+            received: 23,
+        })
+    );
+}
+
+#[test]
+fn decode_sequence_longer_than_declared_is_warned() {
+    let packet = make_packet(0, 22, 0x7E, &[0xAAu8; 23]);
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesBeyondTotal {
+            expected: 22,
+            received: 23,
+        }));
+}
+
+/// A corrupted first header does not decide the sequence's length: the second packet's
+/// checksum verifies, so its `total_bytes` is used.
+#[test]
+fn decode_sequence_ignores_the_total_of_a_corrupted_header() {
+    let mut first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    first[6] ^= 0x01; // total_bytes 46 -> 302, checksum left as it was
+    let second = make_packet(1, 46, 0x7E, &[0xBBu8; 23]);
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::InconsistentTotalBytes {
+            packet: 0,
+            expected: 46,
+            found: 302,
+        }));
+}
+
+#[test]
+fn a_short_sequence_is_decoded_when_accepted() {
+    let first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[first], options).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesShortOfTotal {
+            expected: 46,
+            received: 23,
+        }));
+}
+
+#[test]
+fn a_sequence_of_the_declared_length_is_not_warned_about_it() {
+    let packet = make_packet(0, 23, 0x7E, &[0xAAu8; 23]);
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[packet], options).unwrap();
+    assert!(!decoded.iter_warnings().any(|w| matches!(
+        w,
+        DynamicHdrWarning::BytesShortOfTotal { .. } | DynamicHdrWarning::BytesBeyondTotal { .. }
+    )));
+}
+
+/// 96 full packets carry 2208 bytes: too many to keep, but not when all beyond
+/// `total_bytes` are discarded.
+#[test]
+fn discarded_bytes_do_not_count_against_the_buffer() {
+    let packets: [[u8; 31]; 96] =
+        core::array::from_fn(|i| make_packet(i as u8, 2200, 0x7E, &[0xAAu8; 23]));
+    assert_eq!(
+        DynamicHdrInfoFrame::decode_sequence(&packets).map(|_| ()),
+        Err(DecodeError::PayloadTooLong)
+    );
+    let options = SequenceOptions {
+        excess: ExcessBytes::Discard,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesBeyondTotal {
+            expected: 2200,
+            received: 2208,
+        }));
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn discarded_bytes_are_not_kept() {
+    let packet = make_packet(0, 2, 0x7E, &[1, 2, 3]);
+    let options = SequenceOptions {
+        excess: ExcessBytes::Discard,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&[packet], options).unwrap();
+    assert_eq!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x7E,
+            payload: alloc::vec![1, 2],
+        }
+    );
+}
+
+/// A build without `alloc` keeps 8 warnings: the length's comes before the packets'.
+#[test]
+fn the_length_warnings_are_not_crowded_out() {
+    let mut packets = [make_packet(9, 1000, 0x42, &[1; 23]); 10];
+    for packet in &mut packets {
+        packet[3] ^= 1;
+    }
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+    assert!(
+        decoded
+            .iter_warnings()
+            .any(|w| matches!(w, DynamicHdrWarning::BytesShortOfTotal { .. }))
+    );
+}
+
+/// The bytes after a missing packet are not moved up into its place.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn a_short_sequence_is_read_up_to_the_first_gap() {
+    let options = SequenceOptions {
+        short: ShortSequence::Accept,
+        ..SequenceOptions::default()
+    };
+    let chunk = |byte: u8| [byte; 23];
+    for (seqs, kept) in [([0u8, 2, 3], 23), ([1, 2, 3], 0), ([0, 1, 3], 46)] {
+        let packets = seqs.map(|seq| make_packet(seq, 92, 0x42, &chunk(seq)));
+        let decoded = DynamicHdrInfoFrame::decode_sequence_with(&packets, options).unwrap();
+        let DynamicHdrInfoFrame::Unknown { payload, .. } = decoded.value else {
+            panic!("an unknown format");
+        };
+        assert_eq!(payload.len(), kept);
+    }
+}
+
+/// An all-zero slot has a checksum that verifies, and is not a header.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn an_unfilled_slot_does_not_supply_the_header() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let mut second = make_packet(1, 46, 0x42, &[2; 23]);
+    first[3] ^= 1;
+    second[3] ^= 1;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second, [0; 31]]).unwrap();
+    let DynamicHdrInfoFrame::Unknown { format_id, payload } = decoded.value else {
+        panic!("an unknown format");
+    };
+    assert_eq!((format_id, payload.len()), (0x42, 46));
+}
+
+#[cfg(all(feature = "serde", any(feature = "alloc", feature = "std")))]
+#[test]
+fn a_stored_setting_may_leave_fields_out() {
+    let options: SequenceOptions = serde_json::from_str(r#"{"short":"Accept"}"#).unwrap();
+    assert_eq!(options.short, ShortSequence::Accept);
+    assert_eq!(options.excess, ExcessBytes::Keep);
+}
+
+/// The format identifier comes from the same header as the total.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn the_format_id_is_read_from_a_header_whose_checksum_verifies() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let second = make_packet(1, 46, 0x42, &[2; 23]);
+    first[7] = 0x43;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(matches!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x42,
+            ..
+        }
+    ));
+}
+
+/// With no checksum that verifies, the first packet is the header.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn the_first_packet_is_the_header_when_no_checksum_verifies() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let mut second = make_packet(1, 47, 0x43, &[2; 23]);
+    first[3] ^= 1;
+    second[3] ^= 1;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(matches!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x42,
+            ..
+        }
+    ));
+}
+
+/// Only a short sequence is cut at a gap: a complete one out of order is kept whole.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn a_complete_sequence_out_of_order_is_kept_whole() {
+    let packets = [1u8, 0].map(|seq| make_packet(seq, 46, 0x42, &[seq; 23]));
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    let DynamicHdrInfoFrame::Unknown { payload, .. } = decoded.value else {
+        panic!("an unknown format");
+    };
+    assert_eq!(payload.len(), 46);
 }

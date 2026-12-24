@@ -29,39 +29,87 @@ fragments reaches `total_bytes`. Once complete, pass the raw `[u8; 31]` packets 
 
 ## Decoding
 
+Collect the packets in order, starting again at each `seq_num` 0, so that a lost packet
+drops its sequence and the next one is not mixed into it. Take `total_bytes` from a packet
+whose checksum verifies, as `decode_sequence` does.
+
 ```rust
-use cartouche::{decode, dynamic_hdr::DynamicHdrInfoFrame};
+use cartouche::decode;
+use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::frame::InfoFramePacket;
+use cartouche::warn::{DynamicHdrWarning, Warning};
 
-// Accumulate raw packets until the sequence is complete.
-let mut raw_packets: Vec<[u8; 31]> = Vec::new();
-let mut total_bytes: Option<u16> = None;
-let mut chunk_sum: u16 = 0;
+#[derive(Default)]
+struct Collector {
+    packets: Vec<[u8; 31]>,
+    total_bytes: Option<u16>,
+    chunk_sum: usize,
+}
 
-for wire_packet in incoming {
-    let decoded = decode(&wire_packet)?;
-    if let InfoFramePacket::DynamicHdrFragment(frag) = decoded.value {
-        total_bytes.get_or_insert(frag.total_bytes);
-        chunk_sum += frag.chunk_len as u16;
-        raw_packets.push(wire_packet);
-        if chunk_sum >= frag.total_bytes {
-            break;
+impl Collector {
+    /// Takes one wire packet and returns the sequence it completes, if it completes one.
+    fn push(&mut self, wire_packet: [u8; 31]) -> Option<Vec<[u8; 31]>> {
+        let decoded = decode(&wire_packet).ok()?;
+        let InfoFramePacket::DynamicHdrFragment(frag) = &decoded.value else {
+            return None;
+        };
+        if frag.seq_num == 0 {
+            *self = Self::default();
+        } else if usize::from(frag.seq_num) != self.packets.len() {
+            // A packet is missing: wait for the next sequence.
+            *self = Self::default();
+            return None;
         }
+        let garbled = decoded.iter_warnings().any(|w| {
+            matches!(w, Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { .. }))
+        });
+        if !garbled {
+            self.total_bytes.get_or_insert(frag.total_bytes);
+        }
+        self.chunk_sum += usize::from(frag.chunk_len);
+        self.packets.push(wire_packet);
+        let complete = self.chunk_sum >= usize::from(self.total_bytes?);
+        complete.then(|| core::mem::take(self).packets)
     }
 }
 
-// Assemble the full frame.
-let frame = DynamicHdrInfoFrame::decode_sequence(&raw_packets)?;
-match frame.value {
-    DynamicHdrInfoFrame::Hdr10Plus(meta) => { /* ... */ }
-    DynamicHdrInfoFrame::SlHdr(meta)     => { /* ... */ }
-    DynamicHdrInfoFrame::Unknown { format_id, .. } => { /* ... */ }
+/// Feed each received packet to this; it returns a frame when one is complete.
+fn receive(collector: &mut Collector, wire_packet: [u8; 31]) -> Option<DynamicHdrInfoFrame> {
+    let packets = collector.push(wire_packet)?;
+    Some(DynamicHdrInfoFrame::decode_sequence(&packets).ok()?.value)
 }
 ```
 
+### Errors
+
+`decode_sequence` returns no frame for:
+
+| Error | Cause |
+|-------|-------|
+| `EmptySequence` | No packets. |
+| `Truncated { claimed }` | A packet's length byte is over 27. |
+| `PayloadTooLong` | The chunks add up to more than 2200 bytes. |
+| `IncompleteSequence { expected, received }` | The chunks add up to less than `total_bytes`: a packet is missing or short, or the header `total_bytes` was read from is wrong. |
+| `MalformedPayload` | The HDR10+ or SL-HDR payload is too short or inconsistent to parse. |
+
+An error carries none of the warnings gathered before it. Decoding the packets one by one
+shows which checksums fail; compare their `seq_num`, `total_bytes` and `format_id` to find a
+missing or inconsistent one.
+
+### Length that does not match
+
+`decode_sequence` refuses a sequence whose chunks add up to less than `total_bytes`, and
+keeps every byte of one that carries more. Both are choices, with no receiver
+implementation surveyed, so `decode_sequence_with` takes `SequenceOptions` to change them:
+
+| Field    | Default  | Other |
+|----------|----------|-------|
+| `short`  | `Refuse` | `Accept`: decode the packets up to the first one out of place, with `BytesShortOfTotal`. |
+| `excess` | `Keep`   | `Discard`: drop bytes beyond `total_bytes`, with `BytesBeyondTotal`. |
+
 ## Encoding
 
-```rust
+```rust,ignore
 use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
 use cartouche::encode::IntoPackets;
 
@@ -257,15 +305,20 @@ Warnings from fragment decoding and sequence assembly are returned on the
 (from HDR10+ or SL-HDR payload parsing) are forwarded; further warnings are silently
 dropped.
 
+The sequence's `format_id` and `total_bytes` are those of the first packet whose checksum
+verifies, or of the first packet if none does.
+
 | Variant                        | Meaning                                                                                  |
 |--------------------------------|------------------------------------------------------------------------------------------|
 | `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
 | `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
+| `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; by default all are given to the format's decoder, and only `Unknown` (with `alloc`) keeps the extra bytes. |
+| `BytesShortOfTotal { expected, received }` | The chunks add up to less than `total_bytes`, and the options accepted it. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
 | `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
-| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
-| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
+| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the sequence's. |
+| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the sequence's.   |
 
 A value that cannot be written is not a warning: `into_packets` returns `EncodeError` and no
 packets. `FieldOutOfRange { field }` means a value wider than its bit field, a count that
@@ -277,7 +330,7 @@ holds a non-default entry past its count, which would not be written.
 
 Each 31-byte Dynamic HDR packet has the following structure:
 
-```
+```text
 Byte  0:     type_code = 0x20
 Byte  1:     version   = 0x01
 Byte  2:     length    = 4 + chunk_len  (chunk_len ≤ 23; length > 27 is a DecodeError)
