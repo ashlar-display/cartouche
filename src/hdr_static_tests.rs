@@ -436,3 +436,21 @@ fn with_primaries(display_primaries: [[u16; 2]; 3]) -> StaticMetadataType1 {
         ..md
     }
 }
+
+/// An unknown descriptor whose length stops short of PB2 still has PB1 and PB2 read, so
+/// neither is warned of as dropped.
+#[test]
+fn a_short_unknown_descriptor_does_not_warn_of_what_is_read() {
+    for length in [0, 1] {
+        let mut packet = [0u8; 31];
+        packet[2] = length;
+        packet[4] = 2;
+        packet[5] = 1;
+        let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+        assert!(
+            !decoded
+                .iter_warnings()
+                .any(|w| matches!(w, crate::warn::HdrStaticWarning::ReservedBitsSet { .. }))
+        );
+    }
+}

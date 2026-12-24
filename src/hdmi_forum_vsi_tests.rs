@@ -252,3 +252,13 @@ fn hdmi_forum_vsi_round_trip() {
     let back: HdmiForumVsi = serde_json::from_str(&json).unwrap();
     assert_eq!(vsi, back);
 }
+
+/// A length short of PB5 is no padding, not a padding that wrapped.
+#[test]
+fn a_2d_frame_shorter_than_pb5_has_no_padding() {
+    for length in 0..5 {
+        let frame = decoded(&sent(length, &[0x02])).value;
+        assert_eq!(frame.padding, 0);
+        assert_eq!(encoded(frame), sent(5, &[0x02]));
+    }
+}

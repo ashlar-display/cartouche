@@ -412,3 +412,27 @@ fn the_widest_level_shift_is_written() {
         15
     );
 }
+
+#[test]
+fn a_length_of_27_is_accepted() {
+    let mut packet = [0u8; 31];
+    packet[2] = 27;
+    assert!(AudioInfoFrame::decode(&packet).is_ok());
+}
+
+#[test]
+fn each_reserved_bit_of_pb2_and_pb3_is_warned_of() {
+    for byte in [5u8, 6] {
+        for bit in 5..8 {
+            let mut packet = [0u8; 31];
+            packet[usize::from(byte)] = 1 << bit;
+            let decoded = AudioInfoFrame::decode(&packet).unwrap();
+            assert!(
+                decoded
+                    .iter_warnings()
+                    .any(|w| *w == AudioWarning::ReservedFieldNonZero { byte, bit }),
+                "{byte} {bit}"
+            );
+        }
+    }
+}
