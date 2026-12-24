@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SlHdrBody` and `SlHdrExtension` are exported.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
 - `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
+- An SL-HDR message of an unknown payload mode is read up to its payload only: it has no
+  extension, `DataNotRetained` says the rest was not read, and `encode` refuses it. 0.4.0
+  read the extension out of the unknown payload.
 - `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
   `None` means uniform sampling.
 - `IntoPackets::into_packets` returns `Result`: a value that cannot be written is the new

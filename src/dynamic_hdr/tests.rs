@@ -414,8 +414,13 @@ fn slhdr_unknown_payload_mode_warning() {
     let body = meta.body.as_ref().unwrap();
     assert!(matches!(body.payload, SlHdrPayload::Unknown(7)));
 
-    // Encoding must not panic and must round-trip the struct.
-    slhdr_round_trips(&meta);
+    assert!(warnings.contains(&DynamicHdrWarning::DataNotRetained { field: "payload" }));
+    assert_eq!(
+        meta.encode(&mut [0; MAX_METADATA_LEN]),
+        Err(EncodeError::FieldOutOfRange {
+            field: "sl_hdr_payload_mode"
+        })
+    );
 }
 
 #[test]
@@ -1129,4 +1134,22 @@ fn a_header_that_is_not_slhdrs_is_warned() {
             [DynamicHdrWarning::UnexpectedHeader { field, found }]
         );
     }
+}
+
+/// Where an unknown payload ends cannot be told: nothing after it is read as anything.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn nothing_is_read_from_an_unknown_payload() {
+    let (mut bytes, meta) = make_slhdr_full_body_payload();
+    // The body's flags: the extension flag set, and payload mode 2.
+    bytes[6] = bytes[6] & 0b1111_0000 | 0b1010;
+    let decoded = SlHdrMetadata::decode(&bytes, &mut |_| {}).unwrap();
+    let body = decoded.body.unwrap();
+    assert_eq!(body.payload, SlHdrPayload::Unknown(2));
+    assert_eq!(body.gamut_mapping, None);
+    assert_eq!(body.extension, None);
+    assert_eq!(
+        body.k_coefficient_values,
+        meta.body.unwrap().k_coefficient_values
+    );
 }

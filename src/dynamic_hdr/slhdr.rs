@@ -166,10 +166,9 @@ pub enum SlHdrPayload {
     Mode0(SlHdrMode0),
     /// `sl_hdr_payload_mode == 1`: luminance/colour mapping tables.
     Mode1(SlHdrMode1),
-    /// Any other `sl_hdr_payload_mode` value; the raw mode byte is preserved.
-    ///
-    /// Encoding this variant is lossy: only the `sl_hdr_payload_mode` field is
-    /// written; the payload body bytes are not retained and cannot be re-emitted.
+    /// Any other `sl_hdr_payload_mode` value, as read. Its payload's length is unknown, so
+    /// nothing from there on is read: the body has no gamut mapping block and no
+    /// extension. `encode` refuses it.
     Unknown(u8),
 }
 
@@ -443,19 +442,26 @@ impl SlHdrMetadata {
             }
         };
 
-        let gamut_mapping = if slhdr_gamut::has_gamut_mapping(
-            target_picture_info.as_ref().map(|info| info.primaries),
-            src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
-            options,
-            push_warning,
-        ) {
+        // Where an unknown payload ends cannot be told, so what follows it cannot be found.
+        let known = !matches!(payload, SlHdrPayload::Unknown(_));
+        if !known {
+            push_warning(DynamicHdrWarning::DataNotRetained { field: "payload" });
+        }
+
+        let gamut_mapping = if known
+            && slhdr_gamut::has_gamut_mapping(
+                target_picture_info.as_ref().map(|info| info.primaries),
+                src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
+                options,
+                push_warning,
+            ) {
             Some(slhdr_gamut::decode(r, push_warning)?)
         } else {
             None
         };
 
         #[cfg(any(feature = "alloc", feature = "std"))]
-        let extension = if sl_hdr_extension_present_flag {
+        let extension = if known && sl_hdr_extension_present_flag {
             let extension_6bits = r.read_u8(6)?;
             let length = r.read_u16(10)? as usize;
             let mut data = alloc::vec::Vec::with_capacity(length);
@@ -472,7 +478,7 @@ impl SlHdrMetadata {
         // In bare no_std builds extension data is consumed and discarded; it is
         // optional and cannot be retained without heap allocation.
         #[cfg(not(any(feature = "alloc", feature = "std")))]
-        if sl_hdr_extension_present_flag {
+        if known && sl_hdr_extension_present_flag {
             let _ext_6bits = r.read_u8(6)?;
             let length = r.read_u16(10)? as usize;
             for _ in 0..length {
@@ -662,10 +668,8 @@ impl SlHdrMetadata {
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
-        // The two defined modes have their own variants.
-        if let SlHdrPayload::Unknown(PAYLOAD_MODE_TONE_MAPPING | PAYLOAD_MODE_LUMINANCE_MAPPING) =
-            body.payload
-        {
+        // An unknown payload was not read, so there is nothing to write for it.
+        if let SlHdrPayload::Unknown(_) = body.payload {
             w.reject("sl_hdr_payload_mode");
         }
         w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
@@ -704,7 +708,7 @@ impl SlHdrMetadata {
         match &body.payload {
             SlHdrPayload::Mode0(m) => Self::encode_mode0(w, m),
             SlHdrPayload::Mode1(m) => Self::encode_mode1(w, m),
-            SlHdrPayload::Unknown(_) => {} // no bits to write for unknown mode — encode is lossy
+            SlHdrPayload::Unknown(_) => {}
         }
 
         let enabled = slhdr_gamut::has_gamut_mapping(

@@ -160,7 +160,7 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 |-----------------|-----------------------|------------------------------------------|
 | `Mode0(..)`     | 0                     | Tone-mapping tables; see `SlHdrMode0`    |
 | `Mode1(..)`     | 1                     | Luminance/colour mapping; see `SlHdrMode1` |
-| `Unknown(u8)`   | any other             | Raw mode byte preserved; encode is lossy |
+| `Unknown(u8)`   | any other             | The mode as read. Nothing after the coefficients is read, and `encode` refuses it |
 
 ### `SlHdrMode0`
 

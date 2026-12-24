@@ -169,7 +169,8 @@ pub enum DynamicHdrWarning {
     /// An SL-HDR message did not say the mastering display's gamut, and the caller did not
     /// either: it was taken as wider than BT.709, so a gamut mapping block was read.
     MasteringGamutAssumed,
-    /// Data was decoded past but not kept, because this build has no `alloc` to hold it.
+    /// Data was not kept: this build has no `alloc` to hold it, or it follows something
+    /// whose length is unknown.
     DataNotRetained {
         /// Name of the field.
         field: &'static str,
