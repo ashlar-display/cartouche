@@ -211,6 +211,26 @@ In `SlHdrGamutParams` a `None` field is one the message leaves out, which the mo
 decides; `encode` refuses a field that is there when its mode says it is not, or missing when
 it says it is.
 
+## The HDR10+ Vendor-Specific InfoFrame
+
+HDR10+ has a second form on the wire: a Vendor-Specific InfoFrame (type 0x81, OUI bytes
+`8B 84 90`, version 1, length 27) with a cut of the metadata.
+`cartouche::hdr10plus_vsif::Hdr10PlusVsif` reads and writes it, and `decode` returns it.
+Its fields hold the values as sent; making one from `Hdr10PlusMetadata` is the caller's.
+
+| Byte | Content |
+|------|---------|
+| PB4 | [7:6] `application_version`, [5:1] `targeted_max_luminance` (steps of 32 cd/m²) |
+| PB5 | `average_maxrgb` (steps of 16 cd/m²) |
+| PB6–PB14 | `distribution` (steps of 16 cd/m²; in version 1 the third is sent as it is) |
+| PB15 | [7:4] `anchor_count`, [3:0] `knee_point_x` bits 9–6 |
+| PB16 | [7:2] `knee_point_x` bits 5–0, [1:0] `knee_point_y` bits 9–8 |
+| PB17 | `knee_point_y` bits 7–0 |
+| PB18–PB26 | `anchors` |
+| PB27 | [7] `graphics_overlay`, [6] `no_delay` |
+
+The knee point and anchors have two bits fewer than the metadata's.
+
 ## Warnings
 
 | Warning | When |

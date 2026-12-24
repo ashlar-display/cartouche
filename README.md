@@ -15,7 +15,7 @@
 Encoding and decoding for HDMI InfoFrames.
 
 cartouche encodes and decodes HDMI InfoFrames: AVI, Audio, HDR Static Metadata, Source
-Product Description, and the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames. It also
+Product Description, and the HDMI 1.4, HDMI Forum and HDR10+ Vendor-Specific InfoFrames. It also
 reads and writes the other data island packets that describe or control the stream: General
 Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, and gamut metadata; and HDR10+ and
 SL-HDR dynamic metadata as bytes, without the packet that carries them. It is a pure encoding/decoding library with no I/O and no allocation
@@ -101,6 +101,7 @@ match decode(&packet)?.value {
     InfoFramePacket::Spd(f)          => { /* f: SpdInfoFrame */ }
     InfoFramePacket::HdmiVsi(f)      => { /* f: HdmiVsi */ }
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
+    InfoFramePacket::Hdr10PlusVsif(f) => { /* f: Hdr10PlusVsif */ }
     InfoFramePacket::Unknown { packet }  => { /* unrecognised: packet[0] is its type */ }
     _ => { /* InfoFramePacket is #[non_exhaustive]: types added in later releases */ }
 }

@@ -313,6 +313,41 @@ pub enum SpdWarning {
     },
 }
 
+/// Warnings produced while decoding or encoding an HDR10+ Vendor-Specific InfoFrame.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Hdr10PlusVsifWarning {
+    /// The packet checksum did not verify.
+    ChecksumMismatch {
+        /// The checksum value that would have verified correctly.
+        expected: u8,
+        /// The checksum value found in the packet.
+        found: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// A value is outside its range. It is kept as read.
+    ValueOutOfRange {
+        /// Name of the field.
+        field: &'static str,
+        /// The value found.
+        value: u8,
+    },
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits that were set.
+        bits: u8,
+    },
+}
+
 /// Warnings produced while decoding or encoding an HDMI 1.4 Vendor-Specific InfoFrame.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +409,8 @@ pub enum Warning {
     HdmiForumVsi(HdmiForumVsiWarning),
     /// A warning from decoding an HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsiWarning),
+    /// A warning from decoding an HDR10+ Vendor-Specific InfoFrame.
+    Hdr10PlusVsif(Hdr10PlusVsifWarning),
     /// A warning from decoding a General Control Packet.
     GeneralControl(GeneralControlWarning),
     /// A warning from decoding an Audio Clock Regeneration packet.

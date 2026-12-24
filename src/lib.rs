@@ -52,6 +52,9 @@ pub mod dynamic_hdr;
 pub mod hdmi_forum_vsi;
 /// The [`HdmiVsi`](hdmi_vsi::HdmiVsi) type: the HDMI 1.4 Vendor-Specific InfoFrame.
 pub mod hdmi_vsi;
+/// The [`Hdr10PlusVsif`](hdr10plus_vsif::Hdr10PlusVsif) type: the HDR10+ Vendor-Specific
+/// InfoFrame.
+pub mod hdr10plus_vsif;
 /// The [`HdrStaticInfoFrame`](hdr_static::HdrStaticInfoFrame) type.
 pub mod hdr_static;
 

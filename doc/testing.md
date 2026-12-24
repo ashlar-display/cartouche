@@ -117,8 +117,8 @@ values.
 
 The test suite reflects that balance:
 
-- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD and
-  HDMI 1.4 Vendor-Specific InfoFrames, another version or a length too short for the
+- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD, HDMI
+  1.4 and HDR10+ Vendor-Specific InfoFrames, another version or a length too short for the
   content; everything else returns a frame with warnings attached. Dynamic metadata is also
   refused when it does not parse.
 - Round-trip tests cover every field variant to confirm that no information is lost or

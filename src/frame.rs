@@ -6,6 +6,7 @@ use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdmi_vsi::HdmiVsi;
 use crate::hdr_static::HdrStaticInfoFrame;
+use crate::hdr10plus_vsif::Hdr10PlusVsif;
 use crate::spd::SpdInfoFrame;
 use crate::warn::Warning;
 
@@ -33,6 +34,8 @@ pub enum InfoFrame {
     HdmiForumVsi(HdmiForumVsi),
     /// An HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsi),
+    /// An HDR10+ Vendor-Specific InfoFrame.
+    Hdr10PlusVsif(Hdr10PlusVsif),
     /// A packet that is not recognised.
     ///
     /// It is sent as it is: nothing is recomputed, so a checksum in it is the caller's.
@@ -70,6 +73,8 @@ pub enum InfoFramePacket {
     HdmiForumVsi(HdmiForumVsi),
     /// A decoded HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsi),
+    /// An HDR10+ Vendor-Specific InfoFrame.
+    Hdr10PlusVsif(Hdr10PlusVsif),
     /// Dolby Vision's Vendor-Specific InfoFrame, which has the HDMI OUI and a length of 24.
     /// Its content is not read; [`InfoFrame::Unknown`] sends it again unchanged.
     /// [`HdmiVsi::decode`] reads the video format it also carries.
@@ -110,6 +115,9 @@ impl IntoPackets for InfoFrame {
                 f.into_packets()?.wrap(InfoFrameIter, Warning::HdmiForumVsi)
             }
             InfoFrame::HdmiVsi(f) => f.into_packets()?.wrap(InfoFrameIter, Warning::HdmiVsi),
+            InfoFrame::Hdr10PlusVsif(f) => f
+                .into_packets()?
+                .wrap(InfoFrameIter, Warning::Hdr10PlusVsif),
             InfoFrame::Unknown { packet } => {
                 Decoded::new(InfoFrameIter(SinglePacketIter::new(packet)))
             }

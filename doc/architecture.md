@@ -26,8 +26,8 @@ InfoFrames from a configuration and validates frames against it with the same ru
 
 cartouche covers:
 
-- the AVI, Audio, HDR Static Metadata, Source Product Description, HDMI 1.4 and HDMI Forum
-  Vendor-Specific InfoFrames,
+- the AVI, Audio, HDR Static Metadata, Source Product Description, HDMI 1.4, HDMI Forum and
+  HDR10+ Vendor-Specific InfoFrames,
 - the other data island packets ([data-island.md](data-island.md)),
 - HDR10+ and SL-HDR dynamic metadata as bytes ([dynamic-hdr.md](dynamic-hdr.md)),
 - encoding every type to its wire packet representation,
@@ -171,6 +171,7 @@ pub enum InfoFrame {
     Spd(SpdInfoFrame),
     HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
+    Hdr10PlusVsif(Hdr10PlusVsif),
     Unknown { packet: [u8; 31] },
 }
 ```
@@ -198,6 +199,7 @@ pub enum InfoFramePacket {
     AmdFreeSync { packet: [u8; 31] },
     HdmiVsi(HdmiVsi),
     HdmiForumVsi(HdmiForumVsi),
+    Hdr10PlusVsif(Hdr10PlusVsif),
     DolbyVisionVsif { packet: [u8; 31] },
     Unknown { packet: [u8; 31] },
 }
@@ -244,8 +246,8 @@ input buffer is always exactly `[u8; 31]`, truncation is not a buffer-overrun ch
 it is a validity check on the `length` field itself: if `length > 27` (the maximum
 payload capacity of a 31-byte packet) the packet cannot be decoded. For a single packet
 this is the one hard error, `DecodeError::Truncated { claimed: u8 }`, and all other
-anomalies are warnings; an SPD or HDMI 1.4 Vendor-Specific InfoFrame of another version, or
-too short for its content, is also an error. Dynamic metadata that does
+anomalies are warnings; an SPD, HDMI 1.4 or HDR10+ Vendor-Specific InfoFrame of another
+version, or too short for its content, is also an error. Dynamic metadata that does
 not parse is `DecodeError::MalformedPayload`.
 
 ### Warning types
@@ -273,6 +275,7 @@ pub enum Warning {
     Audio(AudioWarning),
     HdrStatic(HdrStaticWarning),
     HdmiForumVsi(HdmiForumVsiWarning),
+    Hdr10PlusVsif(Hdr10PlusVsifWarning),
 }
 ```
 
