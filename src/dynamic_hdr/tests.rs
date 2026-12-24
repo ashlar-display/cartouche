@@ -1,8 +1,8 @@
 use super::*;
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::hdr10plus::{
-    ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, Hdr10PlusWindow, Hdr10PlusWindows,
-    KneePoint, ToneMapping,
+    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusWindow,
+    Hdr10PlusWindows, KneePoint, ToneMapping,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::slhdr::SlHdrExtension;
@@ -586,8 +586,9 @@ fn make_full_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) {
 
     let expected = Hdr10PlusMetadata {
         application_identifier: 0x02,
-        application_mode: 0x01,
-        scene_frame_switching_flag: true,
+        application_mode: ApplicationMode::FrameBased {
+            scene_frame_switching_flag: true,
+        },
         targeted_system_display_maximum_luminance: 2000,
         targeted_system_display_actual_peak_luminance: Some(ActualPeakLuminance {
             num_rows: 2,
@@ -693,8 +694,7 @@ fn make_minimal_hdr10plus_payload() -> (alloc::vec::Vec<u8>, Hdr10PlusMetadata) 
 
     let expected = Hdr10PlusMetadata {
         application_identifier: 0x01,
-        application_mode: 0x00,
-        scene_frame_switching_flag: false,
+        application_mode: ApplicationMode::SceneBased,
         targeted_system_display_maximum_luminance: 1000,
         targeted_system_display_actual_peak_luminance: None,
         windows: Hdr10PlusWindows {
@@ -960,7 +960,6 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
         sl_hdr_spec_minor_version_idc: 0,
         body: Some(SlHdrBody {
             sl_hdr_persistence_flag: true,
-            sl_hdr_payload_mode: 0,
             original_picture_info: Some(SlHdrPictureInfo {
                 primaries: 1,
                 max_luminance: 1000,
@@ -1221,7 +1220,6 @@ fn slhdr_mode0_decode() {
     let payload = make_slhdr_mode0_payload();
     let meta = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
     let body = meta.body.as_ref().unwrap();
-    assert_eq!(body.sl_hdr_payload_mode, 0);
     match &body.payload {
         SlHdrPayload::Mode0(m) => {
             assert_eq!(m.tone_mapping_input_signal_black_level_offset, 10);
@@ -1313,13 +1311,12 @@ fn slhdr_mode1_alt_sampling_round_trip() {
     let body = original.body.as_ref().unwrap();
     match &body.payload {
         SlHdrPayload::Mode1(m) => {
-            assert!(m.lm_uniform_sampling_flag);
+            assert!(m.luminance_mapping.x.is_none());
             assert_eq!(m.luminance_mapping.count, 2);
             assert_eq!(m.luminance_mapping.y[0], 100);
             assert_eq!(m.luminance_mapping.y[1], 200);
-            assert!(!m.cc_uniform_sampling_flag);
             assert_eq!(m.colour_correction.count, 1);
-            assert_eq!(m.colour_correction.x[0], 300);
+            assert_eq!(m.colour_correction.x.unwrap()[0], 300);
             assert_eq!(m.colour_correction.y[0], 400);
         }
         other => panic!("expected Mode1, got {other:?}"),
@@ -1456,8 +1453,9 @@ fn hdr10plus_max_size_encode_no_panic() {
 
     let meta = Hdr10PlusMetadata {
         application_identifier: 4,
-        application_mode: 1,
-        scene_frame_switching_flag: true,
+        application_mode: ApplicationMode::FrameBased {
+            scene_frame_switching_flag: true,
+        },
         targeted_system_display_maximum_luminance: 0x07FF_FFFF,
         targeted_system_display_actual_peak_luminance: Some(make_apl()),
         windows: Hdr10PlusWindows {
@@ -1484,7 +1482,7 @@ fn slhdr_max_size_encode_no_panic() {
     // 127-entry mode-1 tables, both non-uniform (x + y per entry).
     let make_table = || SlHdrTable127 {
         count: 127,
-        x: [0xFFFF; 127],
+        x: Some([0xFFFF; 127]),
         y: [0xFFFF; 127],
     };
 
@@ -1511,14 +1509,11 @@ fn slhdr_max_size_encode_no_panic() {
             extension_6bits: 0x3F,
             data: alloc::vec![0xAB; 1023],
         }),
-        sl_hdr_payload_mode: 1,
         matrix_coefficient_values: [0xFFFF; 4],
         chroma_to_luma_injection: [0xFFFF; 2],
         k_coefficient_values: [0xFF; 3],
         payload: SlHdrPayload::Mode1(SlHdrMode1 {
-            lm_uniform_sampling_flag: false,
             luminance_mapping: make_table(),
-            cc_uniform_sampling_flag: false,
             colour_correction: make_table(),
         }),
     };
@@ -1577,9 +1572,9 @@ mod serde_tests {
             count: 3,
             ..SlHdrTable127::default()
         };
-        table.x[0] = 100;
-        table.x[1] = 200;
-        table.x[2] = 300;
+        let mut x = [0u16; 127];
+        x[..3].copy_from_slice(&[100, 200, 300]);
+        table.x = Some(x);
         table.y[0] = 10;
         table.y[1] = 20;
         table.y[2] = 30;
@@ -1587,7 +1582,7 @@ mod serde_tests {
         let json = serde_json::to_string(&table).unwrap();
         let back: SlHdrTable127 = serde_json::from_str(&json).unwrap();
         assert_eq!(back.count, 3);
-        assert_eq!(back.x[..3], [100, 200, 300]);
+        assert_eq!(back.x.unwrap()[..3], [100, 200, 300]);
         assert_eq!(back.y[..3], [10, 20, 30]);
     }
 

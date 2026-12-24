@@ -13,11 +13,8 @@ use crate::warn::DynamicHdrWarning;
 pub struct Hdr10PlusMetadata {
     /// Application-specific identifier (8 bits).
     pub application_identifier: u8,
-    /// Application mode: 0 = scene-based, 1 = frame-based (8 bits).
-    pub application_mode: u8,
-    /// Scene/frame switching flag — present only when `application_mode == 1`
-    /// (1 bit).
-    pub scene_frame_switching_flag: bool,
+    /// Application mode (8 bits), with the data only one mode carries.
+    pub application_mode: ApplicationMode,
     /// Maximum luminance of the targeted system display, in cd/m² (27 bits).
     pub targeted_system_display_maximum_luminance: u32,
     /// Targeted system display actual peak luminance table. `Some` when
@@ -31,6 +28,26 @@ pub struct Hdr10PlusMetadata {
     /// Colour saturation weight (6 bits). `Some` when
     /// `color_saturation_mapping_flag` is set.
     pub color_saturation_weight: Option<u8>,
+}
+
+/// `application_mode` of a scene-based stream.
+const APPLICATION_MODE_SCENE_BASED: u8 = 0;
+/// `application_mode` of a frame-based stream, which `scene_frame_switching_flag` follows.
+const APPLICATION_MODE_FRAME_BASED: u8 = 1;
+
+/// The application mode and what follows from it.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplicationMode {
+    /// Scene-based (`application_mode` 0).
+    SceneBased,
+    /// Frame-based (`application_mode` 1).
+    FrameBased {
+        /// `scene_frame_switching_flag` (1 bit).
+        scene_frame_switching_flag: bool,
+    },
+    /// Any other `application_mode` value.
+    Other(u8),
 }
 
 /// Up to three tone-mapping windows.
@@ -161,19 +178,18 @@ impl Hdr10PlusMetadata {
         let mut r = BitReader::new(payload);
 
         let application_identifier = r.read_u8(8)?;
-        let application_mode = r.read_u8(8)?;
-
-        if application_mode > 1 {
-            push_warning(DynamicHdrWarning::UnknownEnumValue {
-                field: "application_mode",
-                raw: application_mode,
-            });
-        }
-
-        let scene_frame_switching_flag = if application_mode == 1 {
-            r.read_bool()?
-        } else {
-            false
+        let application_mode = match r.read_u8(8)? {
+            APPLICATION_MODE_SCENE_BASED => ApplicationMode::SceneBased,
+            APPLICATION_MODE_FRAME_BASED => ApplicationMode::FrameBased {
+                scene_frame_switching_flag: r.read_bool()?,
+            },
+            raw => {
+                push_warning(DynamicHdrWarning::UnknownEnumValue {
+                    field: "application_mode",
+                    raw,
+                });
+                ApplicationMode::Other(raw)
+            }
         };
 
         // Two reserved bits following application_mode (and optional switching flag).
@@ -253,7 +269,6 @@ impl Hdr10PlusMetadata {
         Ok(Hdr10PlusMetadata {
             application_identifier,
             application_mode,
-            scene_frame_switching_flag,
             targeted_system_display_maximum_luminance,
             targeted_system_display_actual_peak_luminance,
             windows,
@@ -287,9 +302,15 @@ impl Hdr10PlusMetadata {
         let mut w = BitWriter::new();
 
         w.write_u8(self.application_identifier, 8);
-        w.write_u8(self.application_mode, 8);
-        if self.application_mode == 1 {
-            w.write_bool(self.scene_frame_switching_flag);
+        match self.application_mode {
+            ApplicationMode::SceneBased => w.write_u8(APPLICATION_MODE_SCENE_BASED, 8),
+            ApplicationMode::FrameBased {
+                scene_frame_switching_flag,
+            } => {
+                w.write_u8(APPLICATION_MODE_FRAME_BASED, 8);
+                w.write_bool(scene_frame_switching_flag);
+            }
+            ApplicationMode::Other(raw) => w.write_u8(raw, 8),
         }
         w.write_u8(0, 2); // 2 reserved bits
 

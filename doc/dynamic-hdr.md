@@ -98,8 +98,7 @@ Top-level fields:
 | Field                                                    | Bits | Notes                                              |
 |----------------------------------------------------------|------|----------------------------------------------------|
 | `application_identifier`                                 | 8    |                                                    |
-| `application_mode`                                       | 8    | 0 = scene-based, 1 = frame-based; others warn      |
-| `scene_frame_switching_flag`                             | 1    | Present in bitstream only when `application_mode == 1` |
+| `application_mode`                                       | 8    | `ApplicationMode`: 0 = `SceneBased`; 1 = `FrameBased`, which carries the 1-bit `scene_frame_switching_flag`; others warn and decode as `Other` |
 | `targeted_system_display_maximum_luminance`              | 27   | cd/m²                                              |
 | `targeted_system_display_actual_peak_luminance`          | —    | `Some` when its flag bit is set; see `ActualPeakLuminance` |
 | `windows`                                                | —    | 1–3 windows; see `Hdr10PlusWindows`                |
@@ -184,7 +183,6 @@ Top-level fields:
 | Field                        | Bits | Notes                                                     |
 |------------------------------|------|-----------------------------------------------------------|
 | `sl_hdr_persistence_flag`    | 1    |                                                           |
-| `sl_hdr_payload_mode`        | 3    | 0 = tone-mapping, 1 = luminance/colour mapping; others warn |
 | `original_picture_info`      | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `target_picture_info`        | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `src_mdcv_info`              | —    | `None` when not present; see `SlHdrMdcvInfo`              |
@@ -239,9 +237,7 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 
 | Field                       | Bits | Notes                                                         |
 |-----------------------------|------|---------------------------------------------------------------|
-| `lm_uniform_sampling_flag`  | 1    | When `true`, `luminance_mapping.x` is absent from the bitstream and holds zeros |
 | `luminance_mapping`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
-| `cc_uniform_sampling_flag`  | 1    | When `true`, `colour_correction.x` is absent from the bitstream and holds zeros |
 | `colour_correction`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
 
 ### `SlHdrTable15` / `SlHdrTable127`
@@ -249,6 +245,9 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 Both tables use a `count` field (4 bits for `SlHdrTable15`, 7 bits for `SlHdrTable127`)
 and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries are
 `u8`; `SlHdrTable127` entries are `u16`.
+
+`SlHdrTable127::x` is `None` when the table is sampled uniformly: its
+`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` bit is set and no X values are sent.
 
 ## Warnings
 

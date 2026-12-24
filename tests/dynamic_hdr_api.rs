@@ -2,8 +2,8 @@
 #![cfg(any(feature = "alloc", feature = "std"))]
 
 use cartouche::dynamic_hdr::{
-    BezierAnchors, DynamicHdrInfoFrame, Hdr10PlusMetadata, Hdr10PlusWindow, Hdr10PlusWindows,
-    KneePoint, ToneMapping,
+    ApplicationMode, BezierAnchors, DynamicHdrInfoFrame, Hdr10PlusMetadata, Hdr10PlusWindow,
+    Hdr10PlusWindows, KneePoint, ToneMapping,
 };
 use cartouche::encode::IntoPackets;
 
@@ -27,8 +27,7 @@ fn hdr10plus_with_tone_mapping_can_be_built() {
     };
     round_trip(DynamicHdrInfoFrame::Hdr10Plus(Hdr10PlusMetadata {
         application_identifier: 4,
-        application_mode: 0,
-        scene_frame_switching_flag: false,
+        application_mode: ApplicationMode::SceneBased,
         targeted_system_display_maximum_luminance: 1000,
         targeted_system_display_actual_peak_luminance: None,
         windows: Hdr10PlusWindows {

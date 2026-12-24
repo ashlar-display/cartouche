@@ -1,7 +1,7 @@
 use crate::decoded::Decoded;
 pub use crate::dynamic_hdr::hdr10plus::{
-    ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata, Hdr10PlusWindow,
-    Hdr10PlusWindows, KneePoint, ToneMapping,
+    ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
+    Hdr10PlusWindow, Hdr10PlusWindows, KneePoint, ToneMapping,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use crate::dynamic_hdr::slhdr::SlHdrExtension;

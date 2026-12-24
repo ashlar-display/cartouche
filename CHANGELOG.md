@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
   removed: the flag written is whether the matching `Option` is `Some`.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
+- `Hdr10PlusMetadata::application_mode` is an `ApplicationMode`, which holds
+  `scene_frame_switching_flag` for the frame-based mode; the separate flag field is removed.
+- `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
+- `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
+  `None` means uniform sampling.
 - With the `serde` feature, Dynamic HDR metadata serialized by 0.4.0 does not deserialize:
   a type that lost a field refuses unknown fields, so that nothing is dropped unnoticed.
 
@@ -29,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.
 - SL-HDR encoding did the same when the cancel flag and the presence of the parameter
-  block disagreed.
+  block disagreed, the payload mode and the payload, the switching flag and the application
+  mode, or a uniform sampling flag and the table's X values.
 
 ### Internal
 
