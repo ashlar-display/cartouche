@@ -1595,6 +1595,12 @@ mod serde_tests {
 
     #[test]
     fn slhdr_table127_that_would_lose_data_does_not_serialize() {
+        let full = SlHdrTable127 {
+            count: 127,
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&full).is_ok());
+
         let mut too_many = SlHdrTable127 {
             count: 200,
             ..Default::default()
@@ -2237,4 +2243,21 @@ fn hdr10plus_oversized_peak_luminance_columns_are_malformed() {
         Hdr10PlusMetadata::decode(&buf[..len], &mut |_| {}),
         Err(DecodeError::MalformedPayload)
     ));
+}
+
+/// The largest tables are still accepted.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_full_size_peak_luminance_table_round_trips() {
+    use crate::encode::IntoPackets;
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    meta.mastering_display_actual_peak_luminance = Some(ActualPeakLuminance {
+        num_rows: 25,
+        num_cols: 25,
+        entries: [[1; 25]; 25],
+    });
+    let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+    let packets: alloc::vec::Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
 }
