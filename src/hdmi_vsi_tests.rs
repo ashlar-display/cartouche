@@ -225,8 +225,12 @@ fn values_that_cannot_be_written_are_refused() {
         };
         refused(value, "video_format");
     }
-    for code in [0u8, 8, 16] {
+    for code in [0u8, 8, 9, 16] {
         refused(stereo(Structure3d::Reserved(code), None), "3d_structure");
+    }
+    for code in [7u8, 8, 16] {
+        let structure = Structure3d::ReservedExtended { code, ext_data: 0 };
+        refused(stereo(structure, None), "3d_structure");
     }
     refused(
         stereo(Structure3d::SideBySideHalf { ext_data: 16 }, None),
@@ -262,8 +266,14 @@ fn values_that_cannot_be_written_are_refused() {
 #[test]
 fn the_largest_structure_code_and_extended_data_are_written() {
     assert_eq!(
-        send(stereo(Structure3d::Reserved(15), None)),
-        frame(5, &[0x40, 0xF0])
+        send(stereo(
+            Structure3d::ReservedExtended {
+                code: 15,
+                ext_data: 15
+            },
+            None
+        )),
+        frame(6, &[0x40, 0xF0, 0xF0])
     );
     assert_eq!(
         send(stereo(Structure3d::SideBySideHalf { ext_data: 15 }, None)),
@@ -316,6 +326,38 @@ fn metadata_that_would_make_dolby_visions_length_is_refused() {
         assert_eq!(
             stereo(structure, Some(metadata)).into_packets().map(|_| ()),
             Err(EncodeError::FieldOutOfRange { field: "metadata" })
+        );
+    }
+}
+
+/// A structure over 8 has extended data too, so its metadata starts after it.
+#[test]
+fn reserved_structures_over_8_have_extended_data() {
+    for code in 9..16u8 {
+        let structure = Structure3d::ReservedExtended { code, ext_data: 1 };
+        let mut metadata = Metadata3d {
+            len: 1,
+            ..Metadata3d::default()
+        };
+        metadata.bytes[0] = 0xAA;
+        let value = stereo(structure, Some(metadata));
+        let packet = frame(7, &[0x40, (code << 4) | 0x08, 0x10, 0xAA]);
+        let decoded = warnings_of(&packet);
+        assert_eq!(decoded.value, value);
+        assert!(only(
+            &decoded,
+            HdmiVsiWarning::UnknownEnumValue {
+                field: "3d_structure",
+                raw: code
+            }
+        ));
+        assert_eq!(send(value), packet);
+        assert_eq!(
+            HdmiVsi::decode(&frame(5, &[0x40, code << 4])).map(|_| ()),
+            Err(DecodeError::LengthTooShort {
+                length: 5,
+                needed: 6
+            })
         );
     }
 }

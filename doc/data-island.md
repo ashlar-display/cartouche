@@ -96,7 +96,7 @@ An InfoFrame, so `decode` takes it too. Version 1. `video_format` is PB4 bits 5�
 | `None`               | 0    | | 4 |
 | `ExtendedResolution` | 1    | `hdmi_vic` in PB5 | 5 |
 | `Stereo`             | 2    | structure in PB5 bits 4–7, metadata present in bit 3 | 5 |
-| `Stereo`, side by side (half) | 2 | and `ext_data` in PB6 bits 4–7 | 6 |
+| `Stereo`, structure 8 (side by side half) and up | 2 | and `ext_data` in PB6 bits 4–7 | 6 |
 | `Reserved`           | 3–7  | | 4 |
 
 3D metadata is every byte from after those fields to the end of the frame, carried as it is:

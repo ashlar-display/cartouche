@@ -41,7 +41,7 @@ const STRUCTURE_SHIFT: u8 = 4;
 const METADATA_PRESENT: u8 = 0x08;
 /// PB5 bits 0 to 2, which have no meaning with a 3D structure.
 const PB5_3D_RESERVED: u8 = 0x07;
-/// The 3D structure that has extended data.
+/// Side by side (half). Structures from this code up have extended data.
 const STRUCTURE_SIDE_BY_SIDE_HALF: u8 = 8;
 /// PB6 bits 4 to 7: the extended data.
 const EXT_DATA_SHIFT: u8 = 4;
@@ -72,17 +72,24 @@ pub enum Structure3d {
     LDepthGraphics,
     /// Code 6.
     TopAndBottom,
-    /// Code 8, which alone has extended data.
+    /// Code 8.
     SideBySideHalf {
         /// `3D_Ext_Data`, 4 bits: 0 to 3 are horizontal subsampling, 4 to 7 quincunx.
         ext_data: u8,
     },
-    /// A code with no meaning assigned here.
+    /// A code under 8 with no meaning assigned here: 7.
     Reserved(u8),
+    /// A code over 8 with no meaning assigned here. Like code 8 it has extended data.
+    ReservedExtended {
+        /// The structure code, 9 to 15.
+        code: u8,
+        /// `3D_Ext_Data`, 4 bits.
+        ext_data: u8,
+    },
 }
 
 impl Structure3d {
-    /// The structure a 4-bit code stands for; `ext_data` is used by code 8 only.
+    /// The structure a 4-bit code stands for; `ext_data` is used from code 8 up.
     const fn from_code(code: u8, ext_data: u8) -> Self {
         match code {
             0 => Self::FramePacking,
@@ -93,6 +100,10 @@ impl Structure3d {
             5 => Self::LDepthGraphics,
             6 => Self::TopAndBottom,
             STRUCTURE_SIDE_BY_SIDE_HALF => Self::SideBySideHalf { ext_data },
+            other if other > STRUCTURE_SIDE_BY_SIDE_HALF => Self::ReservedExtended {
+                code: other,
+                ext_data,
+            },
             other => Self::Reserved(other),
         }
     }
@@ -109,7 +120,7 @@ impl Structure3d {
             Self::LDepthGraphics => 5,
             Self::TopAndBottom => 6,
             Self::SideBySideHalf { .. } => STRUCTURE_SIDE_BY_SIDE_HALF,
-            Self::Reserved(code) => code,
+            Self::Reserved(code) | Self::ReservedExtended { code, .. } => code,
         }
     }
 }
@@ -206,7 +217,7 @@ impl HdmiVsi {
                 reserved[1].1 = pb5 & PB5_3D_RESERVED;
                 let code = pb5 >> STRUCTURE_SHIFT;
                 let mut ext_data = 0;
-                if code == STRUCTURE_SIDE_BY_SIDE_HALF {
+                if code >= STRUCTURE_SIDE_BY_SIDE_HALF {
                     content = LENGTH_TO_PB6;
                     need(content)?;
                     ext_data = packet[PB6] >> EXT_DATA_SHIFT;
@@ -275,7 +286,7 @@ impl HdmiVsi {
                 Some(("hdmi_vic", hdmi_vic))
             }
             HdmiVideoFormat::Stereo {
-                structure: Structure3d::Reserved(code),
+                structure: Structure3d::Reserved(code) | Structure3d::ReservedExtended { code, .. },
                 ..
             } => Some(("3d_structure", code)),
             HdmiVideoFormat::Reserved(format) => Some(("video_format", format)),
@@ -313,7 +324,8 @@ impl IntoPackets for HdmiVsi {
                 length = LENGTH_TO_PB5;
                 let code = structure.code();
                 let ext_data = match structure {
-                    Structure3d::SideBySideHalf { ext_data } => ext_data,
+                    Structure3d::SideBySideHalf { ext_data }
+                    | Structure3d::ReservedExtended { ext_data, .. } => ext_data,
                     _ => 0,
                 };
                 // A reserved code that has a variant of its own would not read back as
@@ -322,7 +334,7 @@ impl IntoPackets for HdmiVsi {
                     return out_of_range("3d_structure");
                 }
                 packet[PB5] = code << STRUCTURE_SHIFT;
-                if code == STRUCTURE_SIDE_BY_SIDE_HALF {
+                if code >= STRUCTURE_SIDE_BY_SIDE_HALF {
                     if ext_data > NIBBLE_MAX {
                         return out_of_range("ext_data");
                     }
