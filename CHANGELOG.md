@@ -39,10 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
   buffer and went on appending later ones. It now returns the new
   `DecodeError::PayloadTooLong`.
-- `decode_sequence` returned whatever had arrived when a packet was missing or short. It
+- `decode_sequence` returned whatever had arrived when its chunks added up to less than
+  `total_bytes`, as with a packet missing or short. It
   now returns `DecodeError::IncompleteSequence`, and warns with
   `DynamicHdrWarning::BytesBeyondTotal` when more arrived than declared.
-  `decode_sequence_with` and `SequenceOptions` change both.
+  `decode_sequence_with` and `SequenceOptions` change both. The check is of the length
+  alone: a repeated packet standing in for a missing one is only warned as out of order.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.
