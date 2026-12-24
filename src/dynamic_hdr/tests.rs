@@ -2446,3 +2446,18 @@ fn a_short_sequence_is_read_up_to_the_first_gap() {
         assert_eq!(payload.len(), kept);
     }
 }
+
+/// An all-zero slot has a checksum that verifies, and is not a header.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn an_unfilled_slot_does_not_supply_the_header() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let mut second = make_packet(1, 46, 0x42, &[2; 23]);
+    first[3] ^= 1;
+    second[3] ^= 1;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second, [0; 31]]).unwrap();
+    let DynamicHdrInfoFrame::Unknown { format_id, payload } = decoded.value else {
+        panic!("an unknown format");
+    };
+    assert_eq!((format_id, payload.len()), (0x42, 46));
+}

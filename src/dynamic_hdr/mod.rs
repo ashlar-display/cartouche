@@ -1,3 +1,4 @@
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 pub use crate::dynamic_hdr::hdr10plus::{
     ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
@@ -356,12 +357,15 @@ impl DynamicHdrInfoFrame {
             return Err(DecodeError::EmptySequence);
         }
 
-        // Read sequence-level invariants from one header: the first packet whose checksum
-        // verifies, so that one corrupted header does not decide them. The first packet if
-        // none does.
+        // Read sequence-level invariants from one header: the first packet of this type whose
+        // checksum verifies, so that one corrupted header does not decide them, nor does an
+        // unfilled slot, whose checksum verifies too. The first packet if none does.
         let header = packets
             .iter()
-            .find(|p| p.iter().fold(0u8, |sum, &b| sum.wrapping_add(b)) == 0)
+            .find(|p| {
+                p[0] == type_code::DYNAMIC_HDR
+                    && p.iter().fold(0u8, |sum, &b| sum.wrapping_add(b)) == 0
+            })
             .unwrap_or(&packets[0]);
         let format_id = header[7];
         let total_bytes = u16::from_le_bytes([header[5], header[6]]);
