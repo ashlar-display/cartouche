@@ -362,7 +362,7 @@ common case for HDR10.
 
 Carries ALLM (Auto Low Latency Mode), the deep colour indication (bits per component) and,
 for 3D video, the 3D format. The FRL rate, VRR and DSC have no field in this frame: they are
-sink capabilities in the HDMI Forum VSDB, and the link state is written over SCDC.
+sink capabilities in the HDMI Forum VSDB.
 
 ---
 

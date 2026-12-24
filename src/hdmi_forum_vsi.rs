@@ -18,7 +18,7 @@ pub(crate) const HDMI_FORUM_OUI: [u8; 3] = [0xD8, 0x5D, 0xC4];
 // drivers/media/vin/tvin/hdmirx/hdmi_rx_pktinfo.c:969-976 and TCLOpenSource/rt2851a f6d78b4e
 // .../hdmirx/hdmi_info_packet.c:1408-1410. The 3D flags, also read by v4l-utils d2e89246
 // utils/edid-decode/parse-if.cpp:174-233.
-/// The header version every one of them writes.
+/// The header version the senders write; `Xilinx` leaves it to its caller.
 const HEADER_VERSION: u8 = 1;
 /// The version byte, PB4, that every one of them writes after the OUI.
 const DATA_VERSION: u8 = 1;
