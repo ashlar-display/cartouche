@@ -22,6 +22,7 @@ pub const SLHDR_MESSAGE_IDC: u8 = 0;
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrMetadata {
     /// `itu_t_t35_country_code` (8 bits).
     pub itu_t_t35_country_code: u8,
@@ -40,11 +41,28 @@ pub struct SlHdrMetadata {
     pub body: Option<SlHdrBody>,
 }
 
+impl Default for SlHdrMetadata {
+    /// A message of version 1.1 that cancels the parameters before it: set
+    /// [`body`](Self::body) to send some.
+    fn default() -> Self {
+        Self {
+            itu_t_t35_country_code: SLHDR_COUNTRY_CODE,
+            terminal_provider_code: SLHDR_PROVIDER_CODE,
+            terminal_provider_oriented_code_message_idc: SLHDR_MESSAGE_IDC,
+            sl_hdr_mode_value_minus1: 0,
+            sl_hdr_spec_major_version_idc: 1,
+            sl_hdr_spec_minor_version_idc: 1,
+            body: None,
+        }
+    }
+}
+
 /// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is not set.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrBody {
     /// `sl_hdr_persistence_flag`.
     pub sl_hdr_persistence_flag: bool,
@@ -74,9 +92,29 @@ pub struct SlHdrBody {
     pub extension: Option<SlHdrExtension>,
 }
 
+impl Default for SlHdrBody {
+    /// Every optional part absent, and a mode-0 payload of zeros.
+    fn default() -> Self {
+        Self {
+            sl_hdr_persistence_flag: false,
+            original_picture_info: None,
+            target_picture_info: None,
+            src_mdcv_info: None,
+            matrix_coefficient_values: [0; 4],
+            chroma_to_luma_injection: [0; 2],
+            k_coefficient_values: [0; 3],
+            payload: SlHdrPayload::Mode0(SlHdrMode0::default()),
+            gamut_mapping: None,
+            #[cfg(any(feature = "alloc", feature = "std"))]
+            extension: None,
+        }
+    }
+}
+
 /// Picture colour and luminance info (original or target picture).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrPictureInfo {
     /// `*_picture_primaries` (8 bits).
     pub primaries: u8,
@@ -89,6 +127,7 @@ pub struct SlHdrPictureInfo {
 /// Source mastering display colour volume info.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrMdcvInfo {
     /// Chromaticity coordinates `[component][0=x, 1=y]` for 3 primaries
     /// (3 × 2 × 16 bits).
@@ -121,6 +160,7 @@ impl SlHdrMdcvInfo {
 #[allow(clippy::large_enum_variant)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SlHdrPayload {
     /// `sl_hdr_payload_mode == 0`: tone-mapping tables.
     Mode0(SlHdrMode0),
@@ -172,6 +212,7 @@ impl SlHdrPayload {
 /// Tone-mapping payload (`sl_hdr_payload_mode == 0`).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrMode0 {
     /// `tone_mapping_input_signal_black_level_offset` (8 bits).
     pub tone_mapping_input_signal_black_level_offset: u8,
@@ -194,6 +235,7 @@ pub struct SlHdrMode0 {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+#[non_exhaustive]
 pub struct SlHdrMode1 {
     /// Luminance mapping table (up to 65 entries).
     pub luminance_mapping: SlHdrTable127,
@@ -204,6 +246,7 @@ pub struct SlHdrMode1 {
 /// A table of up to 15 (x, y) byte pairs.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrTable15 {
     /// Number of valid entries (up to 15).
     pub count: u8,
@@ -218,6 +261,7 @@ pub struct SlHdrTable15 {
 /// X values are absent from the bitstream, and `x` is `None`, when the table is sampled
 /// uniformly (`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` set).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SlHdrTable127 {
     /// Number of valid entries (up to 127).
     pub count: u8,
@@ -240,7 +284,8 @@ impl Default for SlHdrTable127 {
 /// Raw extension data from `sl_hdr_extension_*` fields.
 #[cfg(any(feature = "alloc", feature = "std"))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SlHdrExtension {
     /// `sl_hdr_extension_6bits` (6 bits).
     pub extension_6bits: u8,

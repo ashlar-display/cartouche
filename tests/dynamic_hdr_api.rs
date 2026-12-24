@@ -8,6 +8,10 @@ use cartouche::dynamic_hdr::{
     MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
     SlHdrSaturationRatios,
 };
+use cartouche::dynamic_hdr::{
+    SlHdrBody, SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload,
+    SlHdrPictureInfo, SlHdrTable15, SlHdrTable127,
+};
 
 #[test]
 fn hdr10plus_metadata_can_be_built() {
@@ -46,4 +50,44 @@ fn a_gamut_mapping_block_can_be_built() {
     let mut options = SlHdrOptions::default();
     options.mastering_gamut = Some(MasteringGamut::Wide);
     assert_eq!(options.mastering_gamut, Some(MasteringGamut::Wide));
+}
+
+#[test]
+fn slhdr_metadata_can_be_built() {
+    let mut picture = SlHdrPictureInfo::default();
+    picture.primaries = 9;
+    let mut mastering = SlHdrMdcvInfo::default();
+    mastering.max_mastering_luminance = 1000;
+    let mut tables = SlHdrMode1::default();
+    tables.luminance_mapping = SlHdrTable127::default();
+    let mut body = SlHdrBody::default();
+    body.target_picture_info = Some(picture);
+    body.src_mdcv_info = Some(mastering);
+    body.payload = SlHdrPayload::Mode1(tables);
+    let mut points = SlHdrTable15::default();
+    points.count = 0;
+    let mut tone = SlHdrMode0::default();
+    tone.saturation_gain = points;
+    let _other_payload = SlHdrPayload::Mode0(tone);
+    let mut metadata = SlHdrMetadata::default();
+    metadata.body = Some(body);
+    let mut out = [0; MAX_METADATA_LEN];
+    let len = metadata.encode(&mut out).unwrap();
+    let decoded = SlHdrMetadata::decode(&out[..len], &mut |w| panic!("{w:?}")).unwrap();
+    assert_eq!(decoded, metadata);
+}
+
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn an_slhdr_extension_can_be_built() {
+    let mut extension = cartouche::dynamic_hdr::SlHdrExtension::default();
+    extension.data = vec![1];
+    let mut body = SlHdrBody::default();
+    body.extension = Some(extension);
+    let mut metadata = SlHdrMetadata::default();
+    metadata.body = Some(body);
+    let mut out = [0; MAX_METADATA_LEN];
+    let len = metadata.encode(&mut out).unwrap();
+    let decoded = SlHdrMetadata::decode(&out[..len], &mut |_| {}).unwrap();
+    assert_eq!(decoded, metadata);
 }

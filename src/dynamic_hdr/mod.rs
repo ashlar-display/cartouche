@@ -10,8 +10,9 @@ pub use crate::dynamic_hdr::hdr10plus::{
     SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
-    SLHDR_COUNTRY_CODE, SLHDR_MESSAGE_IDC, SLHDR_PROVIDER_CODE, SlHdrMdcvInfo, SlHdrMetadata,
-    SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15, SlHdrTable127,
+    SLHDR_COUNTRY_CODE, SLHDR_MESSAGE_IDC, SLHDR_PROVIDER_CODE, SlHdrBody, SlHdrMdcvInfo,
+    SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15,
+    SlHdrTable127,
 };
 use crate::error::{DecodeError, EncodeError};
 
@@ -230,6 +231,8 @@ impl BitWriter {
 
 mod hdr10plus;
 mod slhdr_gamut;
+#[cfg(any(feature = "alloc", feature = "std"))]
+pub use crate::dynamic_hdr::slhdr::SlHdrExtension;
 pub use crate::dynamic_hdr::slhdr_gamut::{
     MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
     SlHdrSaturationRatios,

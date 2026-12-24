@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from its `Default` and assign.
 - `SlHdrMetadata` table counts over the limits of ETSI TS 103 433-1 (10, 6 and 65) are
   refused by `encode` and warned about by `decode`.
+- The SL-HDR types are `#[non_exhaustive]`: build one from its `Default` and assign.
+  `SlHdrBody` and `SlHdrExtension` are exported.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
 - `SlHdrBody::sl_hdr_payload_mode` is removed: the variant of `payload` says it.
 - `SlHdrMode1`'s uniform sampling flags are removed and `SlHdrTable127::x` is an `Option`:
