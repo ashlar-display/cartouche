@@ -446,3 +446,19 @@ fn the_eighth_bit_of_a_version_2_vic_is_reserved() {
             .eq([&AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 }])
     );
 }
+
+/// A length that covers one bar leaves the next one unread.
+#[test]
+fn a_bar_past_the_length_is_warned_of() {
+    let mut packet = [0u8; 31];
+    packet[2] = 7;
+    packet[11] = 0xB0;
+    let decoded = AviInfoFrame::decode(&packet).unwrap();
+    assert!(decoded.iter_warnings().any(|w| matches!(
+        w,
+        AviWarning::ReservedBitsSet {
+            byte: 11,
+            bits: 0xB0
+        }
+    )));
+}
