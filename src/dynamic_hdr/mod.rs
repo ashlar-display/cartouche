@@ -6,8 +6,8 @@
 pub use crate::dynamic_hdr::hdr10plus::{
     ActualPeakLuminance, BezierAnchors, DistributionMaxrgb, HDR10PLUS_APPLICATION_IDENTIFIER,
     HDR10PLUS_COUNTRY_CODE, HDR10PLUS_PROVIDER_CODE, HDR10PLUS_PROVIDER_ORIENTED_CODE,
-    Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusWindow, Hdr10PlusWindows, KneePoint,
-    SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
+    Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusRules, Hdr10PlusWindow, Hdr10PlusWindows,
+    KneePoint, SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
     SLHDR_COUNTRY_CODE, SLHDR_MESSAGE_IDC, SLHDR_PROVIDER_CODE, SlHdrBody, SlHdrMdcvInfo,

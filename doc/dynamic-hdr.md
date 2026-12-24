@@ -63,8 +63,20 @@ ST 2094-40 and the format's header, except the targeted maximum luminance, which
 Not checked: that a Bezier curve is monotonic (section 8.7.4), the values of the second and
 third percentiles (section 8.5.4) and whether a window lies within the picture.
 
-Some senders write content outside these. `hdr10plus_tool` accepts ten percentiles in
-version 1, and its test content has such messages. To pass it on, set
+Single implementations are looser or stricter than this. Each difference is a field of
+`options.rules`, off by default; `decode_with` warns by it and `encode_with` refuses by it:
+
+| Rule | Effect | Whose |
+|------|--------|-------|
+| `ten_percentiles_in_version_1` | allows ten percentiles, which some content has | `hdr10plus_tool` |
+| `only_version_1` | refuses version 0 | `hdr10plus_tool` |
+| `only_recommended_percentages` | the recommended percentages only | `hdr10plus_tool`, GStreamer |
+| `version_1_counts_in_every_version` | nine percentiles and at most nine anchors in version 0 too | GStreamer |
+| `zero_bright_fraction_in_version_1` | fraction of bright pixels 0 | GStreamer |
+| `tables_of_at_least_two` | no table of one row or column | FFmpeg |
+| `zero_luminance_exactly_without_tone_mapping` | targeted luminance 0 exactly without tone mapping | `hdr10plus_tool` |
+
+Some senders write content outside all of these. To pass it on, set
 `options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
 `Hdr10PlusMetadata::default()` is a version 1 message with the nine recommended percentages.
 

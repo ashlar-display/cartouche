@@ -35,6 +35,13 @@ const MAX_ROTATION_ANGLE: u8 = 180;
 /// The percentages the standard recommends in version 1 (section 8.5.4).
 const RECOMMENDED_PERCENTAGES: [u8; 9] = [1, 5, 10, 25, 50, 75, 90, 95, 99];
 
+// Rules of single implementations; see `Hdr10PlusRules`.
+/// `quietvoid/hdr10plus_tool` 82cb01ba, `hdr10plus/src/metadata.rs`,
+/// `DISTRIBUTION_INDEXES_10`.
+const TEN_PERCENTAGES: [u8; 10] = [1, 5, 10, 25, 50, 75, 90, 95, 98, 99];
+/// `FFmpeg/FFmpeg` b6699e4b, `libavutil/hdr_dynamic_metadata.c`.
+const MIN_TABLE_SIDE: u8 = 2;
+
 // Field widths in bits.
 const WINDOW_COUNT_BITS: u8 = 2;
 const COORDINATE_BITS: u8 = 16;
@@ -78,6 +85,44 @@ pub struct Hdr10PlusOptions {
     pub saturation_weight: SaturationWeightLayout,
     /// Which values `encode` refuses.
     pub limits: ValueLimits,
+    /// Where one implementation is looser or stricter than the standard.
+    pub rules: Hdr10PlusRules,
+}
+
+/// Rules of single implementations that differ from SMPTE ST 2094-40's. Each is off by
+/// default. `decode_with` warns by them and `encode_with` refuses by them, unless the
+/// options allow any value.
+///
+/// Set the ones that match what the content comes from or goes to:
+///
+/// ```
+/// use cartouche::dynamic_hdr::Hdr10PlusOptions;
+///
+/// let mut options = Hdr10PlusOptions::default();
+/// options.rules.ten_percentiles_in_version_1 = true;
+/// ```
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Hdr10PlusRules {
+    /// Looser: version 1 may have ten percentiles as well as nine (`hdr10plus_tool`).
+    pub ten_percentiles_in_version_1: bool,
+    /// Stricter: only version 1 (`hdr10plus_tool`).
+    pub only_version_1: bool,
+    /// Stricter: the percentages must be the standard's recommended nine, or with ten
+    /// percentiles the same with 98 before 99 (`hdr10plus_tool`, `GStreamer`).
+    pub only_recommended_percentages: bool,
+    /// Stricter: version 1's counts of percentiles and anchors in every version
+    /// (`GStreamer`).
+    pub version_1_counts_in_every_version: bool,
+    /// Stricter: the fraction of bright pixels is 0 in version 1 (`GStreamer`).
+    pub zero_bright_fraction_in_version_1: bool,
+    /// Stricter: a peak luminance table has at least 2 rows and 2 columns (`FFmpeg`).
+    pub tables_of_at_least_two: bool,
+    /// Stricter: the targeted maximum luminance is 0 exactly when no window has tone
+    /// mapping (`hdr10plus_tool`).
+    pub zero_luminance_exactly_without_tone_mapping: bool,
 }
 
 /// Which windows carry geometry.
@@ -419,7 +464,7 @@ impl Hdr10PlusMetadata {
             windows,
             mastering_display_actual_peak_luminance,
         };
-        metadata.check_limits(push_warning);
+        metadata.check_limits(options.rules, push_warning);
         Ok(metadata)
     }
 
@@ -468,9 +513,9 @@ impl Hdr10PlusMetadata {
         }
     }
 
-    /// Report each value that the standard does not allow. With `check_header`, what a
-    /// decoder warns about and an encoder refuses.
-    fn check_limits(&self, report: &mut dyn FnMut(DynamicHdrWarning)) {
+    /// Report each value that the standard, as `rules` change it, does not allow. With
+    /// `check_header`, what a decoder warns about and an encoder refuses.
+    fn check_limits(&self, rules: Hdr10PlusRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
         let mut limit = |field, value: u32, ok: bool| {
             if !ok {
                 report(DynamicHdrWarning::ValueOutOfRange { field, value });
@@ -483,6 +528,39 @@ impl Hdr10PlusMetadata {
             luminance <= MAX_TARGETED_LUMINANCE,
         );
         let version_1 = self.application_version == VERSION_1;
+        limit(
+            "application_version",
+            self.application_version.into(),
+            !rules.only_version_1 || version_1,
+        );
+        let counts_apply = version_1 || rules.version_1_counts_in_every_version;
+        let mut tone_mapped = false;
+        for (fields, table) in [
+            (
+                [
+                    "targeted_system_display_actual_peak_luminance.num_rows",
+                    "targeted_system_display_actual_peak_luminance.num_cols",
+                ],
+                &self.targeted_system_display_actual_peak_luminance,
+            ),
+            (
+                [
+                    "mastering_display_actual_peak_luminance.num_rows",
+                    "mastering_display_actual_peak_luminance.num_cols",
+                ],
+                &self.mastering_display_actual_peak_luminance,
+            ),
+        ] {
+            if let Some(table) = table {
+                for (field, side) in fields.into_iter().zip([table.num_rows, table.num_cols]) {
+                    limit(
+                        field,
+                        side.into(),
+                        !rules.tables_of_at_least_two || side >= MIN_TABLE_SIDE,
+                    );
+                }
+            }
+        }
         let windows = self.windows.windows.iter().take(self.windows.count.into());
         for window in windows.clone() {
             if let Some(g) = window.geometry {
@@ -512,9 +590,28 @@ impl Hdr10PlusMetadata {
             limit(
                 "distribution_maxrgb.count",
                 distribution.count.into(),
-                !version_1 || distribution.count == PERCENTILES_IN_VERSION_1,
+                !counts_apply
+                    || distribution.count == PERCENTILES_IN_VERSION_1
+                    || (rules.ten_percentiles_in_version_1
+                        && usize::from(distribution.count) == TEN_PERCENTAGES.len()),
             );
             let used = usize::from(distribution.count);
+            if rules.only_recommended_percentages {
+                let recommended: &[u8] = if used == TEN_PERCENTAGES.len() {
+                    &TEN_PERCENTAGES
+                } else {
+                    &RECOMMENDED_PERCENTAGES
+                };
+                for (&percentage, &expected) in
+                    distribution.percentages.iter().take(used).zip(recommended)
+                {
+                    limit(
+                        "distribution_maxrgb.percentages",
+                        percentage.into(),
+                        percentage == expected,
+                    );
+                }
+            }
             let mut previous = None;
             for &percentage in distribution.percentages.iter().take(used) {
                 limit(
@@ -535,17 +632,24 @@ impl Hdr10PlusMetadata {
             limit(
                 "fraction_bright_pixels",
                 bright.into(),
-                bright <= MAX_BRIGHT_FRACTION,
+                bright <= MAX_BRIGHT_FRACTION
+                    && (bright == 0 || !(version_1 && rules.zero_bright_fraction_in_version_1)),
             );
             if let Some(ref tone_mapping) = window.tone_mapping {
                 let count = tone_mapping.bezier_curve_anchors.count;
                 limit(
                     "bezier_curve_anchors.count",
                     count.into(),
-                    !version_1 || count <= ANCHORS_IN_VERSION_1,
+                    !counts_apply || count <= ANCHORS_IN_VERSION_1,
                 );
+                tone_mapped = true;
             }
         }
+        limit(
+            "targeted_system_display_maximum_luminance",
+            luminance,
+            !rules.zero_luminance_exactly_without_tone_mapping || (luminance != 0) == tone_mapped,
+        );
 
         // Section 9.4.
         if version_1 {
@@ -771,7 +875,7 @@ impl Hdr10PlusMetadata {
                 self.application_version,
                 &mut reject,
             );
-            self.check_limits(&mut reject);
+            self.check_limits(options.rules, &mut reject);
         }
 
         match w.error {

@@ -39,20 +39,32 @@ const EVERY_WINDOW: [u8; 68] = [
     0x00, 0x00, 0x00, 0x00,
 ];
 
+const NO_RULES: Hdr10PlusRules = Hdr10PlusRules {
+    ten_percentiles_in_version_1: false,
+    only_version_1: false,
+    only_recommended_percentages: false,
+    version_1_counts_in_every_version: false,
+    zero_bright_fraction_in_version_1: false,
+    tables_of_at_least_two: false,
+    zero_luminance_exactly_without_tone_mapping: false,
+};
 const PER_MESSAGE_LAYOUT: Hdr10PlusOptions = Hdr10PlusOptions {
     window_geometry: WindowGeometryLayout::AfterFirstWindow,
     saturation_weight: SaturationWeightLayout::PerMessage,
     limits: ValueLimits::Standard,
+    rules: NO_RULES,
 };
 const EVERY_WINDOW_LAYOUT: Hdr10PlusOptions = Hdr10PlusOptions {
     window_geometry: WindowGeometryLayout::EveryWindowInVersion0,
     saturation_weight: SaturationWeightLayout::PerWindow,
     limits: ValueLimits::Standard,
+    rules: NO_RULES,
 };
 const ANY_VALUE: Hdr10PlusOptions = Hdr10PlusOptions {
     window_geometry: WindowGeometryLayout::AfterFirstWindow,
     saturation_weight: SaturationWeightLayout::PerWindow,
     limits: ValueLimits::FieldWidths,
+    rules: NO_RULES,
 };
 
 fn geometry(k: u16) -> WindowGeometry {
@@ -711,4 +723,117 @@ fn later_entries_and_windows_are_checked() {
             DynamicHdrWarning::ValueOutOfRange { field, value: 0 }
         ));
     }
+}
+
+/// Each rule of a single implementation: off, the value passes as the standard has it; on,
+/// it is warned and refused, or for the looser one, the reverse.
+#[test]
+fn each_implementation_rule_is_a_setting() {
+    type Change = fn(&mut Hdr10PlusMetadata);
+    type Rule = fn(&mut Hdr10PlusRules);
+    fn ten(m: &mut Hdr10PlusMetadata) {
+        let distribution = &mut m.windows.windows[0].distribution_maxrgb;
+        distribution.count = 10;
+        distribution.percentages[..10].copy_from_slice(&[1, 5, 10, 25, 50, 75, 90, 95, 98, 99]);
+    }
+    let strict: [(&str, Change, Rule); 9] = [
+        (
+            "application_version",
+            |m| m.application_version = 0,
+            |r| r.only_version_1 = true,
+        ),
+        (
+            "distribution_maxrgb.percentages",
+            |m| m.windows.windows[0].distribution_maxrgb.percentages[8] = 100,
+            |r| r.only_recommended_percentages = true,
+        ),
+        (
+            "distribution_maxrgb.count",
+            |m| {
+                m.application_version = 0;
+                m.windows.windows[0].distribution_maxrgb = Default::default();
+            },
+            |r| r.version_1_counts_in_every_version = true,
+        ),
+        (
+            "bezier_curve_anchors.count",
+            |m| {
+                m.application_version = 0;
+                let mut tone_mapping = ToneMapping::default();
+                tone_mapping.bezier_curve_anchors.count = 10;
+                m.windows.windows[0].tone_mapping = Some(tone_mapping);
+            },
+            |r| r.version_1_counts_in_every_version = true,
+        ),
+        (
+            "fraction_bright_pixels",
+            |m| m.windows.windows[0].fraction_bright_pixels = 1,
+            |r| r.zero_bright_fraction_in_version_1 = true,
+        ),
+        (
+            "targeted_system_display_actual_peak_luminance.num_rows",
+            |m| {
+                m.application_version = 0;
+                m.targeted_system_display_actual_peak_luminance = Some(table(1, 2, &[0; 2]));
+            },
+            |r| r.tables_of_at_least_two = true,
+        ),
+        (
+            "mastering_display_actual_peak_luminance.num_cols",
+            |m| {
+                m.application_version = 0;
+                m.mastering_display_actual_peak_luminance = Some(table(2, 1, &[0; 2]));
+            },
+            |r| r.tables_of_at_least_two = true,
+        ),
+        (
+            "targeted_system_display_maximum_luminance",
+            |m| m.targeted_system_display_maximum_luminance = 400,
+            |r| r.zero_luminance_exactly_without_tone_mapping = true,
+        ),
+        (
+            "targeted_system_display_maximum_luminance",
+            |m| m.windows.windows[0].tone_mapping = Some(ToneMapping::default()),
+            |r| r.zero_luminance_exactly_without_tone_mapping = true,
+        ),
+    ];
+    let warned = |meta: &Hdr10PlusMetadata, options, field| {
+        let (bytes, len) = meta.encode_buffer(ANY_VALUE).unwrap();
+        let mut heard = false;
+        Hdr10PlusMetadata::decode_with(&bytes[..len], options, &mut |w| {
+            heard |= matches!(w, DynamicHdrWarning::ValueOutOfRange { field: f, .. } if f == field);
+        })
+        .unwrap();
+        heard
+    };
+    for (field, change, rule) in strict {
+        let mut meta = Hdr10PlusMetadata::default();
+        change(&mut meta);
+        let mut options = Hdr10PlusOptions::default();
+        assert!(encode(&meta, options).is_ok(), "{field}");
+        assert!(!warned(&meta, options, field), "{field}");
+        rule(&mut options.rules);
+        assert_eq!(encode(&meta, options), refused(field));
+        assert!(warned(&meta, options, field), "{field}");
+        // The default message passes every stricter rule.
+        assert!(
+            encode(&Hdr10PlusMetadata::default(), options).is_ok(),
+            "{field}"
+        );
+    }
+
+    // Ten percentiles: refused unless the rule allows them, and then only ten.
+    let mut meta = Hdr10PlusMetadata::default();
+    ten(&mut meta);
+    let mut options = Hdr10PlusOptions::default();
+    let field = "distribution_maxrgb.count";
+    assert_eq!(encode(&meta, options), refused(field));
+    options.rules.ten_percentiles_in_version_1 = true;
+    options.rules.only_recommended_percentages = true;
+    assert!(encode(&meta, options).is_ok());
+    assert!(!warned(&meta, options, field));
+    meta.windows.windows[0].distribution_maxrgb.count = 8;
+    meta.windows.windows[0].distribution_maxrgb.percentages[8..].fill(0);
+    meta.windows.windows[0].distribution_maxrgb.percentiles[8..].fill(0);
+    assert_eq!(encode(&meta, options), refused(field));
 }

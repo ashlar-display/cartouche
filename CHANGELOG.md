@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
   `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
   `Default` and assign. Its packets decoded as `Unknown` before.
+- `Hdr10PlusRules`: the looser and stricter rules of single implementations, each a setting.
 - `ValueLimits`, and `DynamicHdrWarning::NotAllowedInVersion`.
 - `Hdr10PlusOptions`, with `decode_with` and `encode_with`, for the two places HDR10+
   implementations differ. `DynamicHdrWarning` gains `UnexpectedHeader` and
