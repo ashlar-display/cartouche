@@ -381,3 +381,16 @@ fn avi_info_frame_round_trip() {
     let back: AviInfoFrame = serde_json::from_str(&json).unwrap();
     assert_eq!(frame, back);
 }
+
+/// PB5's three fields side by side.
+#[test]
+fn the_fields_of_pb5_keep_their_bits() {
+    let frame = AviInfoFrame {
+        ycc_quantization: YccQuantization::FullRange,
+        it_content_type: ItContentType::Game,
+        pixel_repetition: 5,
+        ..full_frame()
+    };
+    let packet = frame.into_packets().unwrap().value.next().unwrap();
+    assert_eq!(packet[8], 0b0111_0101);
+}
