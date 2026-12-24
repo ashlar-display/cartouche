@@ -164,18 +164,14 @@ impl Vtem {
         Ok(decoded)
     }
 
-    /// [`into_packets`](IntoPackets::into_packets), with a header of the caller's and
-    /// `options` for what senders disagree on.
+    /// The set's 4 data bytes, for hardware that builds the packet itself. The length to
+    /// give with them is [`data_len`](Self::data_len).
     ///
     /// # Errors
     ///
     /// [`EncodeError::FieldOutOfRange`] for an FVA factor outside 1 to 16, a base refresh
     /// rate over 1023 or a transfer rate code over 31.
-    pub fn into_packets_with(
-        self,
-        header: EmpSetHeader,
-        options: VtemEncodeOptions,
-    ) -> Result<Decoded<SinglePacketIter, EmpWarning>, EncodeError> {
+    pub fn to_bytes(&self) -> Result<[u8; 4], EncodeError> {
         for (out_of_range, field) in [
             (
                 !(1..=MAX_FVA_FACTOR).contains(&self.fva_factor),
@@ -210,15 +206,42 @@ impl Vtem {
         if self.reduced_blanking {
             md2 |= REDUCED_BLANKING;
         }
-        let data = [md0, self.base_vertical_front_porch, md2, refresh_low];
+        Ok([md0, self.base_vertical_front_porch, md2, refresh_low])
+    }
 
+    /// The set's length field: 4, or 0 to say that nothing is on.
+    #[must_use]
+    pub fn data_len(&self, options: VtemEncodeOptions) -> usize {
+        let no_feature = !self.vrr_enable && !self.qms_enable && self.fva_factor == 1;
         let empty = match options.empty_when {
-            VtemEmptyWhen::NoFeature => {
-                !self.vrr_enable && !self.qms_enable && self.fva_factor == 1
+            VtemEmptyWhen::NoFeature => no_feature,
+            VtemEmptyWhen::AllZero => {
+                no_feature
+                    && !self.m_const
+                    && self.base_vertical_front_porch == 0
+                    && !self.reduced_blanking
+                    && self.base_refresh_rate == 0
+                    && self.next_transfer_rate == 0
             }
-            VtemEmptyWhen::AllZero => data == [0; DATA_LEN],
         };
-        let length = if empty { 0 } else { DATA_LEN as u16 };
+        if empty { 0 } else { DATA_LEN }
+    }
+
+    /// [`into_packets`](IntoPackets::into_packets), with a header of the caller's and
+    /// `options` for what senders disagree on.
+    ///
+    /// # Errors
+    ///
+    /// [`EncodeError::FieldOutOfRange`] for an FVA factor outside 1 to 16, a base refresh
+    /// rate over 1023 or a transfer rate code over 31.
+    pub fn into_packets_with(
+        self,
+        header: EmpSetHeader,
+        options: VtemEncodeOptions,
+    ) -> Result<Decoded<SinglePacketIter, EmpWarning>, EncodeError> {
+        let data = self.to_bytes()?;
+        // 0 or 4.
+        let length = self.data_len(options) as u16;
 
         let mut body = [0u8; 28];
         body[..FIRST_DATA].copy_from_slice(&header.to_bytes(length));

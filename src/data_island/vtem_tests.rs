@@ -179,3 +179,11 @@ fn a_value_its_field_cannot_hold_is_refused() {
         "next_transfer_rate",
     );
 }
+
+#[test]
+fn the_data_bytes_and_length_are_had_without_a_packet() {
+    let options = VtemEncodeOptions::default();
+    assert_eq!(vrr().to_bytes(), Ok([0x01, 8, 0x00, 120]));
+    assert_eq!(vrr().data_len(options), 4);
+    assert_eq!(Vtem::default().data_len(options), 0);
+}
