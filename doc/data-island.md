@@ -112,6 +112,7 @@ the last packet there is, or a set that lost its last one goes unreported.
 | sequence index out of order | error | warning; the data in the order it arrived |
 | last packet before the data is complete | error | warning; the data so far |
 | no last packet (`finish`) | error | warning; the data so far |
+| no last packet, and a new first packet | dropped, and reported | dropped, and reported: its data is gone |
 | no first packet | error | error: there is no header to read |
 | length over the buffer | error | error |
 
