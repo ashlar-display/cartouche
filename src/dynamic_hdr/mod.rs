@@ -268,7 +268,18 @@ pub enum DynamicHdrInfoFrame {
 /// What [`DynamicHdrInfoFrame::decode_sequence_with`] does with a sequence whose chunks do
 /// not add up to its `total_bytes`. Both defaults are choices: no receiver implementation
 /// has been surveyed for either.
+///
+/// Start from the default and set what differs:
+///
+/// ```
+/// use cartouche::dynamic_hdr::{SequenceOptions, ShortSequence};
+///
+/// let mut options = SequenceOptions::default();
+/// options.short = ShortSequence::Accept;
+/// ```
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+// A field left out takes its default, so one added later does not break stored settings.
+#[cfg_attr(feature = "serde", serde(default))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct SequenceOptions {

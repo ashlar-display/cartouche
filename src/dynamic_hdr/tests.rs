@@ -2461,3 +2461,11 @@ fn an_unfilled_slot_does_not_supply_the_header() {
     };
     assert_eq!((format_id, payload.len()), (0x42, 46));
 }
+
+#[cfg(all(feature = "serde", any(feature = "alloc", feature = "std")))]
+#[test]
+fn a_stored_setting_may_leave_fields_out() {
+    let options: SequenceOptions = serde_json::from_str(r#"{"short":"Accept"}"#).unwrap();
+    assert_eq!(options.short, ShortSequence::Accept);
+    assert_eq!(options.excess, ExcessBytes::Keep);
+}
