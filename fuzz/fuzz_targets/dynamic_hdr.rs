@@ -1,8 +1,8 @@
 #![no_main]
 
 use cartouche::dynamic_hdr::{
-    Hdr10PlusLayout, Hdr10PlusMetadata, MAX_METADATA_LEN, SaturationWeightLayout,
-    SlHdrMetadata, WindowGeometryLayout,
+    Hdr10PlusLayout, Hdr10PlusMetadata, MAX_METADATA_LEN, MasteringGamut, SaturationWeightLayout,
+    SlHdrMetadata, SlHdrOptions, WindowGeometryLayout,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -36,11 +36,17 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
-    let mut warned = false;
-    if let Ok(first) = SlHdrMetadata::decode(data, &mut |_| warned = true) {
-        match first.encode(&mut out) {
+    for mastering_gamut in [None, Some(MasteringGamut::Bt709), Some(MasteringGamut::Wide)] {
+        let mut options = SlHdrOptions::default();
+        options.mastering_gamut = mastering_gamut;
+        let mut warned = false;
+        let Ok(first) = SlHdrMetadata::decode_with(data, options, &mut |_| warned = true) else {
+            continue;
+        };
+        match first.encode_with(options, &mut out) {
             Ok(len) => {
-                let second = SlHdrMetadata::decode(&out[..len], &mut |_| {}).expect("it decodes");
+                let second = SlHdrMetadata::decode_with(&out[..len], options, &mut |_| {})
+                    .expect("it decodes");
                 assert_eq!(first, second, "round-trip mismatch");
             }
             Err(error) => assert!(warned, "a clean value does not encode: {error:?}"),

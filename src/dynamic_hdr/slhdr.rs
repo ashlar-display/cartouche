@@ -1,4 +1,7 @@
-use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, copy_metadata};
+use super::{
+    BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, SlHdrGamutMapping, SlHdrOptions, copy_metadata,
+    slhdr_gamut,
+};
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
 // ---------------------------------------------------------------------------
@@ -51,6 +54,9 @@ pub struct SlHdrBody {
     pub k_coefficient_values: [u8; 3],
     /// Mode-dependent payload data. Its variant is what `sl_hdr_payload_mode` says.
     pub payload: SlHdrPayload,
+    /// The gamut mapping block: there when the target picture is BT.709 and the mastering
+    /// display's gamut is wider. `encode` refuses one that does not follow that.
+    pub gamut_mapping: Option<SlHdrGamutMapping>,
     /// Raw extension bytes, present when `sl_hdr_extension_present_flag` was
     /// set. Only retained in `alloc`/`std` builds.
     ///
@@ -87,6 +93,14 @@ pub struct SlHdrMdcvInfo {
     pub max_mastering_luminance: u16,
     /// `src_mdcv_min_mastering_luminance` (16 bits).
     pub min_mastering_luminance: u16,
+}
+
+impl SlHdrMdcvInfo {
+    /// The primaries and white point, in the order they are sent.
+    fn display(&self) -> [u16; 8] {
+        let [[x0, y0], [x1, y1], [x2, y2]] = self.primaries;
+        [x0, y0, x1, y1, x2, y2, self.ref_white_x, self.ref_white_y]
+    }
 }
 
 /// Mode-dependent payload.
@@ -227,24 +241,29 @@ pub struct SlHdrExtension {
 }
 
 impl SlHdrMetadata {
-    /// Parse an SL-HDR metadata payload (ETSI TS 103 433-1 Table A.1).
+    /// Parse an SL-HDR metadata payload (ETSI TS 103 433-1 V1.4.1, clause A.2.2.2).
     ///
-    /// `push_warning` is called for each non-fatal anomaly encountered
-    /// (unrecognised `sl_hdr_payload_mode` values).
-    ///
-    /// # Notes
-    ///
-    /// `GamutMappingEnabledFlag` is not defined within the SL-HDR payload
-    /// itself — it comes from an outer HEVC context unavailable in a standalone
-    /// HDMI payload. The gamut-mapping block is therefore always skipped.
-    /// `gamut_mapping_params()` is likewise not defined in the payload syntax this parser follows and
-    /// is not parsed.
+    /// `push_warning` is called for each non-fatal anomaly: an unknown mode, a value out
+    /// of its range, or a mastering gamut that had to be assumed.
     ///
     /// # Errors
     ///
     /// Returns [`DecodeError::MalformedPayload`] if the payload is too short.
     pub fn decode(
         payload: &[u8],
+        push_warning: &mut impl FnMut(DynamicHdrWarning),
+    ) -> Result<Self, DecodeError> {
+        Self::decode_with(payload, SlHdrOptions::default(), push_warning)
+    }
+
+    /// [`decode`](Self::decode), with what the caller knows about the content.
+    ///
+    /// # Errors
+    ///
+    /// As [`decode`](Self::decode).
+    pub fn decode_with(
+        payload: &[u8],
+        options: SlHdrOptions,
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<Self, DecodeError> {
         let mut r = BitReader::new(payload);
@@ -259,7 +278,7 @@ impl SlHdrMetadata {
         let body = if r.read_bool()? {
             None
         } else {
-            Some(Self::decode_body(&mut r, push_warning)?)
+            Some(Self::decode_body(&mut r, options, push_warning)?)
         };
 
         Ok(SlHdrMetadata {
@@ -275,6 +294,7 @@ impl SlHdrMetadata {
 
     fn decode_body(
         r: &mut BitReader<'_>,
+        options: SlHdrOptions,
         push_warning: &mut impl FnMut(DynamicHdrWarning),
     ) -> Result<SlHdrBody, DecodeError> {
         let sl_hdr_persistence_flag = r.read_bool()?;
@@ -348,8 +368,16 @@ impl SlHdrMetadata {
             }
         };
 
-        // GamutMappingEnabledFlag is not present in a standalone HDMI payload;
-        // skip the gamut-mapping block entirely.
+        let gamut_mapping = if slhdr_gamut::has_gamut_mapping(
+            target_picture_info.as_ref().map(|info| info.primaries),
+            src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
+            options,
+            push_warning,
+        ) {
+            Some(slhdr_gamut::decode(r, push_warning)?)
+        } else {
+            None
+        };
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         let extension = if sl_hdr_extension_present_flag {
@@ -387,6 +415,7 @@ impl SlHdrMetadata {
             chroma_to_luma_injection,
             k_coefficient_values,
             payload,
+            gamut_mapping,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension,
         })
@@ -497,7 +526,16 @@ impl SlHdrMetadata {
     /// value that cannot be written, and [`EncodeError::BufferTooSmall`] when `out` cannot
     /// hold it. Nothing is written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
-        copy_metadata(self.encode_buffer()?, out)
+        self.encode_with(SlHdrOptions::default(), out)
+    }
+
+    /// [`encode`](Self::encode), with what the caller knows about the content.
+    ///
+    /// # Errors
+    ///
+    /// As [`encode`](Self::encode).
+    pub fn encode_with(&self, options: SlHdrOptions, out: &mut [u8]) -> Result<usize, EncodeError> {
+        copy_metadata(self.encode_buffer(options)?, out)
     }
 
     /// Serialize this metadata to a byte buffer using `BitWriter`.
@@ -506,6 +544,7 @@ impl SlHdrMetadata {
     /// value cannot be written.
     pub(crate) fn encode_buffer(
         &self,
+        options: SlHdrOptions,
     ) -> Result<([u8; MAX_DYNAMIC_HDR_PAYLOAD], usize), EncodeError> {
         let mut w = BitWriter::new();
 
@@ -530,7 +569,7 @@ impl SlHdrMetadata {
         w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
-            Self::encode_body(&mut w, body);
+            Self::encode_body(&mut w, body, options);
         }
 
         match w.error {
@@ -539,7 +578,7 @@ impl SlHdrMetadata {
         }
     }
 
-    fn encode_body(w: &mut BitWriter, body: &SlHdrBody) {
+    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, options: SlHdrOptions) {
         w.write_bool(body.sl_hdr_persistence_flag);
         w.write_bool(body.original_picture_info.is_some());
         w.write_bool(body.target_picture_info.is_some());
@@ -593,7 +632,18 @@ impl SlHdrMetadata {
             SlHdrPayload::Unknown(_) => {} // no bits to write for unknown mode — encode is lossy
         }
 
-        // GamutMappingEnabledFlag is always treated as false; no gamut block written.
+        let enabled = slhdr_gamut::has_gamut_mapping(
+            body.target_picture_info.as_ref().map(|info| info.primaries),
+            body.src_mdcv_info.as_ref().map(SlHdrMdcvInfo::display),
+            options,
+            &mut |_| {},
+        );
+        if body.gamut_mapping.is_some() != enabled {
+            w.reject("gamut_mapping");
+        }
+        if let Some(ref block) = body.gamut_mapping {
+            slhdr_gamut::encode(w, block);
+        }
 
         #[cfg(any(feature = "alloc", feature = "std"))]
         if let Some(ref ext) = body.extension {

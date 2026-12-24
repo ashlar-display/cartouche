@@ -4,6 +4,10 @@ use cartouche::dynamic_hdr::{
     KneePoint, MAX_METADATA_LEN, SaturationWeightLayout, ToneMapping, WindowGeometry,
     WindowGeometryLayout,
 };
+use cartouche::dynamic_hdr::{
+    MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
+    SlHdrSaturationRatios,
+};
 
 #[test]
 fn hdr10plus_metadata_can_be_built() {
@@ -30,4 +34,15 @@ fn hdr10plus_metadata_can_be_built() {
     let len = metadata.encode_with(layout, &mut out).unwrap();
     let decoded = Hdr10PlusMetadata::decode_with(&out[..len], layout, &mut |_| {}).unwrap();
     assert_eq!(decoded, metadata);
+}
+
+#[test]
+fn a_gamut_mapping_block_can_be_built() {
+    let mut ratios = SlHdrSaturationRatios::default();
+    ratios.one_segment = 1;
+    let mut params = SlHdrGamutParams::default();
+    params.saturation = SlHdrSaturationMapping::Global(ratios);
+    let _block = SlHdrGamutMapping::Parameters(params);
+    let mut options = SlHdrOptions::default();
+    options.mastering_gamut = Some(MasteringGamut::Wide);
 }

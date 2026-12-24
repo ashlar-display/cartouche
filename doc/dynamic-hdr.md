@@ -190,6 +190,25 @@ than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturatio
 `SlHdrTable127::x` is `None` when the table is sampled uniformly: its
 `lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` bit is set and no X values are sent.
 
+### Gamut mapping
+
+`SlHdrBody::gamut_mapping` is the block that follows the payload when the target picture is
+BT.709 (`target_picture_info.primaries` 1) and the mastering display's gamut is wider. The
+source mastering display values say the gamut, by which of BT.709, BT.2020 and P3-D65 they
+are closest to. A message without them leaves it to other metadata: `decode_with` and
+`encode_with` take it in `SlHdrOptions::mastering_gamut`. Unstated, it is taken as wider
+than BT.709, and `decode` warns that it did. `encode` refuses a block that does not follow
+this rule.
+
+| `SlHdrGamutMapping` | `gamut_mapping_mode` |
+|---------------------|----------------------|
+| `Mode(mode)` | A mode without parameters: 0, 2, 3 or 64 to 127; others are reserved, warned about and not written |
+| `Parameters(params)` | 1, followed by `SlHdrGamutParams` |
+
+In `SlHdrGamutParams` a `None` field is one the message leaves out, which the mode before it
+decides; `encode` refuses a field that is there when its mode says it is not, or missing when
+it says it is.
+
 ## Warnings
 
 | Warning | When |
@@ -198,4 +217,5 @@ than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturatio
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
 | `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
 | `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
+| `MasteringGamutAssumed` | An SL-HDR message did not say the mastering gamut, and the caller did not either. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |

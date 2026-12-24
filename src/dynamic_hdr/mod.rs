@@ -229,8 +229,16 @@ impl BitWriter {
 }
 
 mod hdr10plus;
+mod slhdr_gamut;
+pub use crate::dynamic_hdr::slhdr_gamut::{
+    MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrOptions, SlHdrSaturationMapping,
+    SlHdrSaturationRatios,
+};
+
 #[cfg(test)]
 mod hdr10plus_tests;
 mod slhdr;
+#[cfg(test)]
+mod slhdr_gamut_tests;
 #[cfg(test)]
 mod tests;

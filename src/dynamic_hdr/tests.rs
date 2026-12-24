@@ -266,6 +266,7 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
             matrix_coefficient_values: [1, 2, 3, 4],
             chroma_to_luma_injection: [5, 6],
             k_coefficient_values: [7, 8, 9],
+            gamut_mapping: None,
             payload: SlHdrPayload::Mode0(SlHdrMode0 {
                 tone_mapping_input_signal_black_level_offset: 10,
                 tone_mapping_input_signal_white_level_offset: 20,
@@ -669,6 +670,7 @@ fn slhdr_max_size_encode_no_panic() {
         matrix_coefficient_values: [0xFFFF; 4],
         chroma_to_luma_injection: [0xFFFF; 2],
         k_coefficient_values: [0xFF; 3],
+        gamut_mapping: None,
         payload: SlHdrPayload::Mode1(SlHdrMode1 {
             luminance_mapping: make_table(),
             colour_correction: make_table(),
@@ -1059,7 +1061,7 @@ fn slhdr_counts_over_the_limits_are_warned() {
         let (bytes, mut meta) = make_slhdr_full_body_payload();
         let body = meta.body.as_mut().unwrap();
         body.payload = SlHdrPayload::Mode0(SlHdrMode0::default());
-        let (empty, len) = meta.encode_buffer().unwrap();
+        let (empty, len) = meta.encode_buffer(Default::default()).unwrap();
         assert!(len < bytes.len());
         let mut out = empty[..len].to_vec();
         out[len - 1] = tuning << 4 | gain;
@@ -1070,7 +1072,7 @@ fn slhdr_counts_over_the_limits_are_warned() {
         let (_, mut meta) = make_slhdr_full_body_payload();
         let body = meta.body.as_mut().unwrap();
         body.payload = SlHdrPayload::Mode1(SlHdrMode1::default());
-        let (empty, len) = meta.encode_buffer().unwrap();
+        let (empty, len) = meta.encode_buffer(Default::default()).unwrap();
         // Two uniformly sampled tables: a flag and count, then that many values.
         let mut out = empty[..len - 2].to_vec();
         for count in [luminance, colour] {
