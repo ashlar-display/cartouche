@@ -14,12 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,
   `mastering_display_actual_peak_luminance_flag` and `color_saturation_mapping_flag` are
   removed: the flag written is whether the matching `Option` is `Some`.
+- `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
 
 ### Fixed
 
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.
+- SL-HDR encoding did the same when the cancel flag and the presence of the parameter
+  block disagreed.
 
 ### Internal
 

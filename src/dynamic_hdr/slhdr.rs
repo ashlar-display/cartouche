@@ -22,13 +22,12 @@ pub struct SlHdrMetadata {
     pub sl_hdr_spec_major_version_idc: u8,
     /// `sl_hdr_spec_minor_version_idc` (7 bits).
     pub sl_hdr_spec_minor_version_idc: u8,
-    /// When `true`, all SL-HDR parameters are cancelled and `body` is `None`.
-    pub sl_hdr_cancel_flag: bool,
-    /// Present only when `sl_hdr_cancel_flag` is `false`.
+    /// The parameter block. `None` when `sl_hdr_cancel_flag` is set: all
+    /// SL-HDR parameters are cancelled.
     pub body: Option<SlHdrBody>,
 }
 
-/// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is `false`.
+/// Main SL-HDR parameter block, present when `sl_hdr_cancel_flag` is not set.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlHdrBody {
@@ -224,9 +223,8 @@ impl SlHdrMetadata {
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
         let sl_hdr_spec_major_version_idc = r.read_u8(4)?;
         let sl_hdr_spec_minor_version_idc = r.read_u8(7)?;
-        let sl_hdr_cancel_flag = r.read_bool()?;
-
-        let body = if sl_hdr_cancel_flag {
+        // sl_hdr_cancel_flag
+        let body = if r.read_bool()? {
             None
         } else {
             Some(Self::decode_body(&mut r, push_warning)?)
@@ -239,7 +237,6 @@ impl SlHdrMetadata {
             sl_hdr_mode_value_minus1,
             sl_hdr_spec_major_version_idc,
             sl_hdr_spec_minor_version_idc,
-            sl_hdr_cancel_flag,
             body,
         })
     }
@@ -445,7 +442,7 @@ impl SlHdrMetadata {
         w.write_u8(self.sl_hdr_mode_value_minus1, 4);
         w.write_u8(self.sl_hdr_spec_major_version_idc, 4);
         w.write_u8(self.sl_hdr_spec_minor_version_idc, 7);
-        w.write_bool(self.sl_hdr_cancel_flag);
+        w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
             Self::encode_body(&mut w, body);

@@ -177,8 +177,7 @@ Top-level fields:
 | `sl_hdr_mode_value_minus1`                    | 4    | Stored as mode − 1                           |
 | `sl_hdr_spec_major_version_idc`               | 4    |                                              |
 | `sl_hdr_spec_minor_version_idc`               | 7    |                                              |
-| `sl_hdr_cancel_flag`                          | 1    | When `true`, all parameters are cancelled and `body` is `None` |
-| `body`                                        | —    | `None` when `sl_hdr_cancel_flag` is `true`; see `SlHdrBody` |
+| `body`                                        | —    | `None` when the `sl_hdr_cancel_flag` bit is set (all parameters cancelled); see `SlHdrBody` |
 
 ### `SlHdrBody`
 

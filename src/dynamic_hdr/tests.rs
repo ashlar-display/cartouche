@@ -958,7 +958,6 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 1,
         sl_hdr_spec_minor_version_idc: 0,
-        sl_hdr_cancel_flag: false,
         body: Some(SlHdrBody {
             sl_hdr_persistence_flag: true,
             sl_hdr_payload_mode: 0,
@@ -1083,7 +1082,6 @@ fn make_slhdr_mode0_payload() -> alloc::vec::Vec<u8> {
 fn slhdr_cancel_flag_produces_no_body() {
     let payload = make_slhdr_cancelled_payload();
     let meta = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
-    assert!(meta.sl_hdr_cancel_flag);
     assert!(meta.body.is_none());
 }
 
@@ -1222,7 +1220,6 @@ fn slhdr_extension_round_trip() {
 fn slhdr_mode0_decode() {
     let payload = make_slhdr_mode0_payload();
     let meta = SlHdrMetadata::decode(&payload, &mut |_| {}).unwrap();
-    assert!(!meta.sl_hdr_cancel_flag);
     let body = meta.body.as_ref().unwrap();
     assert_eq!(body.sl_hdr_payload_mode, 0);
     match &body.payload {
@@ -1533,7 +1530,6 @@ fn slhdr_max_size_encode_no_panic() {
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 0,
         sl_hdr_spec_minor_version_idc: 0,
-        sl_hdr_cancel_flag: false,
         body: Some(body),
     };
 
@@ -1629,7 +1625,6 @@ mod serde_tests {
             sl_hdr_mode_value_minus1: 0,
             sl_hdr_spec_major_version_idc: 1,
             sl_hdr_spec_minor_version_idc: 0,
-            sl_hdr_cancel_flag: true,
             body: None,
         };
         let json = serde_json::to_string(&meta).unwrap();
