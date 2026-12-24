@@ -201,6 +201,16 @@ impl DynamicHdrWarning {
             Self::MasteringGamutAssumed => "gamut_mapping",
         }
     }
+
+    /// The value a warning is about, where it is about one.
+    pub(crate) fn value(&self) -> Option<u32> {
+        match *self {
+            Self::ValueOutOfRange { value, .. } => Some(value),
+            Self::UnexpectedHeader { found, .. } => Some(found.into()),
+            Self::UnknownEnumValue { raw, .. } => Some(raw.into()),
+            _ => None,
+        }
+    }
 }
 
 /// Warnings produced while decoding or encoding a General Control Packet.

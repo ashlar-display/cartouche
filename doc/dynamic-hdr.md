@@ -76,6 +76,9 @@ Single implementations are looser or stricter than this. Each difference is a fi
 | `tables_of_at_least_two` | no table of one row or column | FFmpeg |
 | `zero_luminance_exactly_without_tone_mapping` | targeted luminance 0 exactly without tone mapping | `hdr10plus_tool` |
 
+A refusal under these limits or rules is `EncodeError::OutsideStandard`, with the value and,
+in HDR10+, the window. `FieldOutOfRange` means the value cannot be written at all.
+
 Some senders write content outside all of these. To pass it on, set
 `options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
 `Hdr10PlusMetadata::default()` is a version 1 message with the nine recommended percentages.

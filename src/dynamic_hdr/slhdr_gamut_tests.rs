@@ -86,7 +86,27 @@ fn with_block(block: SlHdrGamutMapping) -> SlHdrMetadata {
 }
 
 fn encode(metadata: &SlHdrMetadata, options: SlHdrOptions) -> Result<usize, EncodeError> {
-    metadata.encode_with(options, &mut [0; MAX_METADATA_LEN])
+    bare(metadata.encode_with(options, &mut [0; MAX_METADATA_LEN]))
+}
+
+/// The refusal without its value and window, which their own test checks.
+fn bare(result: Result<usize, EncodeError>) -> Result<usize, EncodeError> {
+    result.map_err(|error| match error {
+        EncodeError::OutsideStandard { field, .. } => outside_error(field),
+        other => other,
+    })
+}
+
+fn outside_error(field: &'static str) -> EncodeError {
+    EncodeError::OutsideStandard {
+        field,
+        value: None,
+        window: None,
+    }
+}
+
+fn not_allowed(field: &'static str) -> Result<usize, EncodeError> {
+    Err(outside_error(field))
 }
 
 fn refused(field: &'static str) -> Result<usize, EncodeError> {
@@ -292,7 +312,7 @@ fn the_undefined_saturation_mode_is_warned_and_not_written() {
     };
     assert_eq!(
         encode(&with_block(SlHdrGamutMapping::Parameters(params)), WIDE),
-        refused("sat_mapping_mode")
+        not_allowed("sat_mapping_mode")
     );
 }
 
@@ -450,7 +470,7 @@ fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
         cm_cropped_lm_enabled_flag: Some(true),
         ..Default::default()
     }));
-    assert_eq!(encode(&metadata, WIDE), refused("sat_mapping_mode"));
+    assert_eq!(encode(&metadata, WIDE), not_allowed("sat_mapping_mode"));
     metadata.terminal_provider_code = 1;
     let (reserved, reserved_len) = metadata.encode_buffer(ANY).unwrap();
     let mut unknown = PLAIN;

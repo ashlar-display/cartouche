@@ -330,8 +330,10 @@ pub(super) fn encode(w: &mut BitWriter, block: &SlHdrGamutMapping, limits: Value
     match block {
         SlHdrGamutMapping::Mode(mode) => {
             // Mode 1 without its parameters cannot be read back.
-            if *mode == MODE_PARAMETERS || (strict && !defined_mode(*mode)) {
+            if *mode == MODE_PARAMETERS {
                 w.reject("gamut_mapping_mode");
+            } else if strict && !defined_mode(*mode) {
+                w.refuse_outside("gamut_mapping_mode", Some((*mode).into()), None);
             }
             w.write_u8(*mode, 8);
         }
@@ -357,7 +359,7 @@ fn encode_params(w: &mut BitWriter, params: &SlHdrGamutParams, strict: bool) {
         }
         SlHdrSaturationMapping::Reserved => {
             if strict {
-                w.reject("sat_mapping_mode");
+                w.refuse_outside("sat_mapping_mode", Some(SATURATION_RESERVED.into()), None);
             }
             w.write_u8(SATURATION_RESERVED, MODE_BITS);
         }

@@ -470,7 +470,7 @@ impl Hdr10PlusMetadata {
             windows,
             mastering_display_actual_peak_luminance,
         };
-        metadata.check_limits(options.rules, push_warning);
+        metadata.check_limits(options.rules, &mut |warning, _| push_warning(warning));
         Ok(metadata)
     }
 
@@ -521,20 +521,28 @@ impl Hdr10PlusMetadata {
 
     /// Report each value that the standard, as `rules` change it, does not allow. With
     /// `check_header`, what a decoder warns about and an encoder refuses.
-    fn check_limits(&self, rules: Hdr10PlusRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
-        let mut limit = |field, value: u32, ok: bool| {
+    fn check_limits(
+        &self,
+        rules: Hdr10PlusRules,
+        report: &mut dyn FnMut(DynamicHdrWarning, Option<u8>),
+    ) {
+        // `at` is the index of the window the value is in.
+        let mut limit = |at: Option<u8>, field, value: u32, ok: bool| {
             if !ok {
-                report(DynamicHdrWarning::ValueOutOfRange { field, value });
+                report(DynamicHdrWarning::ValueOutOfRange { field, value }, at);
             }
         };
+        let at = None;
         let luminance = self.targeted_system_display_maximum_luminance;
         limit(
+            at,
             "targeted_system_display_maximum_luminance",
             luminance,
             luminance <= MAX_TARGETED_LUMINANCE,
         );
         let version_1 = self.application_version == VERSION_1;
         limit(
+            at,
             "application_version",
             self.application_version.into(),
             !rules.only_version_1 || version_1,
@@ -560,6 +568,7 @@ impl Hdr10PlusMetadata {
             if let Some(table) = table {
                 for (field, side) in fields.into_iter().zip([table.num_rows, table.num_cols]) {
                     limit(
+                        at,
                         field,
                         side.into(),
                         !rules.tables_of_at_least_two || side >= MIN_TABLE_SIDE,
@@ -568,32 +577,46 @@ impl Hdr10PlusMetadata {
             }
         }
         let windows = self.windows.windows.iter().take(self.windows.count.into());
-        for window in windows.clone() {
+        for (index, window) in (0u8..).zip(windows.clone()) {
+            let at = Some(index);
             if let Some(g) = window.geometry {
                 let angle = g.rotation_angle;
-                limit("rotation_angle", angle.into(), angle <= MAX_ROTATION_ANGLE);
+                limit(
+                    at,
+                    "rotation_angle",
+                    angle.into(),
+                    angle <= MAX_ROTATION_ANGLE,
+                );
                 let internal = g.semimajor_axis_internal_ellipse;
                 let external = g.semimajor_axis_external_ellipse;
                 limit(
+                    at,
                     "semimajor_axis_internal_ellipse",
                     internal.into(),
                     internal != 0,
                 );
                 limit(
+                    at,
                     "semimajor_axis_external_ellipse",
                     external.into(),
                     external != 0 && external >= internal,
                 );
                 let minor = g.semiminor_axis_external_ellipse;
-                limit("semiminor_axis_external_ellipse", minor.into(), minor != 0);
+                limit(
+                    at,
+                    "semiminor_axis_external_ellipse",
+                    minor.into(),
+                    minor != 0,
+                );
             }
             for value in window.maxscl {
-                limit("maxscl", value, value <= MAX_LINEAR_VALUE);
+                limit(at, "maxscl", value, value <= MAX_LINEAR_VALUE);
             }
             let average = window.average_maxrgb;
-            limit("average_maxrgb", average, average <= MAX_LINEAR_VALUE);
+            limit(at, "average_maxrgb", average, average <= MAX_LINEAR_VALUE);
             let distribution = &window.distribution_maxrgb;
             limit(
+                at,
                 "distribution_maxrgb.count",
                 distribution.count.into(),
                 !counts_apply
@@ -612,6 +635,7 @@ impl Hdr10PlusMetadata {
                     distribution.percentages.iter().take(used).zip(recommended)
                 {
                     limit(
+                        at,
                         "distribution_maxrgb.percentages",
                         percentage.into(),
                         percentage == expected,
@@ -621,6 +645,7 @@ impl Hdr10PlusMetadata {
             let mut previous = None;
             for &percentage in distribution.percentages.iter().take(used) {
                 limit(
+                    at,
                     "distribution_maxrgb.percentages",
                     percentage.into(),
                     percentage <= MAX_PERCENTAGE && previous.is_none_or(|p| p < percentage),
@@ -629,6 +654,7 @@ impl Hdr10PlusMetadata {
             }
             for &value in distribution.percentiles.iter().take(used) {
                 limit(
+                    at,
                     "distribution_maxrgb.percentiles",
                     value,
                     value <= MAX_LINEAR_VALUE,
@@ -636,6 +662,7 @@ impl Hdr10PlusMetadata {
             }
             let bright = window.fraction_bright_pixels;
             limit(
+                at,
                 "fraction_bright_pixels",
                 bright.into(),
                 bright <= MAX_BRIGHT_FRACTION
@@ -644,6 +671,7 @@ impl Hdr10PlusMetadata {
             if let Some(ref tone_mapping) = window.tone_mapping {
                 let count = tone_mapping.bezier_curve_anchors.count;
                 limit(
+                    at,
                     "bezier_curve_anchors.count",
                     count.into(),
                     !counts_apply || count <= ANCHORS_IN_VERSION_1,
@@ -652,6 +680,7 @@ impl Hdr10PlusMetadata {
             }
         }
         limit(
+            at,
             "targeted_system_display_maximum_luminance",
             luminance,
             !rules.zero_luminance_exactly_without_tone_mapping || (luminance != 0) == tone_mapped,
@@ -669,13 +698,19 @@ impl Hdr10PlusMetadata {
                     "mastering_display_actual_peak_luminance",
                     self.mastering_display_actual_peak_luminance.is_some(),
                 ),
-                (
-                    "color_saturation_weight",
-                    windows.clone().any(|w| w.color_saturation_weight.is_some()),
-                ),
             ] {
                 if present {
-                    report(DynamicHdrWarning::NotAllowedInVersion { field });
+                    report(DynamicHdrWarning::NotAllowedInVersion { field }, None);
+                }
+            }
+            for (index, window) in (0u8..).zip(windows) {
+                if window.color_saturation_weight.is_some() {
+                    let field = "color_saturation_weight";
+                    report(
+                        DynamicHdrWarning::NotAllowedInVersion { field },
+                        Some(index),
+                    );
+                    break;
                 }
             }
         }
@@ -872,14 +907,16 @@ impl Hdr10PlusMetadata {
 
         // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            let mut reject = |warning: DynamicHdrWarning, window| {
+                w.refuse_outside(warning.field(), warning.value(), window);
+            };
             Self::check_header(
                 self.itu_t_t35_country_code,
                 self.terminal_provider_code,
                 self.terminal_provider_oriented_code,
                 self.application_identifier,
                 self.application_version,
-                &mut reject,
+                &mut |warning| reject(warning, None),
             );
             self.check_limits(options.rules, &mut reject);
         }

@@ -861,7 +861,9 @@ impl SlHdrMetadata {
 
         // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            let mut reject = |warning: DynamicHdrWarning| {
+                w.refuse_outside(warning.field(), warning.value(), None);
+            };
             Self::check_header(
                 self.itu_t_t35_country_code,
                 self.terminal_provider_code,

@@ -160,6 +160,16 @@ impl BitWriter {
             .get_or_insert(EncodeError::FieldOutOfRange { field });
     }
 
+    /// Record that `field` can be written, and that the standard or a rule does not allow
+    /// what it holds.
+    fn refuse_outside(&mut self, field: &'static str, value: Option<u32>, window: Option<u8>) {
+        self.error.get_or_insert(EncodeError::OutsideStandard {
+            field,
+            value,
+            window,
+        });
+    }
+
     /// Reject a table with anything but default entries in `rest`, the part its count
     /// leaves unwritten.
     fn require_empty<T: Default + PartialEq>(&mut self, field: &'static str, rest: &[T]) {

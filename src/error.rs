@@ -8,12 +8,22 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// A value wider than its bit field, a count that exceeds its table, a mode that names
-    /// a variant with its own representation, or, in HDR10+ and SL-HDR metadata, a value
-    /// that the format's standard or a rule in the options does not allow.
+    /// A value wider than its bit field, a count that exceeds its table, or a mode that
+    /// names a variant with its own representation: it cannot be written.
     FieldOutOfRange {
         /// Name of the field.
         field: &'static str,
+    },
+    /// HDR10+ or SL-HDR metadata that could be written, and that the format's standard or a
+    /// rule in the options does not allow. `ValueLimits::FieldWidths` in the options
+    /// writes it, unless something else is refused too.
+    OutsideStandard {
+        /// Name of the field.
+        field: &'static str,
+        /// The value refused, where it is a value that is.
+        value: Option<u32>,
+        /// The index in `windows` of the HDR10+ window holding it, where one does.
+        window: Option<u8>,
     },
     /// A table holds something past its count, which would not be written.
     DataBeyondCount {

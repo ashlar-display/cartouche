@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vic` (over 127, which warned and sent another code), `active_format_aspect_ratio` and
   `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
   `descriptor_id`; HDMI Forum VSI `m_vrr`.
+- `EncodeError::OutsideStandard`, for HDR10+ and SL-HDR metadata that could be written and
+  that the standard or a rule does not allow, with the value and the HDR10+ window.
+  `FieldOutOfRange` is what cannot be written at all.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field
   is cleared.

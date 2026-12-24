@@ -940,7 +940,9 @@ fn data_not_retained_without_alloc_is_warned() {
 #[test]
 #[cfg(any(feature = "alloc", feature = "std"))]
 fn each_slhdr_check_refuses() {
-    use crate::error::EncodeError::{DataBeyondCount as Beyond, FieldOutOfRange as Range};
+    use crate::error::EncodeError::{
+        DataBeyondCount as Beyond, FieldOutOfRange as Range, OutsideStandard as Outside,
+    };
     fn body(m: &mut SlHdrMetadata) -> &mut SlHdrBody {
         m.body.as_mut().unwrap()
     }
@@ -984,14 +986,18 @@ fn each_slhdr_check_refuses() {
             },
         ),
         (
-            Range {
+            Outside {
                 field: "tone_mapping_output_fine_tuning.count",
+                value: Some(11),
+                window: None,
             },
             |m| mode0(m).tone_mapping_output_fine_tuning.count = 11,
         ),
         (
-            Range {
+            Outside {
                 field: "saturation_gain.count",
+                value: Some(7),
+                window: None,
             },
             |m| mode0(m).saturation_gain.count = 7,
         ),
@@ -1020,8 +1026,10 @@ fn each_slhdr_check_refuses() {
             |m| mode0(m).saturation_gain.y[14] = 1,
         ),
         (
-            Range {
+            Outside {
                 field: "luminance_mapping.count",
+                value: Some(66),
+                window: None,
             },
             |m| table(m).count = 66,
         ),
@@ -1271,7 +1279,11 @@ fn slhdr_values_outside_the_standard_are_warned_and_refused() {
         change(&mut meta, outside);
         assert_eq!(
             meta.encode(&mut out),
-            Err(EncodeError::FieldOutOfRange { field }),
+            Err(EncodeError::OutsideStandard {
+                field,
+                value: Some(outside),
+                window: None
+            }),
             "{field} {outside}"
         );
         let len = meta.encode_with(any, &mut out).unwrap();
@@ -1401,10 +1413,10 @@ fn each_slhdr_implementation_rule_is_a_setting() {
         assert!(meta.encode_with(options, &mut out).is_ok(), "{field}");
         assert!(!heard(&meta, options, field), "{field}");
         rule(&mut options.rules);
-        assert_eq!(
+        assert!(matches!(
             meta.encode_with(options, &mut out),
-            Err(EncodeError::FieldOutOfRange { field })
-        );
+            Err(EncodeError::OutsideStandard { field: f, .. }) if f == field
+        ));
         assert!(heard(&meta, options, field), "{field}");
         assert!(
             strictest().encode_with(options, &mut out).is_ok(),
@@ -1417,14 +1429,20 @@ fn each_slhdr_implementation_rule_is_a_setting() {
     meta.terminal_provider_oriented_code_message_idc = 1;
     let mut options = SlHdrOptions::default();
     let field = "terminal_provider_oriented_code_message_idc";
-    let refused = Err(EncodeError::FieldOutOfRange { field });
-    assert_eq!(meta.encode_with(options, &mut out), refused);
+    let refused = |value| {
+        Err(EncodeError::OutsideStandard {
+            field,
+            value: Some(value),
+            window: None,
+        })
+    };
+    assert_eq!(meta.encode_with(options, &mut out), refused(1));
     assert!(heard(&meta, options, field));
     options.rules.message_idc_1 = true;
     assert!(meta.encode_with(options, &mut out).is_ok());
     assert!(!heard(&meta, options, field));
     meta.terminal_provider_oriented_code_message_idc = 2;
-    assert_eq!(meta.encode_with(options, &mut out), refused);
+    assert_eq!(meta.encode_with(options, &mut out), refused(2));
 }
 
 /// Set in any build, on a value from a build that dropped the extension.
