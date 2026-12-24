@@ -58,6 +58,10 @@ pub mod frame;
 mod decode;
 pub use decode::decode;
 
+/// [`decode_packet`] and the data island packets that are not InfoFrames.
+pub mod data_island;
+pub use data_island::decode_packet;
+
 // Compiles and runs the README's examples as doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

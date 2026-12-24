@@ -26,6 +26,9 @@ pub(crate) mod type_code {
 
 /// Decode a single 31-byte wire packet into an [`InfoFramePacket`].
 ///
+/// For InfoFrames only; [`decode_packet`](crate::decode_packet) takes any data island
+/// packet.
+///
 /// This is the top-level decode entry point. It dispatches on the type code
 /// in byte 0 of the packet and returns the appropriate [`InfoFramePacket`]
 /// variant.

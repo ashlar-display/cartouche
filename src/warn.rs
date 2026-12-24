@@ -222,6 +222,35 @@ pub enum DynamicHdrWarning {
     },
 }
 
+/// Warnings produced while decoding or encoding a General Control Packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GeneralControlWarning {
+    /// Both `Set_AVMUTE` and `Clear_AVMUTE` are set.
+    BothAvMuteFlags,
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// A subpacket differs from the first, which is the one read.
+    SubpacketsDiffer {
+        /// The subpacket, 1 to 3.
+        subpacket: u8,
+    },
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet; in the first subpacket for a
+        /// body byte.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -246,4 +275,6 @@ pub enum Warning {
     HdmiForumVsi(HdmiForumVsiWarning),
     /// A warning from decoding a Dynamic HDR InfoFrame.
     DynamicHdr(DynamicHdrWarning),
+    /// A warning from decoding a General Control Packet.
+    GeneralControl(GeneralControlWarning),
 }

@@ -223,6 +223,7 @@ flowchart LR
 Extended documentation lives under [`doc/`](doc/).
 
 - [`doc/architecture.md`](doc/architecture.md) — wire format, encode/decode abstraction, InfoFrame types, and design principles
+- [`doc/data-island.md`](doc/data-island.md) — `decode_packet` and the packets that are not InfoFrames
 - [`doc/setup.md`](doc/setup.md) — build, test, and fuzzing commands
 - [`doc/testing.md`](doc/testing.md) — testing strategy and fuzz targets
 - [`doc/roadmap.md`](doc/roadmap.md) — planned features and future work
