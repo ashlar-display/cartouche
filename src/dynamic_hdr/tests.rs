@@ -493,14 +493,14 @@ fn into_packets_final_partial_chunk() {
 
 #[test]
 #[cfg(any(feature = "alloc", feature = "std"))]
-fn into_packets_empty_payload_yields_no_packets() {
+fn into_packets_empty_payload_yields_one_packet() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
         format_id: 0x7E,
         payload: alloc::vec![],
     };
-    assert!(frame.into_packets().unwrap().value.next().is_none());
+    assert_eq!(frame.into_packets().unwrap().value.count(), 1);
 }
 
 // --- Hdr10PlusMetadata::decode tests ---
@@ -1960,4 +1960,17 @@ fn unknown_with_a_parsed_format_identifier_is_refused() {
         };
         assert_eq!(refused_field(frame), "format_id");
     }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn unknown_with_an_empty_payload_round_trips() {
+    use crate::encode::IntoPackets;
+    let frame = DynamicHdrInfoFrame::Unknown {
+        format_id: 0x7E,
+        payload: alloc::vec![],
+    };
+    let packets: alloc::vec::Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
+    assert_eq!(decoded.value, frame);
 }

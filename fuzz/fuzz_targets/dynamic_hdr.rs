@@ -28,10 +28,8 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(first) = DynamicHdrInfoFrame::decode_sequence(&packets) {
         let re_packets: Vec<[u8; 31]> =
             first.value.clone().into_packets().expect("a decoded value encodes").value.collect();
-        if !re_packets.is_empty() {
-            if let Ok(second) = DynamicHdrInfoFrame::decode_sequence(&re_packets) {
-                assert_eq!(first.value, second.value, "round-trip mismatch");
-            }
-        }
+        let second = DynamicHdrInfoFrame::decode_sequence(&re_packets)
+            .expect("encoded packets decode");
+        assert_eq!(first.value, second.value, "round-trip mismatch");
     }
 });

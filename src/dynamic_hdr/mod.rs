@@ -411,7 +411,7 @@ impl DynamicHdrInfoFrame {
 ///
 /// Produced by [`DynamicHdrInfoFrame::into_packets`]. Yields one packet per
 /// 23-byte chunk of the serialized metadata payload; the final packet carries
-/// any remaining bytes (fewer than 23).
+/// any remaining bytes (fewer than 23). An empty payload yields one packet with none.
 pub struct DynamicHdrIter {
     format_id: u8,
     total_bytes: u16,
@@ -435,7 +435,8 @@ impl Iterator for DynamicHdrIter {
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         let payload_len = self.payload_len;
 
-        if self.offset >= payload_len {
+        // An empty payload still takes one packet: with none there is no sequence to decode.
+        if self.seq_num > 0 && self.offset >= payload_len {
             return None;
         }
 
