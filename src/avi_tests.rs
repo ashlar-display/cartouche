@@ -432,14 +432,14 @@ fn a_vic_over_127_takes_version_3() {
     }
 }
 
-/// Version 2 has 7 bits of VIC.
+/// Version 2 has 7 bits of VIC: the eighth is read, and warned of.
 #[test]
 fn the_eighth_bit_of_a_version_2_vic_is_reserved() {
     let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
     packet[3] = packet[3].wrapping_sub(0xC1_u8.wrapping_sub(packet[7]));
     packet[7] = 0xC1;
     let decoded = AviInfoFrame::decode(&packet).unwrap();
-    assert_eq!(decoded.value.vic, 65);
+    assert_eq!(decoded.value.vic, 193);
     assert!(
         decoded
             .iter_warnings()

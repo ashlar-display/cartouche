@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flag, so everything after it was 16 bits out. Its original picture info follows its flag.
 - `SlHdrOptions` has `original_picture_info_follows_its_flag`, for the receiver that reads it
   there in every message.
-- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read back from one.
+- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read whole (with a warning in an earlier
+  version).
   0.4.0 cut it to 7 bits, sending or reading another mode.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field

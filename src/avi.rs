@@ -396,14 +396,13 @@ impl AviInfoFrame {
 
         // PB4 (byte 7): rsvd[7]|VIC[6:0]
         let pb4 = packet[7];
-        decoded.value.vic = if packet[1] >= VERSION_3 {
-            pb4
-        } else {
-            if pb4 & !MAX_VERSION_2_VIC != 0 {
-                decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
-            }
-            pb4 & MAX_VERSION_2_VIC
-        };
+        // Read whole whatever the version, as `CoreELEC/common_drivers` 44c281f0
+        // (`hdmi_tx_infoframe.c:393`) and Xilinx `embeddedsw` 5aebf0de (`xv_hdmic.c:753`)
+        // do. The Linux DRM core reads 7 bits; a caller gets that by masking `vic`.
+        if packet[1] < VERSION_3 && pb4 > MAX_VERSION_2_VIC {
+            decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
+        }
+        decoded.value.vic = pb4;
 
         // PB5 (byte 8): YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let pb5 = packet[8];
