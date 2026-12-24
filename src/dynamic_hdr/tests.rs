@@ -161,8 +161,8 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
     let mut w = BitWriter::new();
     // Header
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4); // sl_hdr_mode_value_minus1
     w.write_u8(1, 4); // sl_hdr_spec_major_version_idc
     w.write_u8(0, 7); // sl_hdr_spec_minor_version_idc
@@ -239,8 +239,8 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
 
     let expected = SlHdrMetadata {
         itu_t_t35_country_code: 0xB5,
-        terminal_provider_code: 0x003C,
-        terminal_provider_oriented_code_message_idc: 0x01,
+        terminal_provider_code: 0x003A,
+        terminal_provider_oriented_code_message_idc: 0x00,
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 1,
         sl_hdr_spec_minor_version_idc: 0,
@@ -301,8 +301,8 @@ fn slhdr_full_body_round_trip() {
 fn make_slhdr_cancelled_payload() -> alloc::vec::Vec<u8> {
     let mut w = BitWriter::new();
     w.write_u8(0xB5, 8); // itu_t_t35_country_code
-    w.write_u16(0x003C, 16); // terminal_provider_code
-    w.write_u8(0x01, 8); // terminal_provider_oriented_code_message_idc
+    w.write_u16(0x003A, 16); // terminal_provider_code
+    w.write_u8(0x00, 8); // terminal_provider_oriented_code_message_idc
     w.write_u8(0, 4); // sl_hdr_mode_value_minus1
     w.write_u8(1, 4); // sl_hdr_spec_major_version_idc
     w.write_u8(0, 7); // sl_hdr_spec_minor_version_idc
@@ -318,8 +318,8 @@ fn make_slhdr_mode0_payload() -> alloc::vec::Vec<u8> {
     let mut w = BitWriter::new();
     // Header
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4); // sl_hdr_mode_value_minus1
     w.write_u8(1, 4); // sl_hdr_spec_major_version_idc
     w.write_u8(0, 7); // sl_hdr_spec_minor_version_idc
@@ -376,8 +376,8 @@ fn slhdr_unknown_payload_mode_warning() {
     // Build a minimal SL-HDR body with sl_hdr_payload_mode = 7 (unknown).
     let mut w = BitWriter::new();
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4);
     w.write_u8(1, 4);
     w.write_u8(0, 7);
@@ -424,8 +424,8 @@ fn slhdr_extension_round_trip() {
     // Build mode-0 payload with extension_present=true, 2 extension bytes.
     let mut w = BitWriter::new();
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4);
     w.write_u8(1, 4);
     w.write_u8(0, 7);
@@ -506,8 +506,8 @@ fn make_slhdr_mode1_alt_sampling_payload() -> alloc::vec::Vec<u8> {
     let mut w = BitWriter::new();
     // Header
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4);
     w.write_u8(1, 4);
     w.write_u8(0, 7);
@@ -571,8 +571,8 @@ fn make_slhdr_mode1_payload() -> alloc::vec::Vec<u8> {
     let mut w = BitWriter::new();
     // Header
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
-    w.write_u8(0x01, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(0x00, 8);
     w.write_u8(0, 4); // sl_hdr_mode_value_minus1
     w.write_u8(1, 4); // sl_hdr_spec_major_version_idc
     w.write_u8(0, 7); // sl_hdr_spec_minor_version_idc
@@ -679,8 +679,8 @@ fn slhdr_max_size_encode_no_panic() {
 
     let meta = SlHdrMetadata {
         itu_t_t35_country_code: 0xB5,
-        terminal_provider_code: 0x003C,
-        terminal_provider_oriented_code_message_idc: 0x01,
+        terminal_provider_code: 0x003A,
+        terminal_provider_oriented_code_message_idc: 0x00,
         sl_hdr_mode_value_minus1: 0,
         sl_hdr_spec_major_version_idc: 0,
         sl_hdr_spec_minor_version_idc: 0,
@@ -706,8 +706,8 @@ mod serde_tests {
     fn a_field_the_type_no_longer_has_is_refused() {
         let meta = SlHdrMetadata {
             itu_t_t35_country_code: 0xB5,
-            terminal_provider_code: 0x003C,
-            terminal_provider_oriented_code_message_idc: 0x01,
+            terminal_provider_code: 0x003A,
+            terminal_provider_oriented_code_message_idc: 0x00,
             sl_hdr_mode_value_minus1: 0,
             sl_hdr_spec_major_version_idc: 1,
             sl_hdr_spec_minor_version_idc: 0,
@@ -822,8 +822,8 @@ mod serde_tests {
     fn slhdr_cancelled_round_trip() {
         let meta = SlHdrMetadata {
             itu_t_t35_country_code: 0xB5,
-            terminal_provider_code: 0x003C,
-            terminal_provider_oriented_code_message_idc: 0x01,
+            terminal_provider_code: 0x003A,
+            terminal_provider_oriented_code_message_idc: 0x00,
             sl_hdr_mode_value_minus1: 0,
             sl_hdr_spec_major_version_idc: 1,
             sl_hdr_spec_minor_version_idc: 0,
@@ -885,7 +885,7 @@ fn data_not_retained_without_alloc_is_warned() {
     // A cancel-free SL-HDR body with the extension flag set and no extension bytes.
     let mut w = BitWriter::new();
     w.write_u8(0xB5, 8);
-    w.write_u16(0x003C, 16);
+    w.write_u16(0x003A, 16);
     w.write_u8(1, 8);
     w.write_u8(0, 4); // mode_value_minus1
     w.write_u8(1, 4); // major version
@@ -1109,4 +1109,24 @@ fn slhdr_counts_over_the_limits_are_warned() {
             ("colour_correction.count", 67),
         ]
     );
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn a_header_that_is_not_slhdrs_is_warned() {
+    for (at, field, found) in [
+        (0, "itu_t_t35_country_code", 0xB4),
+        (2, "terminal_provider_code", 0x3B),
+        (3, "terminal_provider_oriented_code_message_idc", 1),
+    ] {
+        let mut bytes = make_slhdr_cancelled_payload();
+        bytes[at] = found;
+        let mut warnings = alloc::vec::Vec::new();
+        SlHdrMetadata::decode(&bytes, &mut |w| warnings.push(w)).unwrap();
+        let found = found.into();
+        assert_eq!(
+            warnings,
+            [DynamicHdrWarning::UnexpectedHeader { field, found }]
+        );
+    }
 }

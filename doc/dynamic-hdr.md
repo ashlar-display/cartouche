@@ -109,13 +109,15 @@ Top-level fields:
 
 | Field                                         | Bits | Notes                                        |
 |-----------------------------------------------|------|----------------------------------------------|
-| `itu_t_t35_country_code`                      | 8    |                                              |
-| `terminal_provider_code`                      | 16   |                                              |
-| `terminal_provider_oriented_code_message_idc` | 8    |                                              |
+| `itu_t_t35_country_code`                      | 8    | `0xB5`                                       |
+| `terminal_provider_code`                      | 16   | `0x003A`                                     |
+| `terminal_provider_oriented_code_message_idc` | 8    | 0                                            |
 | `sl_hdr_mode_value_minus1`                    | 4    | Stored as mode − 1                           |
 | `sl_hdr_spec_major_version_idc`               | 4    |                                              |
 | `sl_hdr_spec_minor_version_idc`               | 7    |                                              |
 | `body`                                        | —    | `None` when the `sl_hdr_cancel_flag` bit is set (all parameters cancelled); see `SlHdrBody` |
+
+A header other than these is warned about and kept as read.
 
 ### `SlHdrBody`
 

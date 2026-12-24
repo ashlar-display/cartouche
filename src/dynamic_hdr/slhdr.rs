@@ -4,6 +4,14 @@ use super::{
 };
 use crate::error::{DecodeError, EncodeError};
 use crate::warn::DynamicHdrWarning;
+/// `itu_t_t35_country_code` of SL-HDR information (ETSI TS 103 433-1 V1.4.1, clause
+/// A.2.2.4).
+pub const SLHDR_COUNTRY_CODE: u8 = 0xB5;
+/// `terminal_provider_code` of SL-HDR information.
+pub const SLHDR_PROVIDER_CODE: u16 = 0x003A;
+/// `terminal_provider_oriented_code_message_idc` of SL-HDR information.
+pub const SLHDR_MESSAGE_IDC: u8 = 0;
+
 // ---------------------------------------------------------------------------
 // SL-HDR metadata types (ETSI TS 103 433-1 Table A.1)
 // ---------------------------------------------------------------------------
@@ -243,8 +251,9 @@ pub struct SlHdrExtension {
 impl SlHdrMetadata {
     /// Parse an SL-HDR metadata payload (ETSI TS 103 433-1 V1.4.1, clause A.2.2.2).
     ///
-    /// `push_warning` is called for each non-fatal anomaly: an unknown mode, a value out
-    /// of its range, or a mastering gamut that had to be assumed.
+    /// `push_warning` is called for each non-fatal anomaly: a header that is not SL-HDR's,
+    /// an unknown mode, a value out of its range, or a mastering gamut that had to be
+    /// assumed.
     ///
     /// # Errors
     ///
@@ -271,6 +280,27 @@ impl SlHdrMetadata {
         let itu_t_t35_country_code = r.read_u8(8)?;
         let terminal_provider_code = r.read_u16(16)?;
         let terminal_provider_oriented_code_message_idc = r.read_u8(8)?;
+        for (field, found, expected) in [
+            (
+                "itu_t_t35_country_code",
+                itu_t_t35_country_code.into(),
+                SLHDR_COUNTRY_CODE.into(),
+            ),
+            (
+                "terminal_provider_code",
+                terminal_provider_code,
+                SLHDR_PROVIDER_CODE,
+            ),
+            (
+                "terminal_provider_oriented_code_message_idc",
+                terminal_provider_oriented_code_message_idc.into(),
+                SLHDR_MESSAGE_IDC.into(),
+            ),
+        ] {
+            if found != expected {
+                push_warning(DynamicHdrWarning::UnexpectedHeader { field, found });
+            }
+        }
         let sl_hdr_mode_value_minus1 = r.read_u8(4)?;
         let sl_hdr_spec_major_version_idc = r.read_u8(4)?;
         let sl_hdr_spec_minor_version_idc = r.read_u8(7)?;

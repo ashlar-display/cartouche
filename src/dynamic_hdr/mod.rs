@@ -10,8 +10,8 @@ pub use crate::dynamic_hdr::hdr10plus::{
     SaturationWeightLayout, ToneMapping, WindowGeometry, WindowGeometryLayout,
 };
 pub use crate::dynamic_hdr::slhdr::{
-    SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo,
-    SlHdrTable15, SlHdrTable127,
+    SLHDR_COUNTRY_CODE, SLHDR_MESSAGE_IDC, SLHDR_PROVIDER_CODE, SlHdrMdcvInfo, SlHdrMetadata,
+    SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15, SlHdrTable127,
 };
 use crate::error::{DecodeError, EncodeError};
 

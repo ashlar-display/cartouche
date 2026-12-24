@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SL-HDR gamut mapping block: `SlHdrBody::gamut_mapping`, which 0.4.0 neither read nor
   wrote, with `SlHdrOptions` for the mastering gamut a message does not state.
   `DynamicHdrWarning` gains `MasteringGamutAssumed`.
+- `SlHdrMetadata::decode` warns about a header that is not SL-HDR's.
 - `Hdr10PlusLayout`, with `decode_with` and `encode_with`, for the two places HDR10+
   implementations differ. `DynamicHdrWarning` gains `UnexpectedHeader` and
   `ValueOutOfRange`.
