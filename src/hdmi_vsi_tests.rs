@@ -270,3 +270,52 @@ fn the_largest_structure_code_and_extended_data_are_written() {
         frame(6, &[0x40, 0x80, 0xF0])
     );
 }
+
+/// Dolby Vision's frame has this OUI and a length of 24, which re-encoding the HDMI 1.4
+/// fields would lose.
+#[test]
+fn dolby_vision_is_kept_apart() {
+    for bytes in [&[0x00u8][..], &[0x20, 1]] {
+        let packet = frame(24, bytes);
+        let decoded = decode(&packet).unwrap();
+        assert_eq!(decoded.value, InfoFramePacket::DolbyVisionVsif { packet });
+        assert!(decoded.iter_warnings().next().is_none());
+
+        let mut bad = packet;
+        bad[3] = bad[3].wrapping_add(1);
+        let decoded = decode(&bad).unwrap();
+        assert!(
+            decoded.iter_warnings().eq([crate::warn::Warning::HdmiVsi(
+                HdmiVsiWarning::ChecksumMismatch {
+                    expected: packet[3],
+                    found: bad[3]
+                }
+            )]
+            .iter())
+        );
+    }
+    // Any other length is the HDMI 1.4 frame.
+    for length in [23u8, 25] {
+        assert!(matches!(
+            decode(&frame(length, &[0])).unwrap().value,
+            InfoFramePacket::HdmiVsi(_)
+        ));
+    }
+}
+
+#[test]
+fn metadata_that_would_make_dolby_visions_length_is_refused() {
+    for (structure, len) in [
+        (Structure3d::FramePacking, 19u8),
+        (Structure3d::SideBySideHalf { ext_data: 0 }, 18),
+    ] {
+        let metadata = Metadata3d {
+            len,
+            ..Metadata3d::default()
+        };
+        assert_eq!(
+            stereo(structure, Some(metadata)).into_packets().map(|_| ()),
+            Err(EncodeError::FieldOutOfRange { field: "metadata" })
+        );
+    }
+}

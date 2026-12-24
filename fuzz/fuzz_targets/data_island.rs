@@ -27,7 +27,9 @@ fn encode(value: DataIslandPacket) -> Option<[u8; 31]> {
             InfoFramePacket::Spd(v) => first(v),
             InfoFramePacket::HdmiVsi(v) => first(v),
             InfoFramePacket::HdmiForumVsi(v) => first(v),
-            InfoFramePacket::AmdFreeSync { packet } | InfoFramePacket::Unknown { packet } => {
+            InfoFramePacket::AmdFreeSync { packet }
+            | InfoFramePacket::DolbyVisionVsif { packet }
+            | InfoFramePacket::Unknown { packet } => {
                 first(InfoFrame::Unknown { packet })
             }
             _ => None,

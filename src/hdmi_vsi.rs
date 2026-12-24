@@ -8,6 +8,10 @@ use crate::warn::HdmiVsiWarning;
 /// The HDMI OUI at PB1 to PB3 of the HDMI 1.4 Vendor-Specific InfoFrame.
 pub(crate) const HDMI_OUI: [u8; 3] = [0x03, 0x0C, 0x00];
 
+/// The length of the frame Dolby Vision is signalled with, under the same OUI. Two senders
+/// agree on it; that the length alone tells it apart is a choice.
+pub(crate) const DOLBY_VISION_LENGTH: u8 = 0x18;
+
 /// The version of the frame.
 const VERSION: u8 = 0x01;
 /// PB1, where the length starts counting, as a packet byte.
@@ -348,6 +352,10 @@ impl IntoPackets for HdmiVsi {
                 format
             }
         };
+        // A frame of this length is read as Dolby Vision's.
+        if length == DOLBY_VISION_LENGTH {
+            return out_of_range("metadata");
+        }
         packet[2] = length;
         packet[PB4] = format << FORMAT_SHIFT;
         packet[3] = crate::checksum::expected_checksum(&packet);

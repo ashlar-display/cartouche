@@ -5,10 +5,10 @@ use crate::dynamic_hdr::DynamicHdrFragment;
 use crate::error::DecodeError;
 use crate::frame::InfoFramePacket;
 use crate::hdmi_forum_vsi::{HDMI_FORUM_OUI, HdmiForumVsi};
-use crate::hdmi_vsi::{HDMI_OUI, HdmiVsi};
+use crate::hdmi_vsi::{DOLBY_VISION_LENGTH, HDMI_OUI, HdmiVsi};
 use crate::hdr_static::HdrStaticInfoFrame;
 use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
-use crate::warn::Warning;
+use crate::warn::{HdmiVsiWarning, Warning};
 
 /// Type code constants for known InfoFrame types.
 ///
@@ -55,7 +55,8 @@ pub(crate) mod type_code {
 /// VSIF packets (type code 0x81) are further dispatched on the OUI in
 /// PB1–PB3. Packets carrying the HDMI Forum OUI (0xD8, 0x5D, 0xC4) decode
 /// to [`InfoFramePacket::HdmiForumVsi`], those with the HDMI OUI (0x03, 0x0C, 0x00) to
-/// [`InfoFramePacket::HdmiVsi`], and all others to `InfoFramePacket::Unknown`.
+/// [`InfoFramePacket::HdmiVsi`], or to [`InfoFramePacket::DolbyVisionVsif`] with a length
+/// of 24, and all others to `InfoFramePacket::Unknown`.
 ///
 /// # Errors
 ///
@@ -98,6 +99,18 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
             if packet[4..7] == HDMI_FORUM_OUI {
                 Ok(HdmiForumVsi::decode(packet)?
                     .wrap(InfoFramePacket::HdmiForumVsi, Warning::HdmiForumVsi))
+            } else if packet[4..7] == HDMI_OUI && length == DOLBY_VISION_LENGTH {
+                // Dolby Vision uses this OUI too, and its length is the signal.
+                let mut decoded =
+                    Decoded::new(InfoFramePacket::DolbyVisionVsif { packet: *packet });
+                let expected = crate::checksum::expected_checksum(packet);
+                if expected != packet[3] {
+                    decoded.push_warning(Warning::HdmiVsi(HdmiVsiWarning::ChecksumMismatch {
+                        expected,
+                        found: packet[3],
+                    }));
+                }
+                Ok(decoded)
             } else if packet[4..7] == HDMI_OUI {
                 Ok(HdmiVsi::decode(packet)?.wrap(InfoFramePacket::HdmiVsi, Warning::HdmiVsi))
             } else {

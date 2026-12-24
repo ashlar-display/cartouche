@@ -103,3 +103,9 @@ An InfoFrame, so `decode` takes it too. Version 1. `video_format` is PB4 bits 5â
 public sources disagree on its header byte. A length that ends before the format's fields is
 an error. A longer frame, as some senders write, is read and warned with
 `LongerThanContent`, and non-zero bytes after the content with `ReservedBitsSet`.
+
+Dolby Vision is signalled with the same OUI and a length of 24. It decodes to
+`InfoFramePacket::DolbyVisionVsif`, which holds the whole packet, since the length is the
+signal and writing the HDMI 1.4 fields alone would lose it; `HdmiVsi::decode` reads the
+video format it also carries. Telling it apart by the length alone is a choice. `HdmiVsi`
+refuses to write a frame of that length.

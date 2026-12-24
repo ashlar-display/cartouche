@@ -92,6 +92,13 @@ pub enum InfoFramePacket {
     HdmiForumVsi(HdmiForumVsi),
     /// A decoded HDMI 1.4 Vendor-Specific InfoFrame.
     HdmiVsi(HdmiVsi),
+    /// Dolby Vision's Vendor-Specific InfoFrame, which has the HDMI OUI and a length of 24.
+    /// Its content is not read; [`InfoFrame::Unknown`] sends it again unchanged.
+    /// [`HdmiVsi::decode`] reads the video format it also carries.
+    DolbyVisionVsif {
+        /// The whole packet.
+        packet: [u8; 31],
+    },
     /// One packet from a Dynamic HDR sequence.
     DynamicHdrFragment(DynamicHdrFragment),
     /// A packet that is not recognised: an unknown type code, or a Vendor-Specific
