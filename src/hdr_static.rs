@@ -1,6 +1,6 @@
 /// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
 ///
-/// The static metadata descriptor ID, 3 bits of PB1.
+/// The static metadata descriptor ID, 3 bits of PB2.
 const MAX_DESCRIPTOR_ID: u8 = 0x07;
 
 /// Identifies the transfer function applied to the content. This governs how
@@ -29,17 +29,18 @@ pub enum Eotf {
 /// get CIE 1931 xy). Mastering luminance values are in cd/m²; MaxCLL and
 /// MaxFALL are in cd/m².
 ///
-/// Primary order follows CTA-861 / SMPTE ST 2086: green first, then blue,
-/// then red.
+/// The three primaries are in the order of the wire and carry no colour names, because
+/// senders disagree on it. Red, green, blue: gamescope 7b1e43e0
+/// `src/Backends/DRMBackend.cpp:3653-3658`, `KWin` f9b25151
+/// `src/backends/drm/drm_pipeline.cpp:761-765`, Mutter 9214ce77
+/// `src/backends/meta-output.c:563-565`. Green, blue, red: `CoreELEC/common_drivers`
+/// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
+/// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticMetadataType1 {
-    /// Mastering display green primary chromaticity (x, y) × 50 000.
-    pub primaries_green: [u16; 2],
-    /// Mastering display blue primary chromaticity (x, y) × 50 000.
-    pub primaries_blue: [u16; 2],
-    /// Mastering display red primary chromaticity (x, y) × 50 000.
-    pub primaries_red: [u16; 2],
+    /// The mastering display's three primaries, (x, y) × 50 000 each, in wire order.
+    pub display_primaries: [[u16; 2]; 3],
     /// Mastering display white point (x, y) × 50 000.
     pub white_point: [u16; 2],
     /// Maximum mastering display luminance in cd/m².
@@ -52,7 +53,44 @@ pub struct StaticMetadataType1 {
     pub max_fall: u16,
 }
 
-/// Static metadata payload, selected by the descriptor ID field (PB1 bits 5–3).
+/// The three primaries by colour, (x, y) × 50 000 each.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgbPrimaries {
+    /// The red primary.
+    pub red: [u16; 2],
+    /// The green primary.
+    pub green: [u16; 2],
+    /// The blue primary.
+    pub blue: [u16; 2],
+}
+
+impl StaticMetadataType1 {
+    /// Which of [`display_primaries`](Self::display_primaries) is which colour, told from
+    /// their coordinates and not from their order: red has the largest x, green the largest
+    /// y and blue is the third. This rule is chosen from one reader, `CoreELEC/common_drivers`
+    /// 44c281f0 `drivers/media/enhancement/amdolby_vision/amdv.c:9340-9391`, which picks an
+    /// index where two points tie and this does not.
+    ///
+    /// `None` when the coordinates do not say: two points share the largest x or the
+    /// largest y, or one point has both, as with metadata left at zero.
+    #[must_use]
+    pub fn rgb_primaries(&self) -> Option<RgbPrimaries> {
+        let points = self.display_primaries;
+        // The one point whose coordinate `axis` is above both others.
+        let largest = |axis: usize| {
+            (0..3).find(|&i| (0..3).all(|j| i == j || points[i][axis] > points[j][axis]))
+        };
+        let (red, green) = (largest(0)?, largest(1)?);
+        (red != green).then(|| RgbPrimaries {
+            red: points[red],
+            green: points[green],
+            blue: points[3 - red - green],
+        })
+    }
+}
+
+/// Static metadata payload, selected by the descriptor ID field (PB2 bits 2–0).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -61,12 +99,14 @@ pub enum StaticMetadata {
     Type1(StaticMetadataType1),
     /// An unrecognised descriptor ID.
     ///
-    /// `data` carries the raw payload bytes PB2–PB27 verbatim.
+    /// `data` carries the raw payload bytes PB3–PB27 verbatim.
     Unknown {
-        /// The raw descriptor ID value from PB1 bits 5–3.
+        /// The raw descriptor ID value from PB2 bits 2–0.
         descriptor_id: u8,
-        /// Raw payload bytes following the EOTF/descriptor byte (PB2–PB27).
-        data: [u8; 26],
+        /// The `InfoFrame`'s length, counted from PB1: 2 and the bytes of `data` it covers.
+        length: u8,
+        /// Raw payload bytes after the descriptor ID (PB3–PB27).
+        data: [u8; MAX_METADATA],
     },
 }
 
@@ -79,15 +119,37 @@ pub enum StaticMetadata {
 pub struct HdrStaticInfoFrame {
     /// Electro-optical transfer function (EOTF, PB1 bits 2–0).
     pub eotf: Eotf,
-    /// Static metadata payload, identified by the descriptor ID in PB1 bits 5–3.
+    /// Static metadata payload, identified by the descriptor ID in PB2 bits 2–0.
     pub metadata: StaticMetadata,
 }
 
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::HdrStaticWarning;
 
+// PB1 the EOTF, PB2 the descriptor ID, data from PB3: torvalds/linux 4dce97c6
+// drivers/video/hdmi.c:777-785, Xilinx/embeddedsw 5aebf0de
+// .../v_hdmi_common/src/xv_hdmic.c:1401-1409, NVIDIA/open-gpu-kernel-modules a4b95f6a
+// src/common/modeset/timing/nvtiming.h:4345-4356.
+/// The EOTF, 3 bits of PB1.
+const EOTF_MASK: u8 = 0x07;
+/// The first reserved bit of PB1 and of PB2, above the 3-bit field in each.
+const FIRST_RESERVED_BIT: u8 = 3;
+/// Where PB1 and PB2 are in the packet.
+const PB1: usize = 4;
+const PB2: usize = 5;
+/// The bytes the length counts ahead of the metadata: PB1 and PB2.
+const BEFORE_METADATA: usize = 2;
+/// The bytes from PB3 to PB27.
+const MAX_METADATA: usize = 25;
+/// The first byte of the metadata, PB3.
+const METADATA: usize = 6;
+/// The first byte after type-1 metadata, PB27.
+const AFTER_TYPE_1: usize = 30;
+/// The longest an `InfoFrame` can be, PB1 to PB27.
+const MAX_LENGTH: u8 = 27;
 /// The version every surveyed sender writes.
 const VERSION: u8 = 1;
 /// The length every surveyed sender writes with a type-1 descriptor: PB1 to PB26.
@@ -112,7 +174,7 @@ impl HdrStaticInfoFrame {
         packet: &[u8; 31],
     ) -> Result<Decoded<HdrStaticInfoFrame, HdrStaticWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
@@ -120,7 +182,8 @@ impl HdrStaticInfoFrame {
             eotf: Eotf::TraditionalGammaSdr,
             metadata: StaticMetadata::Unknown {
                 descriptor_id: 0,
-                data: [0u8; 26],
+                length: 0,
+                data: [0u8; MAX_METADATA],
             },
         });
 
@@ -134,15 +197,19 @@ impl HdrStaticInfoFrame {
             });
         }
 
-        // PB1 (byte 4): bits[7:6] reserved, bits[5:3] = descriptor ID, bits[2:0] = EOTF
-        let pb1 = packet[4];
-        for bit in [6u8, 7] {
-            if pb1 & (1 << bit) != 0 {
-                decoded.push_warning(HdrStaticWarning::ReservedFieldNonZero { byte: 4, bit });
+        // PB1 (byte 4): bits[2:0] = EOTF. PB2 (byte 5): bits[2:0] = descriptor ID.
+        for byte in [PB1, PB2] {
+            for bit in FIRST_RESERVED_BIT..8 {
+                if packet[byte] & (1 << bit) != 0 {
+                    decoded.push_warning(HdrStaticWarning::ReservedFieldNonZero {
+                        byte: byte as u8,
+                        bit,
+                    });
+                }
             }
         }
-        let eotf_raw = pb1 & 0x07;
-        let descriptor_id = (pb1 >> 3) & MAX_DESCRIPTOR_ID;
+        let eotf_raw = packet[PB1] & EOTF_MASK;
+        let descriptor_id = packet[PB2] & MAX_DESCRIPTOR_ID;
 
         decoded.value.eotf = match eotf_raw {
             0 => Eotf::TraditionalGammaSdr,
@@ -159,7 +226,11 @@ impl HdrStaticInfoFrame {
         };
 
         // Where the bytes nobody reads start: an unknown descriptor keeps them all.
-        let unread = if descriptor_id == 0 { 29 } else { packet.len() };
+        let unread = if descriptor_id == 0 {
+            AFTER_TYPE_1
+        } else {
+            PB1 + usize::from(length).max(BEFORE_METADATA)
+        };
 
         // An unknown descriptor's length is not known.
         for (field, found, expected) in [
@@ -177,27 +248,17 @@ impl HdrStaticInfoFrame {
 
         decoded.value.metadata = match descriptor_id {
             0 => {
+                let word = |index: usize| {
+                    let at = METADATA + 2 * index;
+                    u16::from_le_bytes([packet[at], packet[at + 1]])
+                };
                 let md = StaticMetadataType1 {
-                    primaries_green: [
-                        u16::from_le_bytes([packet[5], packet[6]]),
-                        u16::from_le_bytes([packet[7], packet[8]]),
-                    ],
-                    primaries_blue: [
-                        u16::from_le_bytes([packet[9], packet[10]]),
-                        u16::from_le_bytes([packet[11], packet[12]]),
-                    ],
-                    primaries_red: [
-                        u16::from_le_bytes([packet[13], packet[14]]),
-                        u16::from_le_bytes([packet[15], packet[16]]),
-                    ],
-                    white_point: [
-                        u16::from_le_bytes([packet[17], packet[18]]),
-                        u16::from_le_bytes([packet[19], packet[20]]),
-                    ],
-                    max_mastering_luminance: u16::from_le_bytes([packet[21], packet[22]]),
-                    min_mastering_luminance: u16::from_le_bytes([packet[23], packet[24]]),
-                    max_cll: u16::from_le_bytes([packet[25], packet[26]]),
-                    max_fall: u16::from_le_bytes([packet[27], packet[28]]),
+                    display_primaries: [[word(0), word(1)], [word(2), word(3)], [word(4), word(5)]],
+                    white_point: [word(6), word(7)],
+                    max_mastering_luminance: word(8),
+                    min_mastering_luminance: word(9),
+                    max_cll: word(10),
+                    max_fall: word(11),
                 };
                 StaticMetadata::Type1(md)
             }
@@ -206,10 +267,13 @@ impl HdrStaticInfoFrame {
                     field: "static_metadata_descriptor_id",
                     raw: id,
                 });
-                let mut data = [0u8; 26];
-                data.copy_from_slice(&packet[5..31]);
+                let mut data = [0u8; MAX_METADATA];
+                let covered = usize::from(length).saturating_sub(BEFORE_METADATA);
+                data[..covered.min(MAX_METADATA)]
+                    .copy_from_slice(&packet[METADATA..][..covered.min(MAX_METADATA)]);
                 StaticMetadata::Unknown {
                     descriptor_id: id,
+                    length,
                     data,
                 }
             }
@@ -246,39 +310,36 @@ impl IntoPackets for HdrStaticInfoFrame {
             Eotf::Hlg => 3,
         };
 
-        let mut hp = [0u8; 30];
-        hp[0] = 0x87; // type code
-        hp[1] = 0x01; // version
-        // length: PB1 through PB25 = 25 bytes for Type 1; PB1 + 26 raw bytes for Unknown
-        // We always encode 26 payload bytes (PB1–PB26) to keep a fixed-length packet.
-        hp[2] = 26;
+        let mut packet = [0u8; 31];
+        packet[0] = type_code::HDR_STATIC;
+        packet[1] = VERSION;
+        packet[2] = TYPE_1_LENGTH;
+        packet[PB1] = eotf_raw;
 
         match self.metadata {
             StaticMetadata::Type1(md) => {
-                hp[3] = eotf_raw & 0x07; // descriptor_id = 0, so no shift needed
-
-                let write_u16 = |buf: &mut [u8; 30], offset: usize, val: u16| {
-                    let [lo, hi] = val.to_le_bytes();
-                    buf[offset] = lo;
-                    buf[offset + 1] = hi;
-                };
-
-                write_u16(&mut hp, 4, md.primaries_green[0]);
-                write_u16(&mut hp, 6, md.primaries_green[1]);
-                write_u16(&mut hp, 8, md.primaries_blue[0]);
-                write_u16(&mut hp, 10, md.primaries_blue[1]);
-                write_u16(&mut hp, 12, md.primaries_red[0]);
-                write_u16(&mut hp, 14, md.primaries_red[1]);
-                write_u16(&mut hp, 16, md.white_point[0]);
-                write_u16(&mut hp, 18, md.white_point[1]);
-                write_u16(&mut hp, 20, md.max_mastering_luminance);
-                write_u16(&mut hp, 22, md.min_mastering_luminance);
-                write_u16(&mut hp, 24, md.max_cll);
-                write_u16(&mut hp, 26, md.max_fall);
-                // hp[28..29] = PB26 reserved, already zero.
+                // PB2 is 0, the type-1 descriptor ID.
+                let words = [
+                    md.display_primaries[0][0],
+                    md.display_primaries[0][1],
+                    md.display_primaries[1][0],
+                    md.display_primaries[1][1],
+                    md.display_primaries[2][0],
+                    md.display_primaries[2][1],
+                    md.white_point[0],
+                    md.white_point[1],
+                    md.max_mastering_luminance,
+                    md.min_mastering_luminance,
+                    md.max_cll,
+                    md.max_fall,
+                ];
+                for (bytes, word) in packet[METADATA..].chunks_exact_mut(2).zip(words) {
+                    bytes.copy_from_slice(&word.to_le_bytes());
+                }
             }
             StaticMetadata::Unknown {
                 descriptor_id,
+                length,
                 data,
             } => {
                 // 0 is Type 1, which has a variant of its own.
@@ -287,17 +348,20 @@ impl IntoPackets for HdrStaticInfoFrame {
                         field: "descriptor_id",
                     });
                 }
-                hp[3] = (descriptor_id << 3) + eotf_raw;
-                hp[4..30].copy_from_slice(&data);
+                if length > MAX_LENGTH {
+                    return Err(crate::error::EncodeError::FieldOutOfRange { field: "length" });
+                }
+                let covered = usize::from(length).saturating_sub(BEFORE_METADATA);
+                if data.iter().skip(covered).any(|&byte| byte != 0) {
+                    return Err(crate::error::EncodeError::DataBeyondCount { field: "data" });
+                }
+                packet[2] = length;
+                packet[PB2] = descriptor_id;
+                packet[METADATA..].copy_from_slice(&data);
             }
         }
 
-        let checksum = crate::checksum::compute_checksum(&hp);
-
-        let mut packet = [0u8; 31];
-        packet[..3].copy_from_slice(&hp[..3]);
-        packet[3] = checksum;
-        packet[4..].copy_from_slice(&hp[3..]);
+        packet[3] = crate::checksum::expected_checksum(&packet);
 
         Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }

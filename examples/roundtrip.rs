@@ -78,6 +78,7 @@ fn audio_round_trip() {
         sample_size: SampleSize::Bits24,
         coding_ext: 0,
         channel_allocation: 0x13,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::Plus10Db,
         downmix_inhibit: true,
     };
@@ -102,9 +103,7 @@ fn hdr_static_round_trip() {
     let original = HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [15000, 30000],
-            primaries_blue: [7500, 3000],
-            primaries_red: [34000, 16000],
+            display_primaries: [[15000, 30000], [7500, 3000], [34000, 16000]],
             white_point: [15635, 16450],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,

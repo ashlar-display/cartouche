@@ -1,7 +1,42 @@
-/// Audio coding type (CT field, PB1 bits 6–3).
+/// Audio coding type (CT field, PB1 bits 7–4).
 ///
 /// The channel counts CC can say; CC 0 is [`ChannelCount::ReferToStream`].
 const CHANNEL_COUNTS: core::ops::RangeInclusive<u8> = 2..=8;
+// The layout of PB1 and PB5 and the LFE codes, as these write or name them:
+// torvalds/linux 4dce97c6 drivers/video/hdmi.c:402-414,
+// Xilinx/embeddedsw 5aebf0de .../v_hdmi_common/src/xv_hdmic.c:1186-1210,
+// NVIDIA/open-gpu-kernel-modules a4b95f6a src/common/modeset/timing/nvtiming.h:3533-3606,
+// openharmony/device_soc_hisilicon 1ee91262 .../hdmi/src/mkp/drv_hdmi_infoframe.c:250-262.
+/// Where PB1 to PB5 are in the packet.
+const PB1: usize = 4;
+const PB2: usize = 5;
+const PB3: usize = 6;
+const PB4: usize = 7;
+const PB5: usize = 8;
+/// The channel count less one, the low bits of PB1.
+const CHANNEL_COUNT: u8 = 0x07;
+/// Where the sample frequency starts in PB2, and its width.
+const SAMPLE_FREQ_SHIFT: u8 = 2;
+const SAMPLE_FREQ: u8 = 0x07;
+/// The sample size, the low bits of PB2.
+const SAMPLE_SIZE: u8 = 0x03;
+/// The reserved bits of PB2 and of PB3.
+const PB2_RESERVED_BITS: [u8; 3] = [5, 6, 7];
+const PB3_RESERVED_BITS: [u8; 3] = [5, 6, 7];
+/// Downmix inhibit, in PB5.
+const DOWNMIX_INHIBIT: u8 = 0x80;
+/// The one reserved bit of PB5.
+const PB5_RESERVED_BIT: u8 = 2;
+/// Where the coding type starts in PB1.
+const CODING_TYPE_SHIFT: u8 = 4;
+/// The one reserved bit of PB1, between the coding type and the channel count.
+const PB1_RESERVED_BIT: u8 = 3;
+/// Where the level shift value starts in PB5.
+const LEVEL_SHIFT_SHIFT: u8 = 3;
+/// The widest level shift value, 4 bits.
+const MAX_LEVEL_SHIFT: u8 = 0x0F;
+/// The LFE playback level, the low bits of PB5.
+const LFE_LEVEL: u8 = 0x03;
 /// The coding extension type, 5 bits of PB3.
 const MAX_CODING_EXT: u8 = 0x1F;
 
@@ -46,7 +81,7 @@ pub enum AudioCodingType {
     Extension,
 }
 
-/// Audio channel count (CC field, PB1  erwinbits 2–0).
+/// Audio channel count (CC field, PB1 bits 2–0).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -98,18 +133,17 @@ pub enum SampleSize {
     Bits24,
 }
 
-/// LFE channel playback level relative to the other channels (LSV field,
-/// PB5 bits 6–3).
+/// LFE channel playback level relative to the other channels (PB5 bits 1–0).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LfePlaybackLevel {
-    /// No LFE playback level information (LSV = 0).
+    /// No LFE playback level information (code 0).
     NoInfo,
-    /// LFE is played back at +10 dB relative to the other channels (LSV = 1).
-    Plus10Db,
-    /// LFE is played back at 0 dB relative to the other channels (LSV = 2).
+    /// LFE is played back at 0 dB relative to the other channels (code 1).
     Ref0Db,
+    /// LFE is played back at +10 dB relative to the other channels (code 2).
+    Plus10Db,
 }
 
 /// An Audio InfoFrame (CEA-861, type code 0x84).
@@ -122,7 +156,7 @@ pub enum LfePlaybackLevel {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioInfoFrame {
-    /// Audio coding type (CT, PB1 bits 6–3).
+    /// Audio coding type (CT, PB1 bits 7–4).
     pub coding_type: AudioCodingType,
     /// Number of audio channels (CC, PB1 bits 2–0).
     pub channel_count: ChannelCount,
@@ -139,7 +173,9 @@ pub struct AudioInfoFrame {
     /// Selects the speaker layout.
     /// `0x00` is stereo (FL/FR); `0x01` adds LFE; `0x02` adds FC; etc.
     pub channel_allocation: u8,
-    /// LFE playback level relative to the other channels (LSV, PB5 bits 6–3).
+    /// Level shift value for downmixing: the attenuation in dB, 0 to 15 (PB5 bits 6–3).
+    pub level_shift: u8,
+    /// LFE playback level relative to the other channels (PB5 bits 1–0).
     pub lfe_playback_level: LfePlaybackLevel,
     /// Prohibit downmixing by the sink (DM_INH, PB5 bit 7).
     ///
@@ -148,6 +184,7 @@ pub struct AudioInfoFrame {
     pub downmix_inhibit: bool,
 }
 
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
@@ -187,6 +224,7 @@ impl AudioInfoFrame {
             sample_size: SampleSize::ReferToStream,
             coding_ext: 0,
             channel_allocation: 0,
+            level_shift: 0,
             lfe_playback_level: LfePlaybackLevel::NoInfo,
             downmix_inhibit: false,
         });
@@ -210,13 +248,16 @@ impl AudioInfoFrame {
             }
         }
 
-        // PB1 (byte 4): bits[6:3] = CT, bits[2:0] = CC
-        let pb1 = packet[4];
-        if pb1 & 0x80 != 0 {
-            decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 4, bit: 7 });
+        // PB1 (byte 4): bits[7:4] = CT, bit[3] reserved, bits[2:0] = CC
+        let pb1 = packet[PB1];
+        if pb1 & (1 << PB1_RESERVED_BIT) != 0 {
+            decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                byte: PB1 as u8,
+                bit: PB1_RESERVED_BIT,
+            });
         }
-        let ct = (pb1 >> 3) & 0x0F;
-        let cc = pb1 & 0x07;
+        let ct = pb1 >> CODING_TYPE_SHIFT;
+        let cc = pb1 & CHANNEL_COUNT;
 
         decoded.value.coding_type = match ct {
             0 => AudioCodingType::ReferToStream,
@@ -244,14 +285,17 @@ impl AudioInfoFrame {
         };
 
         // PB2 (byte 5): bits[7:5] reserved, bits[4:2] = SF, bits[1:0] = SS
-        let pb2 = packet[5];
-        for bit in [5u8, 6, 7] {
+        let pb2 = packet[PB2];
+        for bit in PB2_RESERVED_BITS {
             if pb2 & (1 << bit) != 0 {
-                decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 5, bit });
+                decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                    byte: PB2 as u8,
+                    bit,
+                });
             }
         }
-        let sf = (pb2 >> 2) & 0x07;
-        let ss = pb2 & 0x03;
+        let sf = (pb2 >> SAMPLE_FREQ_SHIFT) & SAMPLE_FREQ;
+        let ss = pb2 & SAMPLE_SIZE;
 
         decoded.value.sample_freq = match sf {
             0 => SampleFrequency::ReferToStream,
@@ -274,34 +318,39 @@ impl AudioInfoFrame {
         };
 
         // PB3 (byte 6): bits[7:5] reserved, bits[4:0] = CXT
-        let pb3 = packet[6];
-        for bit in [5u8, 6, 7] {
+        let pb3 = packet[PB3];
+        for bit in PB3_RESERVED_BITS {
             if pb3 & (1 << bit) != 0 {
-                decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 6, bit });
+                decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                    byte: PB3 as u8,
+                    bit,
+                });
             }
         }
         decoded.value.coding_ext = pb3 & MAX_CODING_EXT;
 
         // PB4 (byte 7): channel allocation
-        decoded.value.channel_allocation = packet[7];
+        decoded.value.channel_allocation = packet[PB4];
 
-        // PB5 (byte 8): bit[7] = DM_INH, bits[6:3] = LSV, bits[2:0] reserved
-        let pb5 = packet[8];
-        for bit in [0u8, 1, 2] {
-            if pb5 & (1 << bit) != 0 {
-                decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 8, bit });
-            }
+        // PB5 (byte 8): bit[7] = DM_INH, bits[6:3] = LSV, bit[2] reserved, bits[1:0] = LFEPBL
+        let pb5 = packet[PB5];
+        if pb5 & (1 << PB5_RESERVED_BIT) != 0 {
+            decoded.push_warning(AudioWarning::ReservedFieldNonZero {
+                byte: PB5 as u8,
+                bit: PB5_RESERVED_BIT,
+            });
         }
-        decoded.value.downmix_inhibit = pb5 & 0x80 != 0;
-        let lsv = (pb5 >> 3) & 0x0F;
-        decoded.value.lfe_playback_level = match lsv {
+        decoded.value.downmix_inhibit = pb5 & DOWNMIX_INHIBIT != 0;
+        decoded.value.level_shift = (pb5 >> LEVEL_SHIFT_SHIFT) & MAX_LEVEL_SHIFT;
+        let lfe = pb5 & LFE_LEVEL;
+        decoded.value.lfe_playback_level = match lfe {
             0 => LfePlaybackLevel::NoInfo,
-            1 => LfePlaybackLevel::Plus10Db,
-            2 => LfePlaybackLevel::Ref0Db,
+            1 => LfePlaybackLevel::Ref0Db,
+            2 => LfePlaybackLevel::Plus10Db,
             _ => {
                 decoded.push_warning(AudioWarning::UnknownEnumValue {
                     field: "lfe_playback_level",
-                    raw: lsv,
+                    raw: lfe,
                 });
                 LfePlaybackLevel::NoInfo
             }
@@ -358,6 +407,11 @@ impl IntoPackets for AudioInfoFrame {
                 });
             }
         };
+        if self.level_shift > MAX_LEVEL_SHIFT {
+            return Err(crate::error::EncodeError::FieldOutOfRange {
+                field: "level_shift",
+            });
+        }
         if self.coding_ext > MAX_CODING_EXT {
             return Err(crate::error::EncodeError::FieldOutOfRange {
                 field: "coding_ext",
@@ -382,31 +436,26 @@ impl IntoPackets for AudioInfoFrame {
             SampleSize::Bits24 => 3,
         };
 
-        let lsv: u8 = match self.lfe_playback_level {
+        let lfe: u8 = match self.lfe_playback_level {
             LfePlaybackLevel::NoInfo => 0,
-            LfePlaybackLevel::Plus10Db => 1,
-            LfePlaybackLevel::Ref0Db => 2,
+            LfePlaybackLevel::Ref0Db => 1,
+            LfePlaybackLevel::Plus10Db => 2,
         };
 
-        // Build the 30 bytes that feed into checksum computation:
-        // [type, version, length, PB1..PB27].
-        let mut hp = [0u8; 30];
-        hp[0] = 0x84; // type code
-        hp[1] = 0x01; // version
-        hp[2] = 0x0A; // length = 10
-        hp[3] = (ct << 3) + cc; // PB1
-        hp[4] = (sf << 2) + ss; // PB2: the fields do not overlap
-        hp[5] = self.coding_ext; // PB3
-        hp[6] = self.channel_allocation; // PB4
-        hp[7] = ((self.downmix_inhibit as u8) << 7) | (lsv << 3); // PB5
-        // PB6–PB10 (hp[8]–hp[12]) are reserved; already zero.
-
-        let checksum = crate::checksum::compute_checksum(&hp);
-
         let mut packet = [0u8; 31];
-        packet[..3].copy_from_slice(&hp[..3]); // type, version, length
-        packet[3] = checksum;
-        packet[4..].copy_from_slice(&hp[3..]); // PB1..PB27
+        packet[0] = type_code::AUDIO;
+        packet[1] = VERSION;
+        packet[2] = LENGTH;
+        // The fields of a byte do not overlap. PB6 on is reserved and stays zero.
+        packet[PB1] = (ct << CODING_TYPE_SHIFT) + cc;
+        packet[PB2] = (sf << SAMPLE_FREQ_SHIFT) + ss;
+        packet[PB3] = self.coding_ext;
+        packet[PB4] = self.channel_allocation;
+        packet[PB5] = (self.level_shift << LEVEL_SHIFT_SHIFT) + lfe;
+        if self.downmix_inhibit {
+            packet[PB5] += DOWNMIX_INHIBIT;
+        }
+        packet[3] = crate::checksum::expected_checksum(&packet);
 
         Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }

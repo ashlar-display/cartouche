@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The Audio InfoFrame is read and written where senders put its fields. 0.4.0 had the coding
+  type one bit low (AC-3 went out as LPCM), the LFE playback level where the level shift
+  value belongs, and its codes for 0 dB and +10 dB swapped.
+- `AudioInfoFrame` has `level_shift`.
+- The HDR Static InfoFrame has the descriptor ID in PB2 and the metadata from PB3, as
+  senders write it. 0.4.0 put the ID in PB1, so every value was a byte early.
+  `StaticMetadata::Unknown` holds 25 bytes and the frame's `length`.
+- `StaticMetadataType1::display_primaries` replaces `primaries_green`, `primaries_blue` and
+  `primaries_red`: senders disagree on which colour comes first.
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
   hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
   `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
@@ -76,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `StaticMetadataType1::rgb_primaries`: the HDR static primaries by colour, told from their
+  coordinates.
 - `Hdr10PlusMetadata::encode` and `SlHdrMetadata::encode` write metadata into a caller's
   buffer.
 - The SL-HDR gamut mapping block: `SlHdrBody::gamut_mapping`, which 0.4.0 neither read nor

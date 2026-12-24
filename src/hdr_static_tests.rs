@@ -5,9 +5,7 @@ fn type1_frame() -> HdrStaticInfoFrame {
     HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [0x3D13, 0x8000],
-            primaries_blue: [0x1DB5, 0x0452],
-            primaries_red: [0x84D0, 0x3D13],
+            display_primaries: [[0x3D13, 0x8000], [0x1DB5, 0x0452], [0x84D0, 0x3D13]],
             white_point: [0x3D13, 0x4042],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,
@@ -86,13 +84,14 @@ fn eotf_variants_round_trip() {
 
 #[test]
 fn unknown_metadata_round_trip() {
-    let mut data = [0u8; 26];
+    let mut data = [0u8; 25];
     data[0] = 0xAB;
-    data[25] = 0xCD;
+    data[24] = 0xCD;
     let frame = HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
             descriptor_id: 3,
+            length: 27,
             data,
         },
     };
@@ -107,12 +106,13 @@ fn unknown_metadata_round_trip() {
     )));
     if let StaticMetadata::Unknown {
         descriptor_id,
+        length: 27,
         data: d,
     } = decoded.value.metadata
     {
         assert_eq!(descriptor_id, 3);
         assert_eq!(d[0], 0xAB);
-        assert_eq!(d[25], 0xCD);
+        assert_eq!(d[24], 0xCD);
     } else {
         panic!("expected Unknown metadata variant");
     }
@@ -134,7 +134,7 @@ fn reserved_pb1_bits_warning() {
 #[test]
 fn unknown_descriptor_id_warns() {
     let mut packet = type1_frame().into_packets().unwrap().value.next().unwrap();
-    packet[4] = (packet[4] & !0x38) | (0x05 << 3); // set descriptor_id to 5
+    packet[5] = 0x05; // set descriptor_id to 5
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
@@ -161,9 +161,7 @@ fn hdr_static_info_frame_round_trip() {
     let frame = HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [0x8500, 0x6600],
-            primaries_blue: [0x1D00, 0x0900],
-            primaries_red: [0x8A00, 0x3E00],
+            display_primaries: [[0x8500, 0x6600], [0x1D00, 0x0900], [0x8A00, 0x3E00]],
             white_point: [0x3D13, 0x4042],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,
@@ -179,14 +177,16 @@ fn hdr_static_info_frame_round_trip() {
 #[test]
 fn an_over_wide_descriptor_id_is_refused() {
     let mut frame = type1_frame();
-    let data = [0; 26];
+    let data = [0; 25];
     frame.metadata = StaticMetadata::Unknown {
         descriptor_id: 7,
+        length: 27,
         data,
     };
     assert!(frame.clone().into_packets().is_ok());
     frame.metadata = StaticMetadata::Unknown {
         descriptor_id: 8,
+        length: 27,
         data,
     };
     let field = "descriptor_id";
@@ -203,7 +203,8 @@ fn an_unknown_descriptor_of_0_is_refused() {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
             descriptor_id: 0,
-            data: [0xAA; 26],
+            length: 27,
+            data: [0xAA; 25],
         },
     };
     let error = frame.into_packets().map(|_| ()).unwrap_err();
@@ -232,17 +233,16 @@ fn a_byte_nobody_reads_is_warned_of() {
                 )
             })
     };
-    assert!(warned(29));
+    assert!(!warned(29));
     assert!(warned(30));
-    assert!(!warned(29 - 1));
 }
 
-/// An unknown descriptor keeps every byte, so none of them is warned of as dropped.
+/// An unknown descriptor keeps every byte its length covers, so none of them is warned of.
 #[test]
 fn the_bytes_of_an_unknown_descriptor_are_not_dropped() {
     let mut packet = [0u8; 31];
-    packet[4] = 1 << 3;
-    packet[29] = 0xB0;
+    packet[2] = 27;
+    packet[5] = 1;
     packet[30] = 0xB0;
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(
@@ -289,11 +289,150 @@ fn an_unknown_descriptor_may_have_any_length() {
     let mut packet = [0u8; 31];
     packet[1] = 1;
     packet[2] = 5;
-    packet[4] = 1 << 3;
+    packet[5] = 1;
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
     assert!(
         !decoded
             .iter_warnings()
             .any(|w| matches!(w, crate::warn::HdrStaticWarning::UnexpectedHeader { .. }))
     );
+}
+
+/// A packet put together by hand from what senders write: the EOTF in PB1, the descriptor
+/// ID in PB2, and the metadata from PB3, low byte first.
+#[test]
+fn a_sender_s_packet_is_read_and_written() {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x87, 1, 26]);
+    packet[4] = 2; // PQ
+    let words: [u16; 12] = [
+        0x1234, 0x2345, 0x3456, 0x4567, 0x5678, 0x6789, 0x789A, 0x89AB, 1000, 5, 900, 400,
+    ];
+    for (i, word) in words.iter().enumerate() {
+        packet[6 + 2 * i..8 + 2 * i].copy_from_slice(&word.to_le_bytes());
+    }
+    packet[3] = crate::checksum::expected_checksum(&packet);
+
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.iter_warnings().count(), 0);
+    let frame = decoded.value.clone();
+    assert_eq!(frame.eotf, Eotf::Pq);
+    let StaticMetadata::Type1(md) = &frame.metadata else {
+        panic!("not type 1");
+    };
+    assert_eq!(
+        md.display_primaries,
+        [[0x1234, 0x2345], [0x3456, 0x4567], [0x5678, 0x6789]]
+    );
+    assert_eq!(md.white_point, [0x789A, 0x89AB]);
+    assert_eq!(md.max_mastering_luminance, 1000);
+    assert_eq!(md.min_mastering_luminance, 5);
+    assert_eq!((md.max_cll, md.max_fall), (900, 400));
+    assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
+}
+
+/// The bits above the two 3-bit fields are reserved, and PB27 is past the metadata.
+#[test]
+fn each_reserved_bit_is_warned_of() {
+    for byte in [4u8, 5] {
+        for bit in 3..8 {
+            let mut packet = [0u8; 31];
+            packet[usize::from(byte)] = 1 << bit;
+            let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+            assert!(
+                decoded.iter_warnings().any(
+                    |w| *w == crate::warn::HdrStaticWarning::ReservedFieldNonZero { byte, bit }
+                ),
+                "{byte} {bit}"
+            );
+        }
+    }
+}
+
+/// An unknown descriptor keeps the length it came with, and what lies past it is warned of
+/// and not kept.
+#[test]
+fn an_unknown_descriptor_keeps_its_length() {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x87, 1, 5]);
+    packet[5] = 1; // descriptor ID
+    packet[6..9].copy_from_slice(&[0x11, 0x22, 0x33]);
+    packet[3] = crate::checksum::expected_checksum(&packet);
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    let frame = decoded.value.clone();
+    assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
+
+    let mut longer = packet;
+    longer[9] = 0x44; // PB6, past a length of 5
+    let decoded = HdrStaticInfoFrame::decode(&longer).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == crate::warn::HdrStaticWarning::ReservedBitsSet {
+            byte: 9,
+            bits: 0x44
+        }));
+    let StaticMetadata::Unknown { data, .. } = &decoded.value.metadata else {
+        panic!("not unknown");
+    };
+    assert_eq!(data[3], 0);
+}
+
+#[test]
+fn an_unknown_descriptor_refuses_what_it_would_not_send() {
+    let refused = |length, last| {
+        let mut data = [0; 25];
+        data[3] = last;
+        let frame = HdrStaticInfoFrame {
+            eotf: Eotf::Pq,
+            metadata: StaticMetadata::Unknown {
+                descriptor_id: 1,
+                length,
+                data,
+            },
+        };
+        frame.into_packets().map(|_| ()).err()
+    };
+    use crate::error::EncodeError::{DataBeyondCount, FieldOutOfRange};
+    assert_eq!(refused(28, 0), Some(FieldOutOfRange { field: "length" }));
+    assert_eq!(refused(5, 1), Some(DataBeyondCount { field: "data" }));
+    assert_eq!(refused(6, 1), None);
+    assert_eq!(refused(27, 1), None);
+}
+
+/// BT.2020's points in each order they can arrive in.
+#[test]
+fn the_primaries_are_told_from_their_coordinates() {
+    let (red, green, blue) = ([35400, 14600], [8500, 39850], [6550, 2300]);
+    for display_primaries in [
+        [red, green, blue],
+        [red, blue, green],
+        [green, red, blue],
+        [green, blue, red],
+        [blue, red, green],
+        [blue, green, red],
+    ] {
+        let md = with_primaries(display_primaries);
+        assert_eq!(md.rgb_primaries(), Some(RgbPrimaries { red, green, blue }));
+    }
+}
+
+#[test]
+fn primaries_that_do_not_tell_are_not_guessed() {
+    for points in [
+        [[0, 0]; 3],
+        [[9, 1], [9, 5], [1, 1]], // two share the largest x
+        [[9, 5], [1, 9], [1, 9]], // two share the largest y
+        [[9, 9], [1, 1], [2, 2]], // one has both
+    ] {
+        assert_eq!(with_primaries(points).rgb_primaries(), None, "{points:?}");
+    }
+}
+
+fn with_primaries(display_primaries: [[u16; 2]; 3]) -> StaticMetadataType1 {
+    let StaticMetadata::Type1(md) = type1_frame().metadata else {
+        panic!("not type 1");
+    };
+    StaticMetadataType1 {
+        display_primaries,
+        ..md
+    }
 }

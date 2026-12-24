@@ -52,6 +52,7 @@ fn audio_packet() -> [u8; 31] {
         sample_size: SampleSize::Bits16,
         coding_ext: 0,
         channel_allocation: 0,
+        level_shift: 0,
         lfe_playback_level: LfePlaybackLevel::NoInfo,
         downmix_inhibit: false,
     }
@@ -66,9 +67,7 @@ fn hdr_static_packet() -> [u8; 31] {
     HdrStaticInfoFrame {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            primaries_green: [0, 0],
-            primaries_blue: [0, 0],
-            primaries_red: [0, 0],
+            display_primaries: [[0, 0], [0, 0], [0, 0]],
             white_point: [0, 0],
             max_mastering_luminance: 1000,
             min_mastering_luminance: 1,
