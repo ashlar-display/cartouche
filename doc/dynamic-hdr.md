@@ -82,7 +82,7 @@ for packet in encoded.value {
 
 `Unknown` retains the raw payload bytes in `alloc`/`std` builds, making it
 re-encodable. In bare `no_std` builds the payload is not retained and
-`into_packets` yields zero packets.
+`into_packets` returns `EncodeError::PayloadNotRetained`.
 
 ## Stack size
 

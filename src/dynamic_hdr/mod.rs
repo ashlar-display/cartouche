@@ -498,7 +498,10 @@ impl IntoPackets for DynamicHdrInfoFrame {
                     }))
                 }
                 #[cfg(not(any(feature = "alloc", feature = "std")))]
-                Ok(Decoded::new(DynamicHdrIter::empty(format_id)))
+                {
+                    let _ = format_id;
+                    Err(EncodeError::PayloadNotRetained)
+                }
             }
             DynamicHdrInfoFrame::Hdr10Plus(meta) => {
                 DynamicHdrIter::encoded(FORMAT_HDR10_PLUS, meta.encode())
@@ -511,23 +514,6 @@ impl IntoPackets for DynamicHdrInfoFrame {
 }
 
 impl DynamicHdrIter {
-    /// An iterator with no packets.
-    #[cfg(not(any(feature = "alloc", feature = "std")))]
-    fn empty(format_id: u8) -> Self {
-        Self {
-            format_id,
-            total_bytes: 0,
-            offset: 0,
-            seq_num: 0,
-            #[cfg(any(feature = "alloc", feature = "std"))]
-            payload: alloc::vec::Vec::new(),
-            #[cfg(not(any(feature = "alloc", feature = "std")))]
-            payload: [0u8; MAX_DYNAMIC_HDR_PAYLOAD],
-            #[cfg(not(any(feature = "alloc", feature = "std")))]
-            payload_len: 0,
-        }
-    }
-
     /// The packets of an encoded metadata payload.
     fn encoded(
         format_id: u8,

@@ -6,6 +6,7 @@ use crate::avi::{
     AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
     PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
 };
+#[cfg(any(feature = "alloc", feature = "std"))]
 use crate::dynamic_hdr::DynamicHdrInfoFrame;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
 use crate::hdr_static::{Eotf, HdrStaticInfoFrame, StaticMetadata, StaticMetadataType1};
@@ -109,10 +110,10 @@ fn hdmi_forum_vsi_variant_produces_one_packet() {
 }
 
 #[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
 fn dynamic_hdr_empty_payload_yields_no_packets() {
     let frame = InfoFrame::DynamicHdr(DynamicHdrInfoFrame::Unknown {
         format_id: 0x04,
-        #[cfg(any(feature = "alloc", feature = "std"))]
         payload: vec![],
     });
     assert!(frame.into_packets().unwrap().value.next().is_none());

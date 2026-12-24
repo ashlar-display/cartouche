@@ -486,12 +486,12 @@ fn into_packets_final_partial_chunk() {
 }
 
 #[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
 fn into_packets_empty_payload_yields_no_packets() {
     use crate::encode::IntoPackets;
 
     let frame = DynamicHdrInfoFrame::Unknown {
         format_id: 0x04,
-        #[cfg(any(feature = "alloc", feature = "std"))]
         payload: alloc::vec![],
     };
     assert!(frame.into_packets().unwrap().value.next().is_none());
@@ -1881,5 +1881,16 @@ fn data_beyond_a_count_is_refused() {
         Err(crate::error::EncodeError::DataBeyondCount {
             field: "saturation_gain.y"
         })
+    );
+}
+
+#[test]
+#[cfg(not(any(feature = "alloc", feature = "std")))]
+fn unknown_format_without_alloc_is_refused() {
+    use crate::encode::IntoPackets;
+    let frame = DynamicHdrInfoFrame::Unknown { format_id: 0x7E };
+    assert_eq!(
+        frame.into_packets().map(|_| ()),
+        Err(crate::error::EncodeError::PayloadNotRetained)
     );
 }

@@ -18,6 +18,9 @@ pub enum EncodeError {
         /// Name of the table.
         field: &'static str,
     },
+    /// An [`Unknown`](crate::dynamic_hdr::DynamicHdrInfoFrame::Unknown) Dynamic HDR frame
+    /// in a build without `alloc`, which holds no payload to send.
+    PayloadNotRetained,
 }
 
 /// A hard decode failure.
