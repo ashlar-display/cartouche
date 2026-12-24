@@ -64,6 +64,8 @@ pub enum StaticMetadata {
     Unknown {
         /// The raw descriptor ID value from PB2 bits 2–0.
         descriptor_id: u8,
+        /// The `InfoFrame`'s length, counted from PB1: 2 and the bytes of `data` it covers.
+        length: u8,
         /// Raw payload bytes after the descriptor ID (PB3–PB27).
         data: [u8; 25],
     },
@@ -97,6 +99,10 @@ const FIRST_RESERVED_BIT: u8 = 3;
 const METADATA: usize = 6;
 /// The first byte after type-1 metadata, PB27.
 const AFTER_TYPE_1: usize = 30;
+/// Where PB1 is in the packet, less one: PBn is at `PAYLOAD + n - 1`.
+const PAYLOAD: usize = 4;
+/// The longest an `InfoFrame` can be, PB1 to PB27.
+const MAX_LENGTH: u8 = 27;
 /// The version every surveyed sender writes.
 const VERSION: u8 = 1;
 /// The length every surveyed sender writes with a type-1 descriptor: PB1 to PB26.
@@ -121,7 +127,7 @@ impl HdrStaticInfoFrame {
         packet: &[u8; 31],
     ) -> Result<Decoded<HdrStaticInfoFrame, HdrStaticWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
@@ -129,6 +135,7 @@ impl HdrStaticInfoFrame {
             eotf: Eotf::TraditionalGammaSdr,
             metadata: StaticMetadata::Unknown {
                 descriptor_id: 0,
+                length: 0,
                 data: [0u8; 25],
             },
         });
@@ -172,7 +179,7 @@ impl HdrStaticInfoFrame {
         let unread = if descriptor_id == 0 {
             AFTER_TYPE_1
         } else {
-            packet.len()
+            PAYLOAD + usize::from(length).max(2)
         };
 
         // An unknown descriptor's length is not known.
@@ -211,9 +218,11 @@ impl HdrStaticInfoFrame {
                     raw: id,
                 });
                 let mut data = [0u8; 25];
-                data.copy_from_slice(&packet[METADATA..]);
+                let covered = usize::from(length).saturating_sub(2);
+                data[..covered.min(25)].copy_from_slice(&packet[METADATA..][..covered.min(25)]);
                 StaticMetadata::Unknown {
                     descriptor_id: id,
+                    length,
                     data,
                 }
             }
@@ -280,6 +289,7 @@ impl IntoPackets for HdrStaticInfoFrame {
             }
             StaticMetadata::Unknown {
                 descriptor_id,
+                length,
                 data,
             } => {
                 // 0 is Type 1, which has a variant of its own.
@@ -288,6 +298,14 @@ impl IntoPackets for HdrStaticInfoFrame {
                         field: "descriptor_id",
                     });
                 }
+                if length > MAX_LENGTH {
+                    return Err(crate::error::EncodeError::FieldOutOfRange { field: "length" });
+                }
+                let covered = usize::from(length).saturating_sub(2);
+                if data.iter().skip(covered).any(|&byte| byte != 0) {
+                    return Err(crate::error::EncodeError::DataBeyondCount { field: "data" });
+                }
+                hp[2] = length;
                 hp[4] = descriptor_id; // PB2
                 hp[METADATA - 1..].copy_from_slice(&data);
             }

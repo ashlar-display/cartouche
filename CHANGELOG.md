@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AudioInfoFrame` has `level_shift`.
 - The HDR Static InfoFrame has the descriptor ID in PB2 and the metadata from PB3, as
   senders write it. 0.4.0 put the ID in PB1, so every value was a byte early.
-  `StaticMetadata::Unknown` holds 25 bytes.
+  `StaticMetadata::Unknown` holds 25 bytes and the frame's `length`.
 - `StaticMetadataType1::display_primaries` replaces `primaries_green`, `primaries_blue` and
   `primaries_red`: senders disagree on which colour comes first.
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot

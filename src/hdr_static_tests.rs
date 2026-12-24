@@ -91,6 +91,7 @@ fn unknown_metadata_round_trip() {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
             descriptor_id: 3,
+            length: 27,
             data,
         },
     };
@@ -105,6 +106,7 @@ fn unknown_metadata_round_trip() {
     )));
     if let StaticMetadata::Unknown {
         descriptor_id,
+        length: 27,
         data: d,
     } = decoded.value.metadata
     {
@@ -178,11 +180,13 @@ fn an_over_wide_descriptor_id_is_refused() {
     let data = [0; 25];
     frame.metadata = StaticMetadata::Unknown {
         descriptor_id: 7,
+        length: 27,
         data,
     };
     assert!(frame.clone().into_packets().is_ok());
     frame.metadata = StaticMetadata::Unknown {
         descriptor_id: 8,
+        length: 27,
         data,
     };
     let field = "descriptor_id";
@@ -199,6 +203,7 @@ fn an_unknown_descriptor_of_0_is_refused() {
         eotf: Eotf::Pq,
         metadata: StaticMetadata::Unknown {
             descriptor_id: 0,
+            length: 27,
             data: [0xAA; 25],
         },
     };
@@ -232,10 +237,11 @@ fn a_byte_nobody_reads_is_warned_of() {
     assert!(warned(30));
 }
 
-/// An unknown descriptor keeps every byte, so none of them is warned of as dropped.
+/// An unknown descriptor keeps every byte its length covers, so none of them is warned of.
 #[test]
 fn the_bytes_of_an_unknown_descriptor_are_not_dropped() {
     let mut packet = [0u8; 31];
+    packet[2] = 27;
     packet[5] = 1;
     packet[30] = 0xB0;
     let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
@@ -341,4 +347,53 @@ fn each_reserved_bit_is_warned_of() {
             );
         }
     }
+}
+
+/// An unknown descriptor keeps the length it came with, and what lies past it is warned of
+/// and not kept.
+#[test]
+fn an_unknown_descriptor_keeps_its_length() {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&[0x87, 1, 5]);
+    packet[5] = 1; // descriptor ID
+    packet[6..9].copy_from_slice(&[0x11, 0x22, 0x33]);
+    packet[3] = crate::checksum::expected_checksum(&packet);
+    let decoded = HdrStaticInfoFrame::decode(&packet).unwrap();
+    let frame = decoded.value.clone();
+    assert_eq!(frame.into_packets().unwrap().value.next().unwrap(), packet);
+
+    let mut longer = packet;
+    longer[9] = 0x44; // PB6, past a length of 5
+    let decoded = HdrStaticInfoFrame::decode(&longer).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == crate::warn::HdrStaticWarning::ReservedBitsSet {
+            byte: 9,
+            bits: 0x44
+        }));
+    let StaticMetadata::Unknown { data, .. } = &decoded.value.metadata else {
+        panic!("not unknown");
+    };
+    assert_eq!(data[3], 0);
+}
+
+#[test]
+fn an_unknown_descriptor_refuses_what_it_would_not_send() {
+    let refused = |length, last| {
+        let mut data = [0; 25];
+        data[3] = last;
+        let frame = HdrStaticInfoFrame {
+            eotf: Eotf::Pq,
+            metadata: StaticMetadata::Unknown {
+                descriptor_id: 1,
+                length,
+                data,
+            },
+        };
+        frame.into_packets().map(|_| ()).err()
+    };
+    use crate::error::EncodeError::{DataBeyondCount, FieldOutOfRange};
+    assert_eq!(refused(28, 0), Some(FieldOutOfRange { field: "length" }));
+    assert_eq!(refused(5, 1), Some(DataBeyondCount { field: "data" }));
+    assert_eq!(refused(6, 1), None);
+    assert_eq!(refused(27, 1), None);
 }
