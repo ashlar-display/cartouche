@@ -11,6 +11,8 @@ const PB2: usize = 5;
 const PB3: usize = 6;
 const PB4: usize = 7;
 const PB5: usize = 8;
+/// The first byte nothing is read from.
+const PB6: usize = 9;
 /// The channel count less one, the low bits of PB1.
 const CHANNEL_COUNT: u8 = 0x07;
 /// Where the sample frequency starts in PB2, and its width.
@@ -184,6 +186,7 @@ pub struct AudioInfoFrame {
     pub downmix_inhibit: bool,
 }
 
+use crate::decode::MAX_LENGTH;
 use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -213,7 +216,7 @@ impl AudioInfoFrame {
     /// - [`AudioWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AudioInfoFrame, AudioWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
@@ -357,7 +360,7 @@ impl AudioInfoFrame {
         };
 
         // Last, so that they are the first to go where there is room for only a few.
-        for (byte, &bits) in packet.iter().enumerate().skip(9) {
+        for (byte, &bits) in packet.iter().enumerate().skip(PB6) {
             if bits != 0 {
                 decoded.push_warning(AudioWarning::ReservedBitsSet {
                     byte: byte as u8,

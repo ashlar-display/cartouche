@@ -1,3 +1,4 @@
+use crate::decode::MAX_LENGTH;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::{DecodeError, EncodeError};
@@ -131,7 +132,7 @@ impl SpdInfoFrame {
     /// [`DecodeError::LengthTooShort`] for a length under 25.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<Self, SpdWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
         if packet[1] != VERSION {

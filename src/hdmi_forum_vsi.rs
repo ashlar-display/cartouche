@@ -1,3 +1,4 @@
+use crate::decode::MAX_LENGTH;
 use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -33,8 +34,6 @@ const LENGTH_3D: u8 = 6;
 const LONGEST_SENT_2D: u8 = 6;
 /// The most zero bytes a 2D frame can count after PB5.
 const MAX_PADDING: u8 = MAX_LENGTH - LENGTH;
-/// The longest an `InfoFrame` can be, PB1 to PB27.
-const MAX_LENGTH: u8 = 27;
 /// PB5: the 3D fields from PB6 are valid.
 const VALID_3D: u8 = 0x01;
 /// PB5: Auto Low Latency Mode.

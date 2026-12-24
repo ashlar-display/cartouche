@@ -1,5 +1,6 @@
 use display_types::ColorFormat;
 
+use crate::decode::MAX_LENGTH;
 use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -276,7 +277,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];
-        if length > 27 {
+        if length > MAX_LENGTH {
             return Err(DecodeError::Truncated { claimed: length });
         }
 

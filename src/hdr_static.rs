@@ -123,6 +123,7 @@ pub struct HdrStaticInfoFrame {
     pub metadata: StaticMetadata,
 }
 
+use crate::decode::MAX_LENGTH;
 use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
@@ -148,8 +149,6 @@ const MAX_METADATA: usize = 25;
 const METADATA: usize = 6;
 /// The first byte after type-1 metadata, PB27.
 const AFTER_TYPE_1: usize = 30;
-/// The longest an `InfoFrame` can be, PB1 to PB27.
-const MAX_LENGTH: u8 = 27;
 /// The version every surveyed sender writes.
 const VERSION: u8 = 1;
 /// The length every surveyed sender writes with a type-1 descriptor: PB1 to PB26.
