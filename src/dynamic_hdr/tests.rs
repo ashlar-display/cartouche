@@ -1089,6 +1089,9 @@ fn slhdr_counts_over_the_limits_are_warned() {
         fields
     };
     assert_eq!(warned(&mode0(10, 6)), []);
+    // What is at the limits is written too.
+    let at_limits = SlHdrMetadata::decode(&mode0(10, 6), &mut |_| {}).unwrap();
+    at_limits.encode(&mut [0; MAX_METADATA_LEN]).unwrap();
     assert_eq!(
         warned(&mode0(11, 7)),
         [
