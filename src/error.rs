@@ -8,8 +8,9 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// A value wider than its bit field, a count that exceeds its table, or a mode that
-    /// names a variant with its own representation: it cannot be written.
+    /// The value cannot be written: it is wider than its bit field or a count that exceeds
+    /// its table, it is a code that has a variant of its own, or the message has no place
+    /// for it, or lacks it where its layout needs it.
     FieldOutOfRange {
         /// Name of the field.
         field: &'static str,

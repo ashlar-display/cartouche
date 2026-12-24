@@ -18,7 +18,8 @@ fn rewrite(bytes: &[u8], out: &mut [u8; MAX_METADATA_LEN]) -> Option<usize> {
 `DecodeError::MalformedPayload` for bytes that cannot be parsed, with the `PayloadFault`. `encode`
 writes to the start of the buffer given and returns the length; `MAX_METADATA_LEN` bytes
 always suffice. It returns `EncodeError::FieldOutOfRange` or `DataBeyondCount` for a value
-that cannot be written, and `BufferTooSmall` for a buffer that cannot hold it.
+that cannot be written, `OutsideStandard` for one that the standard or a rule of the options
+does not allow, and `BufferTooSmall` for a buffer that cannot hold it.
 
 ## Stack size
 

@@ -825,8 +825,9 @@ impl SlHdrMetadata {
     /// # Errors
     ///
     /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
-    /// value that cannot be written and, unless the options allow it, for whatever `decode`
-    /// would warn about as not SL-HDR's or outside ETSI TS 103 433-1; and
+    /// value that cannot be written;
+    /// [`EncodeError::OutsideStandard`], unless the options allow it, for one that the
+    /// standard or a rule of the options does not allow, which `decode` warns about; and
     /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
     /// written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {

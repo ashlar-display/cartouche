@@ -816,8 +816,9 @@ impl Hdr10PlusMetadata {
     ///
     /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
     /// value that cannot be written, among them window geometry or a saturation weight
-    /// where the layout has no place for it and, unless the options allow it, whatever
-    /// `decode` would warn about as outside the standard; and
+    /// where the layout has no place for it;
+    /// [`EncodeError::OutsideStandard`], unless the options allow it, for one that the
+    /// standard or a rule of the options does not allow, which `decode` warns about; and
     /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
     /// written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
