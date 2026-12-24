@@ -64,8 +64,14 @@ impl Default for SlHdrMetadata {
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 #[non_exhaustive]
 pub struct SlHdrBody {
-    /// `sl_hdr_persistence_flag`.
+    /// `sl_hdr_persistence_flag`. Not there with message idc 1.
     pub sl_hdr_persistence_flag: bool,
+    /// The repetition period (17 bits) that a message with
+    /// `terminal_provider_oriented_code_message_idc` 1 has in place of the persistence
+    /// flag, and no other message has. ETSI TS 103 433-1 has no message idc 1: the layout
+    /// is Amlogic's (`CoreELEC/common_drivers` 44c281f0, `amprime_sl.c`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub repetition_period: u32,
     /// Present when `original_picture_info_present_flag` is set.
     pub original_picture_info: Option<SlHdrPictureInfo>,
     /// Present when `target_picture_info_present_flag` is set.
@@ -102,6 +108,7 @@ impl Default for SlHdrBody {
     fn default() -> Self {
         Self {
             sl_hdr_persistence_flag: false,
+            repetition_period: 0,
             original_picture_info: None,
             target_picture_info: None,
             src_mdcv_info: None,
@@ -200,6 +207,8 @@ const MIN_MASTERING_MAXIMUM: u16 = 125;
 
 // Rules of the Amlogic receiver; see `SlHdrRules`.
 const AMLOGIC_MESSAGE_IDC: u8 = 1;
+/// The width of the repetition period in a message with that idc.
+const AMLOGIC_REPETITION_PERIOD_BITS: u8 = 17;
 const AMLOGIC_MAX_MODE_VALUE_MINUS1: u8 = 1;
 const AMLOGIC_CURVE_POINTS: u8 = 65;
 /// In cd/m²; the minimum is 0.
@@ -494,7 +503,8 @@ impl SlHdrMetadata {
         let body = if r.read_bool()? {
             None
         } else {
-            Some(Self::decode_body(&mut r, options, push_warning)?)
+            let idc = terminal_provider_oriented_code_message_idc;
+            Some(Self::decode_body(&mut r, idc, options, push_warning)?)
         };
         // After an unknown payload nothing is read, which has its own warning.
         if !matches!(
@@ -596,10 +606,16 @@ impl SlHdrMetadata {
 
     fn decode_body(
         r: &mut BitReader<'_>,
+        message_idc: u8,
         options: SlHdrOptions,
         push_warning: &mut dyn FnMut(DynamicHdrWarning),
     ) -> Result<SlHdrBody, DecodeError> {
-        let sl_hdr_persistence_flag = r.read_bool()?;
+        // The layout follows the message idc, whatever the rules say of it.
+        let (sl_hdr_persistence_flag, repetition_period) = if message_idc == AMLOGIC_MESSAGE_IDC {
+            (false, r.read_u32(AMLOGIC_REPETITION_PERIOD_BITS)?)
+        } else {
+            (r.read_bool()?, 0)
+        };
         let original_picture_info_present_flag = r.read_bool()?;
         let target_picture_info_present_flag = r.read_bool()?;
         let src_mdcv_info_present_flag = r.read_bool()?;
@@ -720,6 +736,7 @@ impl SlHdrMetadata {
 
         Ok(SlHdrBody {
             sl_hdr_persistence_flag,
+            repetition_period,
             original_picture_info,
             target_picture_info,
             src_mdcv_info,
@@ -856,7 +873,8 @@ impl SlHdrMetadata {
         w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
-            Self::encode_body(&mut w, body, options);
+            let idc = self.terminal_provider_oriented_code_message_idc;
+            Self::encode_body(&mut w, body, idc, options);
         }
 
         // Last, so that what cannot be written at all is reported first.
@@ -880,8 +898,22 @@ impl SlHdrMetadata {
         }
     }
 
-    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, options: SlHdrOptions) {
-        w.write_bool(body.sl_hdr_persistence_flag);
+    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, message_idc: u8, options: SlHdrOptions) {
+        if message_idc == AMLOGIC_MESSAGE_IDC {
+            if body.sl_hdr_persistence_flag {
+                w.reject("sl_hdr_persistence_flag");
+            }
+            w.write_field(
+                "sl_hdr_repetition_period",
+                body.repetition_period,
+                AMLOGIC_REPETITION_PERIOD_BITS,
+            );
+        } else {
+            if body.repetition_period != 0 {
+                w.reject("sl_hdr_repetition_period");
+            }
+            w.write_bool(body.sl_hdr_persistence_flag);
+        }
         w.write_bool(body.original_picture_info.is_some());
         w.write_bool(body.target_picture_info.is_some());
         w.write_bool(body.src_mdcv_info.is_some());

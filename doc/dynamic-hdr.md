@@ -165,7 +165,7 @@ default, as for [HDR10+](#value-limits):
 
 | Rule | Effect |
 |------|--------|
-| `message_idc_1` | also allows message idc 1 |
+| `message_idc_1` | also allows message idc 1, whose layout (a 17-bit repetition period for the persistence flag) is read and written with or without the rule |
 | `mode_value_of_0_or_1` | refuses `sl_hdr_mode_value_minus1` 2 |
 | `picture_and_display_info_required` | the target picture and source mastering display must be described |
 | `target_of_100_and_0` | the target picture is 100 cd/m² at most and 0 at least |

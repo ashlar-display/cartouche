@@ -250,6 +250,7 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
         body: Some(SlHdrBody {
             extension_not_retained: false,
             sl_hdr_persistence_flag: true,
+            repetition_period: 0,
             original_picture_info: Some(SlHdrPictureInfo {
                 primaries: 1,
                 max_luminance: 1000,
@@ -656,6 +657,7 @@ fn slhdr_max_size_encode_no_panic() {
     let body = SlHdrBody {
         extension_not_retained: false,
         sl_hdr_persistence_flag: true,
+        repetition_period: 0,
         original_picture_info: Some(SlHdrPictureInfo {
             primaries: 0xFF,
             max_luminance: 0xFFFF,
@@ -901,7 +903,7 @@ fn data_not_retained_without_alloc_is_warned() {
     let mut w = BitWriter::new();
     w.write_u8(0xB5, 8);
     w.write_u16(0x003A, 16);
-    w.write_u8(1, 8);
+    w.write_u8(0, 8); // message idc
     w.write_u8(0, 4); // mode_value_minus1
     w.write_u8(1, 4); // major version
     w.write_u8(0, 7); // minor version
@@ -928,8 +930,6 @@ fn data_not_retained_without_alloc_is_warned() {
     })
     .unwrap();
     assert!(warned);
-    // The hand-packed message has a message idc of 1, which `encode` would refuse first.
-    decoded.terminal_provider_oriented_code_message_idc = 0;
     // The value says the extension is gone, and is not written without it unasked.
     assert!(decoded.body.as_ref().unwrap().extension_not_retained);
     let refused = Err(EncodeError::FieldOutOfRange { field: "extension" });
@@ -1430,6 +1430,8 @@ fn each_slhdr_implementation_rule_is_a_setting() {
     // The message idc: 1 is refused unless the rule allows it, and 2 even then.
     let mut meta = strictest();
     meta.terminal_provider_oriented_code_message_idc = 1;
+    // That layout has no persistence flag.
+    meta.body.as_mut().unwrap().sl_hdr_persistence_flag = false;
     let mut options = SlHdrOptions::default();
     let field = "terminal_provider_oriented_code_message_idc";
     let refused = |value| {
@@ -1458,4 +1460,77 @@ fn a_value_marked_as_without_its_extension_is_refused() {
     body.extension_not_retained = true;
     let refused = Err(EncodeError::FieldOutOfRange { field: "extension" });
     assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), refused);
+}
+
+/// Message idc 1 as Amlogic reads it, packed by hand: 17 bits of repetition period where
+/// the other layout has its persistence flag.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn message_idc_1_has_a_repetition_period() {
+    let mut w = BitWriter::new();
+    w.write_u8(0xB5, 8);
+    w.write_u16(0x003A, 16);
+    w.write_u8(1, 8);
+    w.write_u8(0, 4); // mode
+    w.write_u8(1, 4); // major version
+    w.write_u8(0, 7); // minor version
+    w.write_bool(false); // cancel
+    w.write_u32(0x1_0002, 17); // repetition period
+    w.write_bool(false); // original picture info
+    w.write_bool(true); // target picture info
+    w.write_bool(false); // mastering display info
+    w.write_bool(false); // extension
+    w.write_u8(0, 3); // payload mode
+    w.write_u8(9, 8); // BT.2020, so no gamut mapping block
+    w.write_u16(100, 16);
+    w.write_u16(0, 16);
+    for value in [700u16, 2, 3, 4, 5, 6] {
+        w.write_u16(value, 16);
+    }
+    for _ in 0..3 {
+        w.write_u8(0, 8); // k coefficients
+    }
+    // A mode-0 payload of zeros: five curve bytes and two empty tables.
+    for _ in 0..5 {
+        w.write_u8(0, 8);
+    }
+    w.write_u8(0, 4);
+    w.write_u8(0, 4);
+    let (bytes, len) = w.finish();
+
+    let mut options = SlHdrOptions::default();
+    options.rules.message_idc_1 = true;
+    let mut warnings = 0;
+    let meta = SlHdrMetadata::decode_with(&bytes[..len], options, &mut |_| warnings += 1).unwrap();
+    assert_eq!(warnings, 0);
+    let body = meta.body.as_ref().unwrap();
+    assert_eq!(body.repetition_period, 0x1_0002);
+    assert!(!body.sl_hdr_persistence_flag);
+    assert_eq!(
+        body.target_picture_info.as_ref().unwrap().max_luminance,
+        100
+    );
+    assert_eq!(body.matrix_coefficient_values, [700, 2, 3, 4]);
+
+    let mut out = [0; MAX_METADATA_LEN];
+    let written = meta.encode_with(options, &mut out).unwrap();
+    assert_eq!(out[..written], bytes[..len]);
+
+    // Each layout refuses what only the other can hold.
+    let refused = |meta: &SlHdrMetadata, field| {
+        let mut out = [0; MAX_METADATA_LEN];
+        assert_eq!(
+            meta.encode_with(options, &mut out),
+            Err(EncodeError::FieldOutOfRange { field })
+        );
+    };
+    let mut wide = meta.clone();
+    wide.body.as_mut().unwrap().repetition_period = 1 << 17;
+    refused(&wide, "sl_hdr_repetition_period");
+    let mut persistent = meta.clone();
+    persistent.body.as_mut().unwrap().sl_hdr_persistence_flag = true;
+    refused(&persistent, "sl_hdr_persistence_flag");
+    let mut other = meta.clone();
+    other.terminal_provider_oriented_code_message_idc = 0;
+    refused(&other, "sl_hdr_repetition_period");
 }

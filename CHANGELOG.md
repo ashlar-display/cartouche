@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Decoded::warnings` and `Decoded::num_warnings` are private: read warnings with
   `iter_warnings()`. Without `alloc`, `warnings_dropped()` counts those past the eighth,
   which 0.4.0 dropped with no sign.
+- `SlHdrBody` has `repetition_period`, which a message with message idc 1 carries in 17 bits
+  where another has its persistence flag. Such a message was read and written with the
+  flag, so everything after it was 16 bits out.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field
   is cleared.
