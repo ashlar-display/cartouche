@@ -51,7 +51,8 @@ pub enum MasteringGamut {
     Wide,
 }
 
-/// What an SL-HDR message does not say about itself.
+/// What a caller knows about SL-HDR content that a message does not say, and which values
+/// `encode` refuses.
 ///
 /// Start from the default and set what is known:
 ///
