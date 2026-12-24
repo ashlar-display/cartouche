@@ -245,6 +245,7 @@ fn make_slhdr_full_body_payload() -> (alloc::vec::Vec<u8>, SlHdrMetadata) {
         sl_hdr_spec_major_version_idc: 1,
         sl_hdr_spec_minor_version_idc: 0,
         body: Some(SlHdrBody {
+            extension_not_retained: false,
             sl_hdr_persistence_flag: true,
             original_picture_info: Some(SlHdrPictureInfo {
                 primaries: 1,
@@ -650,6 +651,7 @@ fn slhdr_max_size_encode_no_panic() {
     };
 
     let body = SlHdrBody {
+        extension_not_retained: false,
         sl_hdr_persistence_flag: true,
         original_picture_info: Some(SlHdrPictureInfo {
             primaries: 0xFF,
@@ -918,11 +920,19 @@ fn data_not_retained_without_alloc_is_warned() {
     w.write_u16(0, 10); // extension length
     let (buf, len) = w.finish();
     let mut warned = false;
-    SlHdrMetadata::decode(&buf[..len], &mut |warning| {
+    let mut decoded = SlHdrMetadata::decode(&buf[..len], &mut |warning| {
         warned |= warning == DynamicHdrWarning::DataNotRetained { field: "extension" };
     })
     .unwrap();
     assert!(warned);
+    // The hand-packed message has a message idc of 1, which `encode` would refuse first.
+    decoded.terminal_provider_oriented_code_message_idc = 0;
+    // The value says the extension is gone, and is not written without it unasked.
+    assert!(decoded.body.as_ref().unwrap().extension_not_retained);
+    let refused = Err(EncodeError::FieldOutOfRange { field: "extension" });
+    assert_eq!(decoded.encode(&mut [0; MAX_METADATA_LEN]), refused);
+    decoded.body.as_mut().unwrap().extension_not_retained = false;
+    assert!(decoded.encode(&mut [0; MAX_METADATA_LEN]).is_ok());
 }
 
 // --- One refused value for each check the encoders make ---
@@ -1415,4 +1425,16 @@ fn each_slhdr_implementation_rule_is_a_setting() {
     assert!(!heard(&meta, options, field));
     meta.terminal_provider_oriented_code_message_idc = 2;
     assert_eq!(meta.encode_with(options, &mut out), refused);
+}
+
+/// Set in any build, on a value from a build that dropped the extension.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn a_value_marked_as_without_its_extension_is_refused() {
+    let (_, mut meta) = make_slhdr_full_body_payload();
+    let body = meta.body.as_mut().unwrap();
+    body.src_mdcv_info.as_mut().unwrap().max_mastering_luminance = 1000;
+    body.extension_not_retained = true;
+    let refused = Err(EncodeError::FieldOutOfRange { field: "extension" });
+    assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), refused);
 }

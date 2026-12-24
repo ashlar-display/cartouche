@@ -86,10 +86,15 @@ pub struct SlHdrBody {
     /// Raw extension bytes, present when `sl_hdr_extension_present_flag` was
     /// set. Only retained in `alloc`/`std` builds.
     ///
-    /// In bare `no_std` builds this field is absent and the extension is not
-    /// retained — encoding a decoded extension-carrying stream is lossy.
+    /// In bare `no_std` builds this field is absent: see
+    /// [`extension_not_retained`](Self::extension_not_retained).
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub extension: Option<SlHdrExtension>,
+    /// The message had an extension that was not kept, as `decode` leaves it in bare
+    /// `no_std` builds. `encode` refuses the value while this is set, rather than write the
+    /// message without it; clear it to do that.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub extension_not_retained: bool,
 }
 
 impl Default for SlHdrBody {
@@ -107,6 +112,7 @@ impl Default for SlHdrBody {
             gamut_mapping: None,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension: None,
+            extension_not_retained: false,
         }
     }
 }
@@ -700,8 +706,8 @@ impl SlHdrMetadata {
         } else {
             None
         };
-        // In bare no_std builds extension data is consumed and discarded; it is
-        // optional and cannot be retained without heap allocation.
+        // In bare no_std builds extension data is consumed and discarded: it cannot be
+        // retained without heap allocation. The value says so.
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         if known && sl_hdr_extension_present_flag {
             let _ext_6bits = r.read_u8(6)?;
@@ -724,6 +730,9 @@ impl SlHdrMetadata {
             gamut_mapping,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension,
+            extension_not_retained: cfg!(not(any(feature = "alloc", feature = "std")))
+                && known
+                && sl_hdr_extension_present_flag,
         })
     }
 
@@ -878,6 +887,9 @@ impl SlHdrMetadata {
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
+        if body.extension_not_retained {
+            w.reject("extension");
+        }
         // An unknown payload was not read, so there is nothing to write for it.
         if let SlHdrPayload::Unknown(_) = body.payload {
             w.reject("sl_hdr_payload_mode");

@@ -182,8 +182,9 @@ default, as for [HDR10+](#value-limits):
 | `payload`                    | —    | See `SlHdrPayload`                                        |
 | `extension`                  | —    | `alloc`/`std` builds only; see note below                 |
 
-`extension` is `None` in bare `no_std` builds — the extension bytes are not retained,
-so encoding a decoded extension-carrying stream is lossy in that configuration.
+Bare `no_std` builds have no `extension` field. `decode` there warns, and sets
+`extension_not_retained`; `encode` refuses a value with that set, in every build, so that
+the extension is not dropped unnoticed. Clear it to write the message without one.
 
 ### `SlHdrPictureInfo`
 
