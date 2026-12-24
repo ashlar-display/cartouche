@@ -221,6 +221,11 @@ fn a_packet_gives_the_base_timing_of_a_set_of_length_0() {
         assert!(Vtem::decode_packet(&other).unwrap().is_none());
     }
 
+    let mut on = packet;
+    on.body[6] = 4;
+    let decoded = Vtem::decode_packet(&on).unwrap().unwrap();
+    assert!(decoded.iter_warnings().next().is_none());
+
     let mut short = packet;
     short.body[6] = 3;
     assert!(Vtem::decode_packet(&short).is_err());

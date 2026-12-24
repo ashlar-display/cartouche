@@ -370,6 +370,8 @@ fn a_set_with_no_first_packet_is_reported_while_skipping_another() {
     assert!(assembler.push(&first(FIRST, 64)).unwrap().is_none());
     assert!(assembler.push(&packet(MIDDLE, 2, &[])).is_err());
     assert!(assembler.push(&packet(MIDDLE, 3, &[])).unwrap().is_none());
+    // The same index again does not advance either.
+    assert!(assembler.push(&packet(MIDDLE, 3, &[])).is_err());
     // The next set's first packet is lost: its index does not advance.
     assert_eq!(
         assembler.push(&packet(MIDDLE, 1, &[])).err(),

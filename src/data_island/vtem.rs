@@ -208,7 +208,8 @@ impl Vtem {
                 md0 |= bit;
             }
         }
-        let mut md2 = refresh_high | (self.next_transfer_rate << TRANSFER_RATE_SHIFT);
+        // The two do not overlap, and both were checked above.
+        let mut md2 = refresh_high + (self.next_transfer_rate << TRANSFER_RATE_SHIFT);
         if self.reduced_blanking {
             md2 |= REDUCED_BLANKING;
         }

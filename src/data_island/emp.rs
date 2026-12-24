@@ -14,6 +14,8 @@ pub(super) const TYPE_CODE: u8 = 0x7F;
 const FIRST: u8 = 0x80;
 /// HB1 bit 6: the last packet of a set.
 const LAST: u8 = 0x40;
+/// HB1 bits 0 to 5, reserved.
+const HB1_RESERVED: u8 = 0x3F;
 
 /// One Extended Metadata Packet (type 0x7F).
 ///
@@ -45,7 +47,7 @@ impl EmpPacket {
             sequence_index: packet[2],
             body,
         });
-        let reserved = hb1 & !(FIRST | LAST);
+        let reserved = hb1 & HB1_RESERVED;
         if reserved != 0 {
             decoded.push_warning(EmpWarning::ReservedBitsSet {
                 byte: 1,

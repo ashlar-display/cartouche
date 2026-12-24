@@ -86,6 +86,17 @@ fn serde_keeps_all_128_bytes() {
     assert_eq!(serde_json::from_str::<Cvtem>(&text).unwrap(), cvtem());
     let short = text.replacen("1,2,", "", 1);
     assert!(serde_json::from_str::<Cvtem>(&short).is_err());
+
+    let text = r#"{"pps":true,"horizontal_front_porch":0,"horizontal_sync_width":0,
+        "horizontal_back_porch":0,"active_bytes":0}"#;
+    let error = serde_json::from_str::<Cvtem>(text).unwrap_err();
+    let error = serde_json::json!(format_args!("{error}"));
+    assert!(
+        error
+            .as_str()
+            .is_some_and(|e| e.contains("expected 128 bytes")),
+        "{error}"
+    );
 }
 
 #[test]
