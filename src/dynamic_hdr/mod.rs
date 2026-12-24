@@ -280,14 +280,17 @@ impl DynamicHdrInfoFrame {
     /// # Errors
     ///
     /// Returns [`DecodeError::Truncated`] if any packet in `packets` has
-    /// `packet[2] > 27`, and [`DecodeError::PayloadTooLong`] if the chunks add up to more
-    /// than 2200 bytes.
+    /// `packet[2] > 27`, [`DecodeError::PayloadTooLong`] if the chunks add up to more
+    /// than 2200 bytes, and [`DecodeError::IncompleteSequence`] if they add up to less than
+    /// the first packet's `total_bytes`.
     ///
     /// # Warnings
     ///
     /// The returned [`Decoded`] may carry:
     /// - [`DynamicHdrWarning::ChecksumMismatch`] — for any packet whose
     ///   checksum does not verify.
+    /// - [`DynamicHdrWarning::BytesBeyondTotal`] — the chunks add up to more than
+    ///   `total_bytes`; all of them are kept.
     pub fn decode_sequence(
         packets: &[[u8; 31]],
     ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
@@ -350,6 +353,20 @@ impl DynamicHdrInfoFrame {
             }
             payload_buf[payload_len..new_len].copy_from_slice(chunk);
             payload_len = new_len;
+        }
+
+        // What arrived against what the first packet declared.
+        if payload_len < usize::from(total_bytes) {
+            return Err(DecodeError::IncompleteSequence {
+                expected: total_bytes,
+                received: payload_len as u16,
+            });
+        }
+        if payload_len > usize::from(total_bytes) {
+            decoded.push_warning(DynamicHdrWarning::BytesBeyondTotal {
+                expected: total_bytes,
+                received: payload_len as u16,
+            });
         }
 
         let payload = &payload_buf[..payload_len];

@@ -262,6 +262,7 @@ dropped.
 | `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
 | `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
+| `BytesBeyondTotal { expected, received }` | The chunks add up to more than `total_bytes`; all are kept. |
 | `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension or an unknown format's payload was not kept. |
 | `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
 | `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |

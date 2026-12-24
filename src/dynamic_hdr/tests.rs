@@ -2302,3 +2302,26 @@ fn hdr10plus_other_application_mode_round_trips() {
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
 }
+
+#[test]
+fn decode_sequence_with_a_missing_packet_is_refused() {
+    let first = make_packet(0, 46, 0x7E, &[0xAAu8; 23]);
+    assert_eq!(
+        DynamicHdrInfoFrame::decode_sequence(&[first]).map(|_| ()),
+        Err(DecodeError::IncompleteSequence {
+            expected: 46,
+            received: 23,
+        })
+    );
+}
+
+#[test]
+fn decode_sequence_longer_than_declared_is_warned() {
+    let packet = make_packet(0, 22, 0x7E, &[0xAAu8; 23]);
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[packet]).unwrap();
+    assert!(decoded.iter_warnings().any(|w| *w
+        == DynamicHdrWarning::BytesBeyondTotal {
+            expected: 22,
+            received: 23,
+        }));
+}

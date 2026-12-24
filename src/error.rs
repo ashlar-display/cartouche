@@ -63,4 +63,12 @@ pub enum DecodeError {
     /// The chunks of a Dynamic HDR sequence add up to more than the 2200 bytes a
     /// sequence decodes into.
     PayloadTooLong,
+    /// The chunks of a Dynamic HDR sequence add up to less than its `total_bytes`: a packet
+    /// is missing or short.
+    IncompleteSequence {
+        /// The `total_bytes` the first packet declares.
+        expected: u16,
+        /// The bytes the chunks add up to.
+        received: u16,
+    },
 }

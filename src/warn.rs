@@ -161,6 +161,13 @@ pub enum DynamicHdrWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// The chunks of a sequence add up to more than its `total_bytes`. All are kept.
+    BytesBeyondTotal {
+        /// The `total_bytes` the first packet declares.
+        expected: u16,
+        /// The bytes the chunks add up to.
+        received: u16,
+    },
     /// Data was decoded past but not kept, because this build has no `alloc` to hold it.
     DataNotRetained {
         /// Name of the field.
