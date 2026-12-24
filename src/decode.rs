@@ -5,6 +5,7 @@ use crate::dynamic_hdr::DynamicHdrFragment;
 use crate::error::DecodeError;
 use crate::frame::InfoFramePacket;
 use crate::hdmi_forum_vsi::{HDMI_FORUM_OUI, HdmiForumVsi};
+use crate::hdmi_vsi::{HDMI_OUI, HdmiVsi};
 use crate::hdr_static::HdrStaticInfoFrame;
 use crate::spd::{AMD_FREESYNC_OUI, SpdInfoFrame};
 use crate::warn::Warning;
@@ -53,13 +54,14 @@ pub(crate) mod type_code {
 ///
 /// VSIF packets (type code 0x81) are further dispatched on the OUI in
 /// PB1–PB3. Packets carrying the HDMI Forum OUI (0xD8, 0x5D, 0xC4) decode
-/// to [`InfoFramePacket::HdmiForumVsi`]; all others fall through to
-/// `InfoFramePacket::Unknown`.
+/// to [`InfoFramePacket::HdmiForumVsi`], those with the HDMI OUI (0x03, 0x0C, 0x00) to
+/// [`InfoFramePacket::HdmiVsi`], and all others to `InfoFramePacket::Unknown`.
 ///
 /// # Errors
 ///
 /// Returns [`DecodeError::Truncated`] if `packet[2] > 27`. An SPD InfoFrame of another
-/// version or a length under 25 is [`DecodeError::UnsupportedVersion`] or
+/// version or a length under 25, or an HDMI 1.4 Vendor-Specific InfoFrame of another
+/// version or too short for its format, is [`DecodeError::UnsupportedVersion`] or
 /// [`DecodeError::LengthTooShort`].
 pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, DecodeError> {
     let length = packet[2];
@@ -96,6 +98,8 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
             if packet[4..7] == HDMI_FORUM_OUI {
                 Ok(HdmiForumVsi::decode(packet)?
                     .wrap(InfoFramePacket::HdmiForumVsi, Warning::HdmiForumVsi))
+            } else if packet[4..7] == HDMI_OUI {
+                Ok(HdmiVsi::decode(packet)?.wrap(InfoFramePacket::HdmiVsi, Warning::HdmiVsi))
             } else {
                 Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet }))
             }

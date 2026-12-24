@@ -86,3 +86,20 @@ is kept, and a set bit 7 is warned.
 AMD's FreeSync data uses the same type code, with `1A 00 00` in PB1–PB3 and versions and
 lengths of its own. It decodes to `InfoFramePacket::AmdFreeSync`, which holds the whole
 packet; its content is not read.
+
+## HDMI 1.4 Vendor-Specific InfoFrame (0x81, OUI `03 0C 00`)
+
+An InfoFrame, so `decode` takes it too. Version 1. `video_format` is PB4 bits 5–7.
+
+| `HdmiVideoFormat`    | Code | Fields | Length |
+|----------------------|------|--------|--------|
+| `None`               | 0    | | 4 |
+| `ExtendedResolution` | 1    | `hdmi_vic` in PB5 | 5 |
+| `Stereo`             | 2    | structure in PB5 bits 4–7, metadata present in bit 3 | 5 |
+| `Stereo`, side by side (half) | 2 | and `ext_data` in PB6 bits 4–7 | 6 |
+| `Reserved`           | 3–7  | | 4 |
+
+3D metadata is every byte from after those fields to the end of the frame, carried as it is:
+public sources disagree on its header byte. A length that ends before the format's fields is
+an error. A longer frame, as some senders write, is read and warned with
+`LongerThanContent`, and non-zero bytes after the content with `ReservedBitsSet`.

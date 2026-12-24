@@ -353,6 +353,41 @@ pub enum SpdWarning {
     },
 }
 
+/// Warnings produced while decoding or encoding an HDMI 1.4 Vendor-Specific InfoFrame.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HdmiVsiWarning {
+    /// The packet checksum did not verify.
+    ChecksumMismatch {
+        /// The checksum value that would have verified correctly.
+        expected: u8,
+        /// The checksum value found in the packet.
+        found: u8,
+    },
+    /// The frame is longer than its content.
+    LongerThanContent {
+        /// The value of the `length` field.
+        length: u8,
+        /// The length the content needs.
+        content: u8,
+    },
+    /// A field contained a value with no meaning assigned here.
+    UnknownEnumValue {
+        /// Name of the field.
+        field: &'static str,
+        /// The value.
+        raw: u8,
+    },
+    /// Reserved bits, or bytes after the content, were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -377,6 +412,8 @@ pub enum Warning {
     HdrStatic(HdrStaticWarning),
     /// A warning from decoding an HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsiWarning),
+    /// A warning from decoding an HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsiWarning),
     /// A warning from decoding a Dynamic HDR InfoFrame.
     DynamicHdr(DynamicHdrWarning),
     /// A warning from decoding a General Control Packet.

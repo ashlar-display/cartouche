@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
   type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
   `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.
+- The HDMI 1.4 Vendor-Specific InfoFrame (`hdmi_vsi::HdmiVsi`): `HDMI_VIC` and 3D. It
+  decoded to `Unknown` before.
 - `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns

@@ -5,6 +5,7 @@ use crate::dynamic_hdr::{DynamicHdrFragment, DynamicHdrInfoFrame, DynamicHdrIter
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::EncodeError;
 use crate::hdmi_forum_vsi::HdmiForumVsi;
+use crate::hdmi_vsi::HdmiVsi;
 use crate::hdr_static::HdrStaticInfoFrame;
 use crate::spd::SpdInfoFrame;
 use crate::warn::Warning;
@@ -44,6 +45,8 @@ pub enum InfoFrame {
     HdrStatic(HdrStaticInfoFrame),
     /// An HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsi),
+    /// An HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsi),
     /// A Dynamic HDR InfoFrame (multi-packet).
     DynamicHdr(DynamicHdrInfoFrame),
     /// A packet that is not recognised.
@@ -87,6 +90,8 @@ pub enum InfoFramePacket {
     HdrStatic(HdrStaticInfoFrame),
     /// A decoded HDMI Forum Vendor-Specific InfoFrame.
     HdmiForumVsi(HdmiForumVsi),
+    /// A decoded HDMI 1.4 Vendor-Specific InfoFrame.
+    HdmiVsi(HdmiVsi),
     /// One packet from a Dynamic HDR sequence.
     DynamicHdrFragment(DynamicHdrFragment),
     /// A packet that is not recognised: an unknown type code, or a Vendor-Specific
@@ -149,6 +154,10 @@ impl IntoPackets for InfoFrame {
             InfoFrame::HdmiForumVsi(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
                 Warning::HdmiForumVsi,
+            ),
+            InfoFrame::HdmiVsi(f) => f.into_packets()?.wrap(
+                |iter| InfoFrameIter(InfoFrameIterInner::Single(Some(iter))),
+                Warning::HdmiVsi,
             ),
             InfoFrame::DynamicHdr(f) => f.into_packets()?.wrap(
                 |iter| InfoFrameIter(InfoFrameIterInner::Dynamic(iter)),
