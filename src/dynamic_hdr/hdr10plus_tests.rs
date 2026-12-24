@@ -903,3 +903,18 @@ fn a_refusal_names_the_value_and_the_window() {
     };
     assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), Err(expected));
 }
+
+/// An undefined version is refused with the value found.
+#[test]
+fn an_undefined_version_is_refused_with_its_value() {
+    let meta = Hdr10PlusMetadata {
+        application_version: 2,
+        ..Default::default()
+    };
+    let expected = EncodeError::OutsideStandard {
+        field: "application_version",
+        value: Some(2),
+        window: None,
+    };
+    assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), Err(expected));
+}

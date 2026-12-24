@@ -112,18 +112,12 @@ impl<T, W> Decoded<T, W> {
     ///
     /// The iterator yields references to each warning in the order they were
     /// recorded. If no warnings were produced, the iterator is empty.
-    #[cfg(any(feature = "alloc", feature = "std"))]
     pub fn iter_warnings(&self) -> impl Iterator<Item = &W> {
-        self.warnings.iter()
-    }
-
-    /// Iterate over all warnings produced during decoding.
-    ///
-    /// The iterator yields references to each warning in the order they were
-    /// recorded. If no warnings were produced, the iterator is empty.
-    #[cfg(not(any(feature = "alloc", feature = "std")))]
-    pub fn iter_warnings(&self) -> impl Iterator<Item = &W> {
-        self.warnings[..self.held].iter().flatten()
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        let warnings = self.warnings.iter();
+        #[cfg(not(any(feature = "alloc", feature = "std")))]
+        let warnings = self.warnings[..self.held].iter().flatten();
+        warnings
     }
 }
 

@@ -230,10 +230,10 @@ impl IntoPackets for HdmiForumVsi {
 
         // PB5: VRR_En[7], M_CONST[6], QMS_En[5], Neg_MVRR[4], M_VRR[11:8] in [3:0]
         hp[7] = ((self.vrr_en as u8) << 7)
-            | ((self.m_const as u8) << 6)
-            | ((self.qms_en as u8) << 5)
-            | ((self.neg_mvrr as u8) << 4)
-            | ((self.m_vrr >> 8) as u8);
+            + ((self.m_const as u8) << 6)
+            + ((self.qms_en as u8) << 5)
+            + ((self.neg_mvrr as u8) << 4)
+            + ((self.m_vrr >> 8) as u8);
 
         // PB6: M_VRR[7:0]
         hp[8] = (self.m_vrr & 0xFF) as u8;

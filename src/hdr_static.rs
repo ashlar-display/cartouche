@@ -252,7 +252,7 @@ impl IntoPackets for HdrStaticInfoFrame {
                         field: "descriptor_id",
                     });
                 }
-                hp[3] = (descriptor_id << 3) | (eotf_raw & 0x07);
+                hp[3] = (descriptor_id << 3) + eotf_raw;
                 hp[4..30].copy_from_slice(&data);
             }
         }

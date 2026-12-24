@@ -495,7 +495,8 @@ impl IntoPackets for AviInfoFrame {
             PictureAspectRatio::FourByThree => 1,
             PictureAspectRatio::SixteenByNine => 2,
         };
-        hp[4] = (c_raw << 6) | (m_raw << 4) | self.active_format_aspect_ratio;
+        // The fields of a byte do not overlap, so they are added.
+        hp[4] = (c_raw << 6) + (m_raw << 4) + self.active_format_aspect_ratio;
 
         // PB3: IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
         let ec_raw: u8 = match self.extended_colorimetry {
@@ -535,7 +536,7 @@ impl IntoPackets for AviInfoFrame {
             ItContentType::Cinema => 2,
             ItContentType::Game => 3,
         };
-        hp[7] = (yq_raw << 6) | (cn_raw << 4) | self.pixel_repetition;
+        hp[7] = (yq_raw << 6) + (cn_raw << 4) + self.pixel_repetition;
 
         // PB6–PB13: bar data (little-endian u16 pairs).
         let [lo, hi] = self.top_bar.to_le_bytes();

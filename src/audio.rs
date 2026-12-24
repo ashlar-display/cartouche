@@ -369,7 +369,7 @@ impl IntoPackets for AudioInfoFrame {
         hp[1] = 0x01; // version
         hp[2] = 0x0A; // length = 10
         hp[3] = (ct << 3) | (cc & 0x07); // PB1
-        hp[4] = (sf << 2) | (ss & 0x03); // PB2
+        hp[4] = (sf << 2) + ss; // PB2: the fields do not overlap
         hp[5] = self.coding_ext; // PB3
         hp[6] = self.channel_allocation; // PB4
         hp[7] = ((self.downmix_inhibit as u8) << 7) | (lsv << 3); // PB5
