@@ -283,9 +283,10 @@ carries the raw byte. The frame is still returned.
 The `length` field in the packet header declares the number of payload bytes. Since the
 input buffer is always exactly `[u8; 31]`, truncation is not a buffer-overrun check —
 it is a validity check on the `length` field itself: if `length > 27` (the maximum
-payload capacity of a 31-byte packet) the packet cannot be decoded. This is the one case
-that returns a hard `DecodeError::Truncated { claimed: u8 }`. All other
-anomalies are warnings.
+payload capacity of a 31-byte packet) the packet cannot be decoded. For a single packet
+this is the one hard error, `DecodeError::Truncated { claimed: u8 }`, and all other
+anomalies are warnings. Assembling a Dynamic HDR sequence has errors of its own
+([dynamic-hdr.md](dynamic-hdr.md#errors)).
 
 ### Warning types
 
@@ -517,7 +518,7 @@ encoding or decoding behaviour.
   variant, every warning condition, and checksum behaviour. The coverage ratchet in CI
   enforces that coverage does not regress.
 - **Fuzz-tested decode paths.** The decode path accepts arbitrary bytes and must never
-  panic. Fuzz targets verify two invariants: any 31-byte input either decodes
+  panic. Fuzz targets verify two invariants: any single 31-byte input either decodes
   successfully (possibly with warnings) or returns `DecodeError::Truncated` — no other
   outcome is acceptable; and encode followed by decode is identity for well-formed
   frames.

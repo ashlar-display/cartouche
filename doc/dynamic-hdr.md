@@ -59,6 +59,21 @@ match frame.value {
 }
 ```
 
+### Errors
+
+`decode_sequence` returns no frame for:
+
+| Error | Cause |
+|-------|-------|
+| `EmptySequence` | No packets. |
+| `Truncated { claimed }` | A packet's length byte is over 27. |
+| `PayloadTooLong` | The chunks add up to more than 2200 bytes. |
+| `IncompleteSequence { expected, received }` | The chunks add up to less than `total_bytes`: a packet is missing or short, or the header `total_bytes` was read from is wrong. |
+| `MalformedPayload` | The HDR10+ or SL-HDR payload is too short or inconsistent to parse. |
+
+An error carries none of the warnings gathered before it; decode the packets one by one to
+see them.
+
 ### Length that does not match
 
 `decode_sequence` refuses a sequence whose chunks add up to less than `total_bytes`, and

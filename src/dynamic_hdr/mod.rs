@@ -321,8 +321,9 @@ impl DynamicHdrInfoFrame {
     ///
     /// Returns [`DecodeError::Truncated`] if any packet in `packets` has
     /// `packet[2] > 27`, [`DecodeError::PayloadTooLong`] if the chunks add up to more
-    /// than 2200 bytes, and [`DecodeError::IncompleteSequence`] if they add up to less than
-    /// `total_bytes`.
+    /// than 2200 bytes, [`DecodeError::IncompleteSequence`] if they add up to less than
+    /// `total_bytes`, [`DecodeError::EmptySequence`] if `packets` is empty, and
+    /// [`DecodeError::MalformedPayload`] if the format's payload cannot be parsed.
     ///
     /// # Warnings
     ///
