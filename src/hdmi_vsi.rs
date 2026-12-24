@@ -43,6 +43,8 @@ const METADATA_PRESENT: u8 = 0x08;
 const PB5_3D_RESERVED: u8 = 0x07;
 /// Side by side (half). Structures from this code up have extended data.
 const STRUCTURE_SIDE_BY_SIDE_HALF: u8 = 8;
+/// The first code after it.
+const FIRST_RESERVED_EXTENDED: u8 = 9;
 /// PB6 bits 4 to 7: the extended data.
 const EXT_DATA_SHIFT: u8 = 4;
 /// PB6 bits 0 to 3, which have no meaning.
@@ -100,10 +102,7 @@ impl Structure3d {
             5 => Self::LDepthGraphics,
             6 => Self::TopAndBottom,
             STRUCTURE_SIDE_BY_SIDE_HALF => Self::SideBySideHalf { ext_data },
-            other if other > STRUCTURE_SIDE_BY_SIDE_HALF => Self::ReservedExtended {
-                code: other,
-                ext_data,
-            },
+            code @ FIRST_RESERVED_EXTENDED.. => Self::ReservedExtended { code, ext_data },
             other => Self::Reserved(other),
         }
     }
