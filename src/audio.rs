@@ -291,6 +291,16 @@ impl AudioInfoFrame {
             }
         };
 
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(9) {
+            if bits != 0 {
+                decoded.push_warning(AudioWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
+
         Ok(decoded)
     }
 }

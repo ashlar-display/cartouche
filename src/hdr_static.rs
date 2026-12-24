@@ -151,6 +151,9 @@ impl HdrStaticInfoFrame {
             }
         };
 
+        // Where the bytes nobody reads start: an unknown descriptor keeps them all.
+        let unread = if descriptor_id == 0 { 29 } else { packet.len() };
+
         decoded.value.metadata = match descriptor_id {
             0 => {
                 let md = StaticMetadataType1 {
@@ -190,6 +193,16 @@ impl HdrStaticInfoFrame {
                 }
             }
         };
+
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(unread) {
+            if bits != 0 {
+                decoded.push_warning(HdrStaticWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
 
         Ok(decoded)
     }

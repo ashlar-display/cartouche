@@ -38,6 +38,14 @@ pub enum AviWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// A byte the decoder does not read was not zero, so what it holds is not in the
+    /// decoded frame.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits set.
+        bits: u8,
+    },
 }
 
 /// Warnings produced while decoding an Audio InfoFrame.
@@ -68,6 +76,14 @@ pub enum AudioWarning {
         field: &'static str,
         /// The raw byte value that was not recognised.
         raw: u8,
+    },
+    /// A byte the decoder does not read was not zero, so what it holds is not in the
+    /// decoded frame.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits set.
+        bits: u8,
     },
 }
 
@@ -100,6 +116,14 @@ pub enum HdrStaticWarning {
         /// The raw byte value that was not recognised.
         raw: u8,
     },
+    /// A byte the decoder does not read was not zero, so what it holds is not in the
+    /// decoded frame.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits set.
+        bits: u8,
+    },
 }
 
 /// Warnings produced while decoding an HDMI Forum Vendor-Specific InfoFrame.
@@ -130,6 +154,14 @@ pub enum HdmiForumVsiWarning {
         field: &'static str,
         /// The raw byte value that was not recognised.
         raw: u8,
+    },
+    /// A byte the decoder does not read was not zero, so what it holds is not in the
+    /// decoded frame.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The bits set.
+        bits: u8,
     },
 }
 

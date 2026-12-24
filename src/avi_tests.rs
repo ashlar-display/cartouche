@@ -394,3 +394,25 @@ fn the_fields_of_pb5_keep_their_bits() {
     let packet = frame.into_packets().unwrap().value.next().unwrap();
     assert_eq!(packet[8], 0b0111_0101);
 }
+
+/// A byte past what is read is warned of, and one that is read is not.
+#[test]
+fn a_byte_nobody_reads_is_warned_of() {
+    let warned = |byte: usize| {
+        let mut packet = [0u8; 31];
+        packet[2] = 13;
+        packet[byte] = 0xB0;
+        AviInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .any(|w| {
+                matches!(
+                    w,
+                    crate::warn::AviWarning::ReservedBitsSet { bits: 0xB0, .. }
+                )
+            })
+    };
+    assert!(warned(17));
+    assert!(warned(30));
+    assert!(!warned(17 - 1));
+}

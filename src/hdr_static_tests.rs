@@ -214,3 +214,25 @@ fn an_unknown_descriptor_of_0_is_refused() {
         }
     );
 }
+
+/// A byte past what is read is warned of, and one that is read is not.
+#[test]
+fn a_byte_nobody_reads_is_warned_of() {
+    let warned = |byte: usize| {
+        let mut packet = [0u8; 31];
+        packet[2] = 13;
+        packet[byte] = 0xB0;
+        HdrStaticInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .any(|w| {
+                matches!(
+                    w,
+                    crate::warn::HdrStaticWarning::ReservedBitsSet { bits: 0xB0, .. }
+                )
+            })
+    };
+    assert!(warned(29));
+    assert!(warned(30));
+    assert!(!warned(29 - 1));
+}

@@ -429,6 +429,18 @@ impl AviInfoFrame {
         if length >= 13 {
             decoded.value.right_bar = u16::from_le_bytes([packet[15], packet[16]]);
         }
+        // What follows PB5 and the bars the length covers.
+        let bars_read = usize::from(length.saturating_sub(5) / 2).min(4);
+
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(9 + 2 * bars_read) {
+            if bits != 0 {
+                decoded.push_warning(AviWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
 
         Ok(decoded)
     }
