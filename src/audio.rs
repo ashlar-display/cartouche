@@ -152,7 +152,7 @@ pub struct AudioInfoFrame {
     pub channel_allocation: u8,
     /// Level shift value for downmixing: the attenuation in dB, 0 to 15 (PB5 bits 6–3).
     pub level_shift: u8,
-    /// LFE playback level relative to the other channels (LSV, PB5 bits 6–3).
+    /// LFE playback level relative to the other channels (PB5 bits 1–0).
     pub lfe_playback_level: LfePlaybackLevel,
     /// Prohibit downmixing by the sink (DM_INH, PB5 bit 7).
     ///
