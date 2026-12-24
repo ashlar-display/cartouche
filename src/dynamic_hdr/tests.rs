@@ -2469,3 +2469,38 @@ fn a_stored_setting_may_leave_fields_out() {
     assert_eq!(options.short, ShortSequence::Accept);
     assert_eq!(options.excess, ExcessBytes::Keep);
 }
+
+/// The format identifier comes from the same header as the total.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn the_format_id_is_read_from_a_header_whose_checksum_verifies() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let second = make_packet(1, 46, 0x42, &[2; 23]);
+    first[7] = 0x43;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(matches!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x42,
+            ..
+        }
+    ));
+}
+
+/// With no checksum that verifies, the first packet is the header.
+#[cfg(any(feature = "alloc", feature = "std"))]
+#[test]
+fn the_first_packet_is_the_header_when_no_checksum_verifies() {
+    let mut first = make_packet(0, 46, 0x42, &[1; 23]);
+    let mut second = make_packet(1, 47, 0x43, &[2; 23]);
+    first[3] ^= 1;
+    second[3] ^= 1;
+    let decoded = DynamicHdrInfoFrame::decode_sequence(&[first, second]).unwrap();
+    assert!(matches!(
+        decoded.value,
+        DynamicHdrInfoFrame::Unknown {
+            format_id: 0x42,
+            ..
+        }
+    ));
+}
