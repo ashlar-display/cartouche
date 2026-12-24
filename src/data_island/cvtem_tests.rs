@@ -87,3 +87,8 @@ fn serde_keeps_all_128_bytes() {
     let short = text.replacen("1,2,", "", 1);
     assert!(serde_json::from_str::<Cvtem>(&short).is_err());
 }
+
+#[test]
+fn the_default_is_all_zeros() {
+    assert_eq!(Cvtem::default().to_bytes(), [0; 136]);
+}
