@@ -419,3 +419,40 @@ mod serde_tests {
         assert_eq!(p, back);
     }
 }
+
+/// `expected` is the checksum the packet should have carried, whatever it carried
+/// instead, and with the last byte counted.
+#[test]
+fn checksum_mismatch_reports_the_checksum_that_would_verify() {
+    use crate::warn::{
+        AudioWarning, AviWarning, DynamicHdrWarning, HdmiForumVsiWarning, HdrStaticWarning,
+    };
+
+    for type_code in [0x82u8, 0x84, 0x87, 0x81, 0x20] {
+        let mut packet = [0u8; 31];
+        packet[0] = type_code;
+        packet[1] = 0x01;
+        packet[2] = 8;
+        packet[4..7].copy_from_slice(&[0xD8, 0x5D, 0xC4]); // used by the VSIF only
+        packet[30] = 0x5A;
+        let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+        let right = 0u8.wrapping_sub(sum);
+        packet[3] = right.wrapping_add(7);
+        let found = packet[3];
+        let expected = right;
+        let decoded = decode(&packet).unwrap();
+        let wanted = match type_code {
+            0x82 => Warning::Avi(AviWarning::ChecksumMismatch { expected, found }),
+            0x84 => Warning::Audio(AudioWarning::ChecksumMismatch { expected, found }),
+            0x87 => Warning::HdrStatic(HdrStaticWarning::ChecksumMismatch { expected, found }),
+            0x81 => {
+                Warning::HdmiForumVsi(HdmiForumVsiWarning::ChecksumMismatch { expected, found })
+            }
+            _ => Warning::DynamicHdr(DynamicHdrWarning::ChecksumMismatch { expected, found }),
+        };
+        assert!(
+            decoded.iter_warnings().any(|w| *w == wanted),
+            "type {type_code:#x}"
+        );
+    }
+}

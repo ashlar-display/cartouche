@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `decode_sequence` took the total length and the format identifier from the first packet,
   however garbled. It takes them from the first Dynamic HDR packet whose checksum verifies.
-
+- The `expected` value of every `ChecksumMismatch` warning was wrong: it was computed
+  from bytes that included the checksum received and left out the last one.
 - `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
   buffer and went on appending later ones. It now returns the new
   `DecodeError::PayloadTooLong`.

@@ -280,7 +280,7 @@ impl AviInfoFrame {
         // Checksum.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
         if total != 0x00 {
-            let expected = crate::checksum::compute_checksum(packet[..30].try_into().unwrap());
+            let expected = crate::checksum::expected_checksum(packet);
             decoded.push_warning(AviWarning::ChecksumMismatch {
                 expected,
                 found: packet[3],

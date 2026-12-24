@@ -16,6 +16,13 @@ pub(crate) fn compute_checksum(header_and_payload: &[u8; 30]) -> u8 {
     0u8.wrapping_sub(sum)
 }
 
+/// The checksum byte that would have made `packet`'s 31 bytes sum to zero: what a decoder
+/// reports when they do not.
+pub(crate) fn expected_checksum(packet: &[u8; 31]) -> u8 {
+    let sum: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
+    packet[3].wrapping_sub(sum)
+}
+
 #[cfg(test)]
 #[path = "checksum_tests.rs"]
 mod tests;
