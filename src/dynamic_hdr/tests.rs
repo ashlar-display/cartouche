@@ -1568,6 +1568,18 @@ mod serde_tests {
         let mut window = serde_json::to_value(Hdr10PlusWindow::default()).unwrap();
         window["tone_mapping_flag"] = false.into();
         assert!(serde_json::from_value::<Hdr10PlusWindow>(window).is_err());
+
+        /// `value` with a field it does not have must not deserialize.
+        fn refuses<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) {
+            let mut json = serde_json::to_value(value).unwrap();
+            json["gone"] = true.into();
+            assert!(serde_json::from_value::<T>(json).is_err());
+        }
+        let (_, meta) = make_full_hdr10plus_payload();
+        refuses(&meta);
+        let (_, meta) = make_slhdr_full_body_payload();
+        refuses(&meta.body.unwrap());
+        refuses(&SlHdrMode1::default());
     }
 
     // -- SlHdrTable127 (manual impl) ----------------------------------------
@@ -1994,4 +2006,235 @@ fn unknown_with_an_empty_payload_round_trips() {
     let packets: alloc::vec::Vec<[u8; 31]> = frame.clone().into_packets().unwrap().value.collect();
     let decoded = DynamicHdrInfoFrame::decode_sequence(&packets).unwrap();
     assert_eq!(decoded.value, frame);
+}
+
+// --- One refused value for each check the encoders make ---
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn each_hdr10plus_check_refuses() {
+    use crate::encode::IntoPackets;
+    use crate::error::EncodeError::{DataBeyondCount as Beyond, FieldOutOfRange as Range};
+    type Change = fn(&mut Hdr10PlusMetadata);
+    fn window(m: &mut Hdr10PlusMetadata) -> &mut Hdr10PlusWindow {
+        &mut m.windows.windows[0]
+    }
+    fn tone(m: &mut Hdr10PlusMetadata) -> &mut ToneMapping {
+        window(m).tone_mapping.as_mut().unwrap()
+    }
+    fn peak(m: &mut Hdr10PlusMetadata) -> &mut ActualPeakLuminance {
+        m.mastering_display_actual_peak_luminance.as_mut().unwrap()
+    }
+    let cases: [(crate::error::EncodeError, Change); 12] = [
+        (
+            Range {
+                field: "actual_peak_luminance.entries",
+            },
+            |m| peak(m).entries[0][0] = 16,
+        ),
+        (
+            Range {
+                field: "actual_peak_luminance.num_rows",
+            },
+            |m| peak(m).num_rows = 26,
+        ),
+        (
+            Range {
+                field: "actual_peak_luminance.num_cols",
+            },
+            |m| peak(m).num_cols = 26,
+        ),
+        (
+            Beyond {
+                field: "actual_peak_luminance.entries",
+            },
+            |m| peak(m).entries[1][0] = 1,
+        ),
+        (
+            Range {
+                field: "average_maxrgb",
+            },
+            |m| window(m).average_maxrgb = 1 << 17,
+        ),
+        (
+            Range {
+                field: "distribution_maxrgb.percentages",
+            },
+            |m| window(m).distribution_maxrgb.percentages[0] = 128,
+        ),
+        (
+            Beyond {
+                field: "distribution_maxrgb.percentages",
+            },
+            |m| window(m).distribution_maxrgb.percentages[2] = 1,
+        ),
+        (
+            Range {
+                field: "distribution_maxrgb.percentiles",
+            },
+            |m| window(m).distribution_maxrgb.percentiles[0] = 1 << 17,
+        ),
+        (
+            Range {
+                field: "fraction_bright_pixels",
+            },
+            |m| window(m).fraction_bright_pixels = 1 << 10,
+        ),
+        (
+            Range {
+                field: "knee_point.x",
+            },
+            |m| tone(m).knee_point.x = 1 << 12,
+        ),
+        (
+            Range {
+                field: "knee_point.y",
+            },
+            |m| tone(m).knee_point.y = 1 << 12,
+        ),
+        (
+            Range {
+                field: "bezier_curve_anchors.anchors",
+            },
+            |m| tone(m).bezier_curve_anchors.anchors[0] = 1 << 10,
+        ),
+    ];
+    for (error, change) in cases {
+        let (_, mut meta) = make_full_hdr10plus_payload();
+        change(&mut meta);
+        let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
+        assert_eq!(frame.into_packets().map(|_| ()), Err(error));
+    }
+
+    let (_, mut meta) = make_full_hdr10plus_payload();
+    tone(&mut meta).bezier_curve_anchors.count = 10;
+    assert_eq!(
+        refused_field(DynamicHdrInfoFrame::Hdr10Plus(meta)),
+        "bezier_curve_anchors.count"
+    );
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn each_slhdr_check_refuses() {
+    use crate::encode::IntoPackets;
+    use crate::error::EncodeError::{DataBeyondCount as Beyond, FieldOutOfRange as Range};
+    fn body(m: &mut SlHdrMetadata) -> &mut SlHdrBody {
+        m.body.as_mut().unwrap()
+    }
+    fn mode0(m: &mut SlHdrMetadata) -> &mut SlHdrMode0 {
+        match &mut body(m).payload {
+            SlHdrPayload::Mode0(mode0) => mode0,
+            other => panic!("expected Mode0, got {other:?}"),
+        }
+    }
+    /// Replaces the payload with a mode-1 one and returns its first table.
+    fn table(m: &mut SlHdrMetadata) -> &mut SlHdrTable127 {
+        body(m).payload = SlHdrPayload::Mode1(SlHdrMode1::default());
+        match &mut body(m).payload {
+            SlHdrPayload::Mode1(mode1) => &mut mode1.luminance_mapping,
+            other => panic!("expected Mode1, got {other:?}"),
+        }
+    }
+    type Change = fn(&mut SlHdrMetadata);
+    let cases: [(crate::error::EncodeError, Change); 12] = [
+        (
+            Range {
+                field: "sl_hdr_mode_value_minus1",
+            },
+            |m| m.sl_hdr_mode_value_minus1 = 16,
+        ),
+        (
+            Range {
+                field: "sl_hdr_spec_major_version_idc",
+            },
+            |m| m.sl_hdr_spec_major_version_idc = 16,
+        ),
+        (
+            Range {
+                field: "extension_6bits",
+            },
+            |m| {
+                body(m).extension = Some(SlHdrExtension {
+                    extension_6bits: 64,
+                    data: alloc::vec![],
+                })
+            },
+        ),
+        (
+            Range {
+                field: "tone_mapping_output_fine_tuning.count",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.count = 16,
+        ),
+        (
+            Range {
+                field: "saturation_gain.count",
+            },
+            |m| mode0(m).saturation_gain.count = 16,
+        ),
+        (
+            Beyond {
+                field: "tone_mapping_output_fine_tuning.x",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.x[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "tone_mapping_output_fine_tuning.y",
+            },
+            |m| mode0(m).tone_mapping_output_fine_tuning.y[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "saturation_gain.x",
+            },
+            |m| mode0(m).saturation_gain.x[14] = 1,
+        ),
+        (
+            Beyond {
+                field: "saturation_gain.y",
+            },
+            |m| mode0(m).saturation_gain.y[14] = 1,
+        ),
+        (
+            Range {
+                field: "table.count",
+            },
+            |m| table(m).count = 128,
+        ),
+        (Beyond { field: "table.x" }, |m| {
+            let mut x = [0; 127];
+            x[0] = 1;
+            table(m).x = Some(x);
+        }),
+        (Beyond { field: "table.y" }, |m| table(m).y[0] = 1),
+    ];
+    for (error, change) in cases {
+        let (_, mut meta) = make_slhdr_full_body_payload();
+        change(&mut meta);
+        let frame = DynamicHdrInfoFrame::SlHdr(meta);
+        assert_eq!(frame.into_packets().map(|_| ()), Err(error));
+    }
+}
+
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn hdr10plus_oversized_peak_luminance_columns_are_malformed() {
+    let mut w = BitWriter::new();
+    w.write_u8(0x01, 8); // application_identifier
+    w.write_u8(0x00, 8); // application_mode
+    w.write_u8(0, 2); // reserved bits
+    w.write_u32(1000, 27); // targeted_system_display_maximum_luminance
+    w.write_bool(true); // targeted_system_display_actual_peak_luminance_flag
+    w.write_u8(1, 5); // num_rows
+    w.write_u8(26, 5); // num_cols
+    for _ in 0..64 {
+        w.write_u8(0, 8);
+    }
+    let (buf, len) = w.finish();
+    assert!(matches!(
+        Hdr10PlusMetadata::decode(&buf[..len], &mut |_| {}),
+        Err(DecodeError::MalformedPayload)
+    ));
 }
