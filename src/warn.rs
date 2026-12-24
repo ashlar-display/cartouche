@@ -588,3 +588,296 @@ pub enum Warning {
     /// A warning from decoding a gamut metadata packet.
     GamutMetadata(GamutMetadataWarning),
 }
+
+impl core::fmt::Display for AviWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::ReservedFieldNonZero { byte, bit } => {
+                write!(f, "reserved bit {bit} of byte {byte} is set")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+            Self::UnexpectedHeader { field, found } => {
+                write!(f, "{field} {found} is one no sender writes")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for AudioWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::ReservedFieldNonZero { byte, bit } => {
+                write!(f, "reserved bit {bit} of byte {byte} is set")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+            Self::UnexpectedHeader { field, found } => {
+                write!(f, "{field} {found} is one no sender writes")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for HdrStaticWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::ReservedFieldNonZero { byte, bit } => {
+                write!(f, "reserved bit {bit} of byte {byte} is set")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+            Self::UnexpectedHeader { field, found } => {
+                write!(f, "{field} {found} is one no sender writes")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for HdmiForumVsiWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::ReservedFieldNonZero { byte, bit } => {
+                write!(f, "reserved bit {bit} of byte {byte} is set")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+            Self::UnexpectedHeader { field, found } => {
+                write!(f, "{field} {found} is one no sender writes")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for DynamicHdrWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::UnexpectedHeader { field, found } => {
+                write!(f, "{field} {found} is not the format's")
+            }
+            Self::ValueOutOfRange { field, value } => write!(f, "{field} {value} is out of range"),
+            Self::Required { field } => write!(f, "{field} is required and not there"),
+            Self::NotAllowedInVersion { field } => {
+                write!(f, "{field} is not allowed in this version")
+            }
+            Self::MasteringGamutAssumed => {
+                f.write_str("no mastering gamut given, taken as wider than BT.709")
+            }
+            Self::DataNotRead { bytes } => write!(
+                f,
+                "data after the metadata was not read, {bytes} whole bytes"
+            ),
+            Self::DataNotRetained { field } => write!(f, "{field} was not kept"),
+        }
+    }
+}
+
+impl core::fmt::Display for GeneralControlWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::BothAvMuteFlags => f.write_str("both AVMUTE flags are set"),
+            Self::PhaseWithoutDepth { phase } => {
+                write!(f, "packing phase {phase} with no colour depth")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::SubpacketsDiffer { subpacket } => {
+                write!(f, "subpacket {subpacket} differs from the first")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for EmpWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+            Self::DroppedSets { count } => write!(f, "sets dropped: {count}"),
+            Self::OutOfOrder {
+                expected,
+                found,
+                count,
+            } => write!(
+                f,
+                "packets out of order: {count}, first {found} where {expected} was due"
+            ),
+            Self::Incomplete { length, received } => {
+                write!(f, "the last packet came after {received} of {length} bytes")
+            }
+            Self::Unfinished { length, received } => {
+                write!(f, "no last packet, after {received} of {length} bytes")
+            }
+            Self::DataAfterLength => f.write_str("bytes after the data are not zero"),
+            Self::ReservedDataBitsSet { index, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in data byte {index}")
+            }
+            Self::LongerThanContent { length } => {
+                write!(f, "{length} data bytes, more than the layout reads")
+            }
+            Self::VrrWithQms => f.write_str("VRR and QMS are both on"),
+            Self::FvaWithQms => f.write_str("an FVA factor with QMS"),
+            Self::FeatureInEmptySet => f.write_str("a set of length 0 has a feature on"),
+        }
+    }
+}
+
+impl core::fmt::Display for AudioClockRegenerationWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::SubpacketsDiffer { subpacket } => {
+                write!(f, "subpacket {subpacket} differs from the first")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for AcpWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for IsrcWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for GamutMetadataWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for SpdWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::LongerThanContent { length, content } => {
+                write!(f, "length {length} is over the {content} of the content")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::HighBitSet { field } => write!(f, "{field} has a byte with bit 7 set"),
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for Hdr10PlusVsifWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ValueOutOfRange { field, value } => write!(f, "{field} {value} is out of range"),
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+impl core::fmt::Display for HdmiVsiWarning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ChecksumMismatch { expected, found } => {
+                write!(f, "checksum {found:#04x}, expected {expected:#04x}")
+            }
+            Self::LongerThanContent { length, content } => {
+                write!(f, "length {length} is over the {content} of the content")
+            }
+            Self::UnknownEnumValue { field, raw } => {
+                write!(f, "{field} has an unknown value, {raw}")
+            }
+            Self::ReservedBitsSet { byte, bits } => {
+                write!(f, "reserved bits {bits:#04x} set in byte {byte}")
+            }
+        }
+    }
+}
+
+/// The message of the wrapped warning.
+impl core::fmt::Display for Warning {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Avi(warning) => warning.fmt(f),
+            Self::Audio(warning) => warning.fmt(f),
+            Self::Spd(warning) => warning.fmt(f),
+            Self::HdrStatic(warning) => warning.fmt(f),
+            Self::HdmiForumVsi(warning) => warning.fmt(f),
+            Self::HdmiVsi(warning) => warning.fmt(f),
+            Self::Hdr10PlusVsif(warning) => warning.fmt(f),
+            Self::GeneralControl(warning) => warning.fmt(f),
+            Self::AudioClockRegeneration(warning) => warning.fmt(f),
+            Self::Emp(warning) => warning.fmt(f),
+            Self::Acp(warning) => warning.fmt(f),
+            Self::Isrc(warning) => warning.fmt(f),
+            Self::GamutMetadata(warning) => warning.fmt(f),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "warn_tests.rs"]
+mod tests;
