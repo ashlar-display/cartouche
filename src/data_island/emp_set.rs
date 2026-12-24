@@ -126,7 +126,7 @@ impl EmpSetHeader {
     }
 
     /// PB0 to PB6 of the first packet, for data of `len` bytes.
-    fn to_bytes(self, len: u16) -> [u8; FIRST_DATA] {
+    pub(super) fn to_bytes(self, len: u16) -> [u8; FIRST_DATA] {
         let mut bytes = [0u8; FIRST_DATA];
         bytes[FLAGS] = self.data_set_type.code() << DATA_SET_TYPE_SHIFT;
         for (set, bit) in [

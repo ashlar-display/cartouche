@@ -120,6 +120,34 @@ a set is open drops that set and warns on the new one. Reserved bits of PB0 and 
 non-zero bytes after the data are warned. No organization ID or data set tag makes a set
 an error.
 
+### Video timing set (organization ID 1, data set tag 1)
+
+`Vtem` is one packet, for variable refresh rate and quick media switching. `decode` reads a
+set's data.
+
+| Field                       | Where in the data |
+|-----------------------------|-------------------|
+| `vrr_enable`                | byte 0 bit 0 |
+| `m_const`                   | byte 0 bit 1 |
+| `qms_enable`                | byte 0 bit 2 |
+| `fva_factor`, less one      | byte 0 bits 4–7 |
+| `base_vertical_front_porch` | byte 1 |
+| `reduced_blanking`          | byte 2 bit 2 |
+| `next_transfer_rate`        | byte 2 bits 3–7 |
+| `base_refresh_rate`         | byte 2 bits 0–1, then byte 3 |
+
+`header()` gives VFR, sync for QMS only, and new and end clear; senders differ on new, end
+and the sync of the set that turns VRR off, so `into_packets_with` takes any header. The
+length is 0 when VRR, QMS and FVA are all off (`VtemEmptyWhen::AllZero`: only when every
+field is), and the base timing is written into the packet either way. VRR with QMS, and
+QMS with an FVA factor, are warned: no sender does either.
+
+### Compressed video transport set (organization ID 1, data set tag 2)
+
+`Cvtem` is six packets: the 128 bytes of the picture parameter set, then the horizontal
+front porch, sync width, back porch and the active bytes of a line, each two bytes, low
+byte first. `header()` gives sync and VFR, with new and end clear.
+
 ## SPD InfoFrame (0x83)
 
 An InfoFrame, so `decode` takes it too. Version 1, length 25.

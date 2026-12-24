@@ -14,6 +14,9 @@ use crate::warn::Warning;
 mod audio_clock;
 pub use audio_clock::AudioClockRegeneration;
 
+mod cvtem;
+pub use cvtem::Cvtem;
+
 mod content;
 pub use content::{Acp, Isrc1, Isrc2, IsrcFlagOrder};
 
@@ -31,6 +34,9 @@ pub use gamut::GamutMetadata;
 
 mod general_control;
 pub use general_control::{GcpColorDepth, GeneralControl};
+
+mod vtem;
+pub use vtem::{Vtem, VtemEmptyWhen, VtemEncodeOptions};
 
 /// Types from here up are InfoFrames.
 const FIRST_INFOFRAME_TYPE: u8 = 0x80;
