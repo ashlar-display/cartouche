@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed: the flag written is whether the matching `Option` is `Some`.
 - `SlHdrMetadata::sl_hdr_cancel_flag` is removed: `body: None` means cancelled.
 
+### Added
+
+- `dynamic_hdr` exports every HDR10+ and SL-HDR metadata type, so a caller can name and
+  build them.
+
 ### Fixed
 
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
