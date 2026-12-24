@@ -899,12 +899,15 @@ fn data_not_retained_without_alloc_is_warned() {
     w.write_bool(false); // persistence
     w.write_u8(0, 3); // no picture or mastering display info
     w.write_bool(true); // extension present
-    w.write_u8(2, 3); // a payload mode with no body
+    w.write_u8(0, 3); // payload mode 0
     for _ in 0..6 {
         w.write_u16(0, 16); // matrix and chroma-to-luma values
     }
     for _ in 0..3 {
         w.write_u8(0, 8); // k values
+    }
+    for _ in 0..6 {
+        w.write_u8(0, 8); // an empty mode-0 payload
     }
     w.write_u8(0, 6); // extension_6bits
     w.write_u16(0, 10); // extension length
