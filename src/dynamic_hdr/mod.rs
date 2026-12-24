@@ -347,6 +347,14 @@ impl DynamicHdrInfoFrame {
     /// - [`DynamicHdrWarning::BytesBeyondTotal`] — the chunks add up to more than
     ///   `total_bytes`; all of them are given to the format's decoder. Only an `Unknown`
     ///   frame, with `alloc`, keeps the extra bytes.
+    /// - [`DynamicHdrWarning::OutOfOrderPacket`] — a packet's `seq_num` is not its
+    ///   position.
+    /// - [`DynamicHdrWarning::InconsistentTotalBytes`] and
+    ///   [`DynamicHdrWarning::InconsistentFormatId`] — a packet's header differs from the
+    ///   one the sequence is read by.
+    /// - [`DynamicHdrWarning::ReservedFieldNonZero`] and
+    ///   [`DynamicHdrWarning::UnknownEnumValue`] — from the HDR10+ or SL-HDR payload.
+    /// - [`DynamicHdrWarning::DataNotRetained`] — without `alloc`, data was not kept.
     pub fn decode_sequence(
         packets: &[[u8; 31]],
     ) -> Result<Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>, DecodeError> {
@@ -360,6 +368,11 @@ impl DynamicHdrInfoFrame {
     ///
     /// As [`decode_sequence`](Self::decode_sequence), except where `options` accepts or
     /// discards what it refuses.
+    ///
+    /// # Warnings
+    ///
+    /// As [`decode_sequence`](Self::decode_sequence), and
+    /// [`DynamicHdrWarning::BytesShortOfTotal`] for an accepted short sequence.
     pub fn decode_sequence_with(
         packets: &[[u8; 31]],
         options: SequenceOptions,
