@@ -48,8 +48,9 @@ window" is sent once for each window before the next field starts.
 
 ### Value limits
 
-`decode` warns about what SMPTE ST 2094-40 or the format's header does not allow, and
-`encode` refuses it:
+`decode` warns about the following, and `encode` refuses it. The limits are those of SMPTE
+ST 2094-40 and the format's header, except the targeted maximum luminance, which is
+`hdr10plus_tool`'s:
 
 - a header that is not HDR10+'s, or a version other than 0 or 1;
 - targeted maximum luminance over 10000; `maxscl`, average or percentile values over 100000;
@@ -59,7 +60,11 @@ window" is sent once for each window before the next field starts.
 - in version 1: other than nine percentiles, more than nine anchors, a second window, a peak
   luminance table or a saturation weight.
 
-Some senders write content outside these. To pass it on, set
+Not checked: that a Bezier curve is monotonic (section 8.7.4), the values of the second and
+third percentiles (section 8.5.4) and whether a window lies within the picture.
+
+Some senders write content outside these. `hdr10plus_tool` accepts ten percentiles in
+version 1, and its test content has such messages. To pass it on, set
 `options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
 `Hdr10PlusMetadata::default()` is a version 1 message with the nine recommended percentages.
 

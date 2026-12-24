@@ -16,6 +16,10 @@ const LAST_APPLICATION_VERSION: u8 = 1;
 /// The version whose curve has at most [`ANCHORS_IN_VERSION_1`] anchors.
 const VERSION_1: u8 = 1;
 
+/// In cd/m². Not from ST 2094-40's own limits: `hdr10plus_tool` refuses more
+/// (`quietvoid/hdr10plus_tool` 82cb01ba, `hdr10plus/src/metadata.rs`, `validate`).
+const MAX_TARGETED_LUMINANCE: u32 = 10_000;
+
 // Value limits of SMPTE ST 2094-40:2020.
 /// Sections 8.5.4 and 8.7.3.2.
 const PERCENTILES_IN_VERSION_1: u8 = 9;
@@ -28,8 +32,6 @@ const MAX_PERCENTAGE: u8 = 100;
 const MAX_BRIGHT_FRACTION: u16 = 1000;
 /// Section 6.3, in degrees.
 const MAX_ROTATION_ANGLE: u8 = 180;
-/// In cd/m². Not in the sections above: `hdr10plus_tool` holds to it.
-const MAX_TARGETED_LUMINANCE: u32 = 10_000;
 /// The percentages the standard recommends in version 1 (section 8.5.4).
 const RECOMMENDED_PERCENTAGES: [u8; 9] = [1, 5, 10, 25, 50, 75, 90, 95, 99];
 

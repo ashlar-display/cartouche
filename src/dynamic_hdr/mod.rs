@@ -254,7 +254,8 @@ pub use crate::dynamic_hdr::slhdr::SlHdrExtension;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum ValueLimits {
-    /// What the format's standard allows.
+    /// What the format's standard allows and, for HDR10+, a targeted maximum luminance of
+    /// at most 10000 cd/m², which is `hdr10plus_tool`'s limit.
     #[default]
     Standard,
     /// Anything its field holds: for passing on content that breaks the standard's ranges,
