@@ -117,7 +117,9 @@ impl<'b> EmpAssembler<'b> {
 
     /// Take the next packet, returning the set it completes.
     ///
-    /// After an error, the rest of that set's packets are passed over without another.
+    /// After an error, the rest of that set's packets are passed over without another, as
+    /// long as their sequence index advances. One that does not is taken to be of another
+    /// set whose first packet was lost, so a late or repeated packet is reported again.
     ///
     /// # Errors
     ///

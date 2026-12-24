@@ -116,7 +116,9 @@ the last packet there is, or a set that lost its last one goes unreported.
 | no first packet | error | error: there is no header to read |
 | length over the buffer | error | error |
 
-An error is given once for a set; its other packets are passed over. A first packet while
+After an error the set's other packets are passed over, as long as their sequence index
+advances. One that does not is taken to be of another set whose first packet was lost, so a
+late or repeated packet gives a second error. A first packet while
 a set is open drops that set: the next set returned warns of it, or `finish` gives an error. Reserved bits of PB0 and PB1 and
 non-zero bytes after the data are warned. No organization ID or data set tag makes a set
 an error.
