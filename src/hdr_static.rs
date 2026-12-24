@@ -68,7 +68,9 @@ pub struct RgbPrimaries {
 impl StaticMetadataType1 {
     /// Which of [`display_primaries`](Self::display_primaries) is which colour, told from
     /// their coordinates and not from their order: red has the largest x, green the largest
-    /// y and blue is the third, as `Amlogic`'s driver reads them.
+    /// y and blue is the third. This rule is chosen from one reader, `CoreELEC/common_drivers`
+    /// 44c281f0 `drivers/media/enhancement/amdolby_vision/amdv.c:9340-9391`, which picks an
+    /// index where two points tie and this does not.
     ///
     /// `None` when the coordinates do not say: two points share the largest x or the
     /// largest y, or one point has both, as with metadata left at zero.
