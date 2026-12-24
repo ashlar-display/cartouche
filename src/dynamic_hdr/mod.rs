@@ -3,11 +3,9 @@ pub use crate::dynamic_hdr::hdr10plus::{
     ActualPeakLuminance, ApplicationMode, BezierAnchors, DistributionMaxrgb, Hdr10PlusMetadata,
     Hdr10PlusWindow, Hdr10PlusWindows, KneePoint, ToneMapping,
 };
-#[cfg(any(feature = "alloc", feature = "std"))]
-pub use crate::dynamic_hdr::slhdr::SlHdrExtension;
 pub use crate::dynamic_hdr::slhdr::{
-    SlHdrBody, SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload,
-    SlHdrPictureInfo, SlHdrTable15, SlHdrTable127,
+    SlHdrMdcvInfo, SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo,
+    SlHdrTable15, SlHdrTable127,
 };
 use crate::encode::IntoPackets;
 use crate::error::{DecodeError, EncodeError};

@@ -29,8 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `dynamic_hdr` exports every HDR10+ and SL-HDR metadata type, so a caller can name and
-  build them.
+- `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
+  name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
+  field only with `alloc`, so code building it would stop compiling when another crate turns
+  `alloc` on.
 
 ### Fixed
 

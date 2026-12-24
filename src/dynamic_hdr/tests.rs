@@ -1794,7 +1794,7 @@ fn slhdr_out_of_range_values_yield_no_packets() {
             m.body.as_mut().unwrap().payload = SlHdrPayload::Unknown(8)
         }),
         ("extension.data", |m| {
-            m.body.as_mut().unwrap().extension = Some(crate::dynamic_hdr::SlHdrExtension {
+            m.body.as_mut().unwrap().extension = Some(SlHdrExtension {
                 extension_6bits: 0,
                 data: alloc::vec![0; 4000],
             })
