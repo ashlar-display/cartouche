@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are now `EncodeError::FieldOutOfRange`.
 - A Dynamic HDR `Unknown` frame with an empty payload encoded to no packets, which do not
   decode. It now encodes to one packet.
+- `SlHdrTable127` could not be deserialized from a positional serde format; serializing one
+  with a `count` over 127 panicked, and one with entries past its count lost them. It now
+  deserializes, and the other two are serialization errors.
 - Without `alloc`, decoding dropped an SL-HDR extension, or an unknown format's payload,
   without a warning. It now warns with `DynamicHdrWarning::DataNotRetained`.
 - Decoding an HDR10+ actual peak luminance table of more than 25 rows or columns read the

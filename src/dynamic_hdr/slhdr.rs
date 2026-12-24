@@ -614,7 +614,17 @@ const _: () = {
 
     impl Serialize for SlHdrTable127 {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            // Only the `count` entries are written, so anything else would be lost.
             let n = self.count as usize;
+            let past_count = |values: &[u16]| values.iter().skip(n).any(|&v| v != 0);
+            if n > self.y.len()
+                || past_count(&self.y)
+                || self.x.as_ref().is_some_and(|x| past_count(x))
+            {
+                return Err(serde::ser::Error::custom(
+                    "SlHdrTable127: count exceeds the table, or entries lie past it",
+                ));
+            }
             let mut st = s.serialize_struct("SlHdrTable127", 3)?;
             st.serialize_field("count", &self.count)?;
             st.serialize_field("x", &self.x.as_ref().map(|x| &x[..n]))?;
@@ -673,6 +683,27 @@ const _: () = {
                 fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
                     f.write_str("struct SlHdrTable127")
                 }
+                /// A positional format gives the fields in order, without names.
+                fn visit_seq<A: SeqAccess<'de>>(
+                    self,
+                    mut seq: A,
+                ) -> Result<SlHdrTable127, A::Error> {
+                    let count = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("count"))?;
+                    let x: Option<Arr127> = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("x"))?;
+                    let y: Arr127 = seq
+                        .next_element()?
+                        .ok_or_else(|| de::Error::missing_field("y"))?;
+                    Ok(SlHdrTable127 {
+                        count,
+                        x: x.map(|x| x.0),
+                        y: y.0,
+                    })
+                }
+
                 fn visit_map<V: MapAccess<'de>>(
                     self,
                     mut map: V,

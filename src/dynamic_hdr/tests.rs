@@ -1572,6 +1572,27 @@ mod serde_tests {
 
     // -- SlHdrTable127 (manual impl) ----------------------------------------
 
+    /// A positional format hands the fields over as a sequence.
+    #[test]
+    fn slhdr_table127_reads_from_a_sequence() {
+        let table: SlHdrTable127 = serde_json::from_str("[1,[5],[6]]").unwrap();
+        assert_eq!((table.count, table.x.unwrap()[0], table.y[0]), (1, 5, 6));
+        let uniform: SlHdrTable127 = serde_json::from_str("[1,null,[6]]").unwrap();
+        assert!(uniform.x.is_none());
+    }
+
+    #[test]
+    fn slhdr_table127_that_would_lose_data_does_not_serialize() {
+        let mut too_many = SlHdrTable127 {
+            count: 200,
+            ..Default::default()
+        };
+        assert!(serde_json::to_string(&too_many).is_err());
+        too_many.count = 1;
+        too_many.y[1] = 9;
+        assert!(serde_json::to_string(&too_many).is_err());
+    }
+
     #[test]
     fn slhdr_table127_round_trip() {
         let mut table = SlHdrTable127 {
