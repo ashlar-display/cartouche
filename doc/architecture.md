@@ -361,9 +361,9 @@ pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
 pub fn iter_warnings(&self) -> impl Iterator<Item = &W>;
 ```
 
-In bare `no_std` builds, warnings beyond the 8-slot capacity are silently dropped. In
-practice no InfoFrame decode path produces more than a handful of warnings; this limit
-is a safeguard, not an expected boundary.
+In bare `no_std` builds, warnings beyond the 8-slot capacity are silently dropped. A
+packet with many reserved bytes set draws more than 8; each decoder pushes the anomalies
+that matter most first.
 
 Unlike piaf's alloc build, which uses a type-erased `Arc<dyn Error + Send + Sync>` to
 keep the warning channel open for extension handlers, cartouche uses `Vec<W>` directly.
@@ -499,8 +499,8 @@ encoding or decoding behaviour.
 - **Typed fields, not raw bytes.** Every InfoFrame field is a named, typed Rust value.
   Color spaces are enums, not integers. VICs are 7-bit wire values; out-of-range values
   produce an encode warning rather than being silently truncated. Raw
-  bytes appear only in `Unknown` variants, where they are preserved exactly because the
-  type is not understood.
+  bytes appear only where public sources do not say what they mean, and there they are
+  preserved exactly.
 - **Warnings without data loss.** Anomalous input (bad checksum, reserved field,
   out-of-range value) produces a warning, not an error. On decode the warning is attached
   to the returned frame; on encode it is attached to the returned `Decoded`. The caller
