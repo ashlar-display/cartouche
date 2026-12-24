@@ -114,12 +114,12 @@ fn reserved_bits_and_bytes_after_the_data_are_warned() {
     warnings_are(
         &decoded,
         &[
+            EmpWarning::DataAfterLength,
             EmpWarning::ReservedBitsSet { byte: 3, bits: 1 },
             EmpWarning::ReservedBitsSet {
                 byte: 4,
                 bits: 0x80,
             },
-            EmpWarning::DataAfterLength,
         ],
     );
 }
@@ -182,13 +182,14 @@ fn a_packet_out_of_order_can_be_accepted() {
     warnings_are(
         &decoded,
         &[
-            EmpWarning::OutOfOrder {
-                expected: 1,
-                found: 2,
-            },
             EmpWarning::Incomplete {
                 length: 50,
                 received: 49,
+            },
+            EmpWarning::OutOfOrder {
+                expected: 1,
+                found: 2,
+                count: 1,
             },
         ],
     );
@@ -271,4 +272,46 @@ fn a_set_without_its_last_packet_is_reported_at_the_end() {
             received: 21,
         }],
     );
+}
+
+#[test]
+fn many_gaps_are_one_warning_after_the_one_for_the_lost_data() {
+    // Without `alloc` eight warnings are kept: the truncation must be among them.
+    let mut buffer = [0; 600];
+    let mut assembler = EmpAssembler::new(&mut buffer, options(BrokenSets::Accept));
+    let mut bytes = [0u8; 28];
+    bytes[..7].copy_from_slice(&[0x01, 0x01, 1, 0, 2, 0x02, 0x58]);
+    assert!(assembler.push(&packet(FIRST, 0, &bytes)).unwrap().is_none());
+    for index in (2..22).step_by(2) {
+        assert!(
+            assembler
+                .push(&packet(MIDDLE, index, &[]))
+                .unwrap()
+                .is_none()
+        );
+    }
+    let decoded = assembler.finish().unwrap().unwrap();
+    warnings_are(
+        &decoded,
+        &[
+            EmpWarning::Unfinished {
+                length: 600,
+                received: 301,
+            },
+            EmpWarning::OutOfOrder {
+                expected: 1,
+                found: 2,
+                count: 10,
+            },
+            EmpWarning::ReservedBitsSet {
+                byte: 3,
+                bits: 0x01,
+            },
+            EmpWarning::ReservedBitsSet {
+                byte: 4,
+                bits: 0x01,
+            },
+        ],
+    );
+    assert_eq!(decoded.warnings_dropped(), 0);
 }

@@ -329,12 +329,14 @@ pub enum EmpWarning {
         /// The data bytes it had.
         received: u16,
     },
-    /// A packet was not the next of its set.
+    /// Packets were not the next of their set.
     OutOfOrder {
-        /// The sequence index that was due.
+        /// The sequence index that was due, the first time.
         expected: u16,
-        /// The one that came.
+        /// The one that came instead.
         found: u8,
+        /// How many packets were out of order.
+        count: u16,
     },
     /// The last packet came before all the data.
     Incomplete {

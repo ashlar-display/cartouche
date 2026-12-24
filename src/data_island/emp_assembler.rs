@@ -43,6 +43,18 @@ struct Open {
     received: u16,
     /// The sequence index the next packet should have.
     next: u16,
+    // What is wrong with the set is kept as facts, and made into warnings when it is
+    // returned: a long set can then neither grow without bound nor push the warnings that
+    // matter out of the few that are kept without `alloc`.
+    /// The first packet out of order: the index due and the one that came.
+    first_gap: Option<(u16, u8)>,
+    /// Packets out of order.
+    gaps: u16,
+    data_after_length: bool,
+    /// The reserved bits of PB0 and PB1.
+    reserved: [u8; 2],
+    /// The data bytes of the set this one dropped.
+    dropped: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -87,8 +99,6 @@ pub struct EmpAssembler<'b> {
     buffer: &'b mut [u8],
     options: EmpAssemblerOptions,
     state: State,
-    /// The open set's warnings so far.
-    warnings: Decoded<(), EmpWarning>,
 }
 
 impl<'b> EmpAssembler<'b> {
@@ -98,7 +108,6 @@ impl<'b> EmpAssembler<'b> {
             buffer,
             options,
             state: State::Idle,
-            warnings: Decoded::new(()),
         }
     }
 
@@ -140,8 +149,8 @@ impl<'b> EmpAssembler<'b> {
                 self.skip(packet);
                 return Err(EmpAssemblyError::OutOfOrder { expected, found });
             }
-            self.warnings
-                .push_warning(EmpWarning::OutOfOrder { expected, found });
+            open.first_gap.get_or_insert((expected, found));
+            open.gaps = open.gaps.saturating_add(1);
         }
         open.next = u16::from(packet.sequence_index) + 1;
         self.append(&mut open, data);
@@ -151,15 +160,12 @@ impl<'b> EmpAssembler<'b> {
             return Ok(None);
         }
         self.state = State::Idle;
-        if open.received < open.length {
-            let (length, received) = (open.length, open.received);
-            if self.options.broken_sets == BrokenSets::Reject {
-                return Err(EmpAssemblyError::Incomplete { length, received });
-            }
-            self.warnings
-                .push_warning(EmpWarning::Incomplete { length, received });
+        let (length, received) = (open.length, open.received);
+        let incomplete = (received < length).then_some(EmpWarning::Incomplete { length, received });
+        if incomplete.is_some() && self.options.broken_sets == BrokenSets::Reject {
+            return Err(EmpAssemblyError::Incomplete { length, received });
         }
-        Ok(Some(self.complete(open)))
+        Ok(Some(self.complete(open, incomplete)))
     }
 
     /// Say that there are no more packets. A set still open has lost its last packet.
@@ -175,9 +181,8 @@ impl<'b> EmpAssembler<'b> {
         if self.options.broken_sets == BrokenSets::Reject {
             return Err(EmpAssemblyError::Unfinished { length, received });
         }
-        self.warnings
-            .push_warning(EmpWarning::Unfinished { length, received });
-        Ok(Some(self.complete(open)))
+        let unfinished = EmpWarning::Unfinished { length, received };
+        Ok(Some(self.complete(open, Some(unfinished))))
     }
 
     /// Read a first packet's header.
@@ -186,12 +191,6 @@ impl<'b> EmpAssembler<'b> {
             State::Open(open) => Some(open.received),
             State::Idle | State::Skipping => None,
         };
-        self.warnings = Decoded::new(());
-        if let Some(received) = dropped {
-            self.warnings
-                .push_warning(EmpWarning::DroppedSet { received });
-        }
-
         let mut bytes = [0u8; FIRST_DATA];
         bytes.copy_from_slice(&packet.body[..FIRST_DATA]);
         let length = u16::from_be_bytes([
@@ -204,20 +203,16 @@ impl<'b> EmpAssembler<'b> {
                 needed: usize::from(length),
             });
         }
-        for (index, mask) in [PB0_RESERVED, ORGANIZATION_ID_RESERVED] {
-            let bits = bytes[index] & mask;
-            if bits != 0 {
-                self.warnings.push_warning(EmpWarning::ReservedBitsSet {
-                    byte: (BODY_START + index) as u8,
-                    bits,
-                });
-            }
-        }
         Ok(Open {
             header: EmpSetHeader::from_bytes(bytes),
             length,
             received: 0,
             next: 0,
+            first_gap: None,
+            gaps: 0,
+            data_after_length: false,
+            reserved: [PB0_RESERVED, ORGANIZATION_ID_RESERVED].map(|(i, mask)| bytes[i] & mask),
+            dropped,
         })
     }
 
@@ -229,9 +224,7 @@ impl<'b> EmpAssembler<'b> {
         self.buffer[at..at + count].copy_from_slice(&data[..count]);
         // At most a body's length, and `received` stays within `length`.
         open.received += count as u16;
-        if data[count..].iter().any(|&byte| byte != 0) {
-            self.warnings.push_warning(EmpWarning::DataAfterLength);
-        }
+        open.data_after_length |= data[count..].iter().any(|&byte| byte != 0);
     }
 
     /// Drop the set `packet` belongs to.
@@ -243,16 +236,43 @@ impl<'b> EmpAssembler<'b> {
         };
     }
 
-    fn complete(&mut self, open: Open) -> Decoded<EmpSet<'_>, EmpWarning> {
-        let warnings = core::mem::replace(&mut self.warnings, Decoded::new(()));
+    /// The open set, with its warnings, `truncated` first: what was lost matters most.
+    fn complete(
+        &self,
+        open: Open,
+        truncated: Option<EmpWarning>,
+    ) -> Decoded<EmpSet<'_>, EmpWarning> {
         let data = &self.buffer[..usize::from(open.received)];
-        warnings.wrap(
-            |()| EmpSet {
-                header: open.header,
-                data,
-            },
-            |warning| warning,
-        )
+        let mut decoded = Decoded::new(EmpSet {
+            header: open.header,
+            data,
+        });
+        if let Some(warning) = truncated {
+            decoded.push_warning(warning);
+        }
+        if let Some(received) = open.dropped {
+            decoded.push_warning(EmpWarning::DroppedSet { received });
+        }
+        if let Some((expected, found)) = open.first_gap {
+            decoded.push_warning(EmpWarning::OutOfOrder {
+                expected,
+                found,
+                count: open.gaps,
+            });
+        }
+        if open.data_after_length {
+            decoded.push_warning(EmpWarning::DataAfterLength);
+        }
+        let places = [PB0_RESERVED, ORGANIZATION_ID_RESERVED];
+        for ((index, _), bits) in places.into_iter().zip(open.reserved) {
+            if bits != 0 {
+                decoded.push_warning(EmpWarning::ReservedBitsSet {
+                    byte: (BODY_START + index) as u8,
+                    bits,
+                });
+            }
+        }
+        decoded
     }
 }
 
