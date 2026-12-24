@@ -122,6 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ACP, ISRC1 and ISRC2 packets (types 0x04 to 0x06), and `decode_packet_with` to choose
   the order of ISRC1's flags.
 - The gamut metadata packet (`data_island::GamutMetadata`, type 0x0A).
+- Single Extended Metadata Packets (`data_island::EmpPacket`, type 0x7F): the first and
+  last flags, the sequence index and the body. `Warning` gains `Emp`.
 - The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
   type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
   `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.

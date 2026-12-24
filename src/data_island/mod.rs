@@ -17,6 +17,9 @@ pub use audio_clock::AudioClockRegeneration;
 mod content;
 pub use content::{Acp, Isrc1, Isrc2, IsrcFlagOrder};
 
+mod emp;
+pub use emp::EmpPacket;
+
 mod gamut;
 pub use gamut::GamutMetadata;
 
@@ -50,6 +53,8 @@ pub enum DataIslandPacket {
     Isrc2(Isrc2),
     /// A gamut metadata packet.
     GamutMetadata(GamutMetadata),
+    /// One Extended Metadata Packet of a set.
+    ExtendedMetadata(EmpPacket),
     /// A packet of a type below 0x80 that is not recognised. Sending it with
     /// [`InfoFrame::Unknown`](crate::frame::InfoFrame::Unknown) gives the same bytes.
     Unknown {
@@ -92,6 +97,9 @@ pub fn decode_packet_with(
     options: PacketOptions,
 ) -> Result<Decoded<DataIslandPacket, Warning>, DecodeError> {
     match packet[0] {
+        emp::TYPE_CODE => {
+            Ok(EmpPacket::decode(packet).wrap(DataIslandPacket::ExtendedMetadata, Warning::Emp))
+        }
         gamut::TYPE_CODE => Ok(GamutMetadata::decode(packet)
             .wrap(DataIslandPacket::GamutMetadata, Warning::GamutMetadata)),
         content::ACP_TYPE_CODE => Ok(Acp::decode(packet).wrap(DataIslandPacket::Acp, Warning::Acp)),

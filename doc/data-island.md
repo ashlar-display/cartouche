@@ -68,6 +68,20 @@ so it is written as it was read.
 The body is not interpreted: which profiles give it a length and checksum, and the layout of
 the boundary data, are not known from two public sources.
 
+## Extended Metadata Packets (0x7F)
+
+A set of extended metadata runs over one or more packets. `EmpPacket` is one of them.
+
+| Field            | Where     |
+|------------------|-----------|
+| `first`          | HB1 bit 7 |
+| `last`           | HB1 bit 6 |
+| `sequence_index` | HB2       |
+| `body`           | the 28 body bytes |
+
+HB2 is the packet's place in its set, not a length, and there is no checksum. HB1's other
+bits are warned if set. The set's own header and data, inside the bodies, are not read.
+
 ## SPD InfoFrame (0x83)
 
 An InfoFrame, so `decode` takes it too. Version 1, length 25.
