@@ -14,10 +14,10 @@ pub use crate::dynamic_hdr::slhdr::{
     SlHdrMetadata, SlHdrMode0, SlHdrMode1, SlHdrPayload, SlHdrPictureInfo, SlHdrTable15,
     SlHdrTable127,
 };
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
-/// Maximum byte length of an assembled Dynamic HDR metadata payload.
+/// Maximum byte length of HDR10+ or SL-HDR metadata.
 ///
 /// Sized for a worst-case SL-HDR mode-1 + max extension fields populated: approximately 2107 bytes.
 pub(crate) const MAX_DYNAMIC_HDR_PAYLOAD: usize = 2200;
@@ -104,7 +104,9 @@ impl<'a> BitReader<'a> {
     /// Core read: consumes `n` bits MSB-first and returns them in the low bits of a `u32`.
     fn read_bits(&mut self, mut n: u8) -> Result<u32, DecodeError> {
         if self.remaining_bits() < n as usize {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TooShort,
+            });
         }
         let mut result: u32 = 0;
         while n > 0 {
@@ -142,6 +144,9 @@ struct BitWriter {
     bit_pos: u8,
     /// The first reason the value being written cannot be.
     error: Option<EncodeError>,
+    /// The first thing in it that the standard or a rule does not allow. Kept apart, so that
+    /// what cannot be written at all is reported first, wherever each is found.
+    outside: Option<EncodeError>,
 }
 
 impl BitWriter {
@@ -151,6 +156,7 @@ impl BitWriter {
             byte_pos: 0,
             bit_pos: 0,
             error: None,
+            outside: None,
         }
     }
 
@@ -158,6 +164,21 @@ impl BitWriter {
     fn reject(&mut self, field: &'static str) {
         self.error
             .get_or_insert(EncodeError::FieldOutOfRange { field });
+    }
+
+    /// Record that `field` can be written, and that the standard or a rule does not allow
+    /// what it holds.
+    fn refuse_outside(&mut self, field: &'static str, value: Option<u32>, window: Option<u8>) {
+        self.outside.get_or_insert(EncodeError::OutsideStandard {
+            field,
+            value,
+            window,
+        });
+    }
+
+    /// Why the value is not written, if it is not.
+    fn refusal(&mut self) -> Option<EncodeError> {
+        self.error.take().or_else(|| self.outside.take())
     }
 
     /// Reject a table with anything but default entries in `rest`, the part its count

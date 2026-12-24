@@ -127,9 +127,8 @@ flowchart LR
 HDR10+ and SL-HDR metadata bytes included. Where public sources do not settle what bytes mean,
 they are carried as they are.
 
-**Typed fields, not raw bytes.** Color spaces are enums, not integers. VICs are 7-bit
-wire values; out-of-range values produce an encode warning rather than being silently
-truncated. Raw bytes appear only where public sources do not say
+**Typed fields, not raw bytes.** Color spaces are enums, not integers. A value too wide
+for its field is refused on encode rather than cut to fit. Raw bytes appear only where public sources do not say
 what they mean, and there they are preserved exactly. A reserved HDMI video format keeps its
 code; what follows it is not kept, and non-zero bytes there are warned about.
 
@@ -169,9 +168,9 @@ no lifetime parameters.
 | `alloc` | no      | Enables `alloc` without `std`; `Decoded<T,W>` uses `Vec<W>` |
 | `serde` | no      | Derives `Serialize`/`Deserialize` on all public types        |
 
-Without `alloc` or `std`, `Decoded<T, W>` stores up to 8 warnings in a fixed
-`[Option<W>; 8]` array. Access is always through `iter_warnings()`, which is portable
-across all build configurations.
+Without `alloc` or `std`, `Decoded<T, W>` keeps up to 8 warnings in a fixed
+array: `warnings_dropped()` counts any past that. The API, `iter_warnings()` and
+`warnings_dropped()`, is the same in every build.
 
 ## `no_std` builds
 

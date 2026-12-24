@@ -1,6 +1,6 @@
 use super::hdr10plus::*;
 use super::{MAX_DYNAMIC_HDR_PAYLOAD, MAX_METADATA_LEN, ValueLimits};
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 // Packed by hand from the field widths, not by the code under test.
@@ -162,7 +162,27 @@ fn assert_bytes(meta: &Hdr10PlusMetadata, layout: Hdr10PlusOptions, bytes: &[u8]
 }
 
 fn encode(meta: &Hdr10PlusMetadata, layout: Hdr10PlusOptions) -> Result<usize, EncodeError> {
-    meta.encode_with(layout, &mut [0; MAX_METADATA_LEN])
+    bare(meta.encode_with(layout, &mut [0; MAX_METADATA_LEN]))
+}
+
+/// The refusal without its value and window, which their own test checks.
+fn bare(result: Result<usize, EncodeError>) -> Result<usize, EncodeError> {
+    result.map_err(|error| match error {
+        EncodeError::OutsideStandard { field, .. } => outside_error(field),
+        other => other,
+    })
+}
+
+fn outside_error(field: &'static str) -> EncodeError {
+    EncodeError::OutsideStandard {
+        field,
+        value: None,
+        window: None,
+    }
+}
+
+fn not_allowed(field: &'static str) -> Result<usize, EncodeError> {
+    Err(outside_error(field))
 }
 
 fn refused(field: &'static str) -> Result<usize, EncodeError> {
@@ -313,7 +333,7 @@ fn the_anchors_a_version_allows_are_enforced() {
     assert_eq!(decode(&out[..len], layout), with(1, 9));
     assert_eq!(
         encode(&with(1, 10), layout),
-        refused("bezier_curve_anchors.count")
+        not_allowed("bezier_curve_anchors.count")
     );
     assert_eq!(
         encode(&with(0, 16), layout),
@@ -338,16 +358,20 @@ fn the_anchors_a_version_allows_are_enforced() {
 
 #[test]
 fn what_cannot_be_parsed_is_malformed() {
-    let malformed = |bytes: &[u8]| {
-        Hdr10PlusMetadata::decode(bytes, &mut |_| {}) == Err(DecodeError::MalformedPayload)
+    let malformed = |bytes: &[u8], fault| {
+        Hdr10PlusMetadata::decode(bytes, &mut |_| {})
+            == Err(DecodeError::MalformedPayload { fault })
     };
     for len in 0..FULL.len() {
-        assert!(malformed(&FULL[..len]), "{len} bytes");
+        assert!(
+            malformed(&FULL[..len], PayloadFault::TooShort),
+            "{len} bytes"
+        );
     }
     // No window.
     let mut none = MINIMAL;
     none[7] &= 0x3F;
-    assert!(malformed(&none));
+    assert!(malformed(&none, PayloadFault::NoWindows));
     // A table over 25 rows or columns, which the 5 bits can say.
     for (rows, cols) in [(26u8, 1u8), (1, 26)] {
         let meta = Hdr10PlusMetadata {
@@ -365,7 +389,10 @@ fn what_cannot_be_parsed_is_malformed() {
                 bytes[bit / 8] |= mask;
             }
         }
-        assert!(malformed(&bytes[..200]), "{rows} by {cols}");
+        assert!(
+            malformed(&bytes[..200], PayloadFault::TableTooLarge),
+            "{rows} by {cols}"
+        );
     }
 }
 
@@ -602,7 +629,11 @@ fn values_outside_the_standard_are_warned_and_refused() {
         let layout = Hdr10PlusOptions::default();
         assert!(encode(&meta, layout).is_ok(), "{field} {allowed}");
         change(&mut meta, outside);
-        assert_eq!(encode(&meta, layout), refused(field), "{field} {outside}");
+        assert_eq!(
+            encode(&meta, layout),
+            not_allowed(field),
+            "{field} {outside}"
+        );
         let value = outside;
         assert!(
             warns(&meta, DynamicHdrWarning::ValueOutOfRange { field, value }),
@@ -634,7 +665,10 @@ fn what_version_1_does_not_allow_is_warned_and_refused() {
     for (field, change) in cases {
         let mut meta = Hdr10PlusMetadata::default();
         change(&mut meta);
-        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        assert_eq!(
+            encode(&meta, Hdr10PlusOptions::default()),
+            not_allowed(field)
+        );
         assert!(warns(
             &meta,
             DynamicHdrWarning::NotAllowedInVersion { field }
@@ -652,7 +686,10 @@ fn what_version_1_does_not_allow_is_warned_and_refused() {
         distribution.percentages =
             core::array::from_fn(|i| if i < count.into() { i as u8 } else { 0 });
         let field = "distribution_maxrgb.count";
-        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        assert_eq!(
+            encode(&meta, Hdr10PlusOptions::default()),
+            not_allowed(field)
+        );
         let value = count.into();
         assert!(warns(
             &meta,
@@ -671,7 +708,10 @@ fn an_unknown_header_or_version_is_not_written_by_default() {
         } else {
             meta.application_version = 2;
         }
-        assert_eq!(encode(&meta, Hdr10PlusOptions::default()), refused(field));
+        assert_eq!(
+            encode(&meta, Hdr10PlusOptions::default()),
+            not_allowed(field)
+        );
         assert!(encode(&meta, ANY_VALUE).is_ok());
     }
 }
@@ -688,7 +728,10 @@ fn hears(meta: &Hdr10PlusMetadata, expected: DynamicHdrWarning) -> bool {
 #[test]
 fn later_entries_and_windows_are_checked() {
     let refused_as = |meta: &Hdr10PlusMetadata, field| {
-        assert_eq!(encode(meta, Hdr10PlusOptions::default()), refused(field));
+        assert_eq!(
+            encode(meta, Hdr10PlusOptions::default()),
+            not_allowed(field)
+        );
     };
     let mut meta = Hdr10PlusMetadata::default();
     let distribution = &mut meta.windows.windows[0].distribution_maxrgb;
@@ -813,7 +856,7 @@ fn each_implementation_rule_is_a_setting() {
         assert!(encode(&meta, options).is_ok(), "{field}");
         assert!(!warned(&meta, options, field), "{field}");
         rule(&mut options.rules);
-        assert_eq!(encode(&meta, options), refused(field));
+        assert_eq!(encode(&meta, options), not_allowed(field));
         assert!(warned(&meta, options, field), "{field}");
         // The default message passes every stricter rule.
         assert!(
@@ -827,7 +870,7 @@ fn each_implementation_rule_is_a_setting() {
     ten(&mut meta);
     let mut options = Hdr10PlusOptions::default();
     let field = "distribution_maxrgb.count";
-    assert_eq!(encode(&meta, options), refused(field));
+    assert_eq!(encode(&meta, options), not_allowed(field));
     options.rules.ten_percentiles_in_version_1 = true;
     options.rules.only_recommended_percentages = true;
     assert!(encode(&meta, options).is_ok());
@@ -835,5 +878,62 @@ fn each_implementation_rule_is_a_setting() {
     meta.windows.windows[0].distribution_maxrgb.count = 8;
     meta.windows.windows[0].distribution_maxrgb.percentages[8..].fill(0);
     meta.windows.windows[0].distribution_maxrgb.percentiles[8..].fill(0);
-    assert_eq!(encode(&meta, options), refused(field));
+    assert_eq!(encode(&meta, options), not_allowed(field));
+}
+
+/// A refusal says which value, and in which window.
+#[test]
+fn a_refusal_names_the_value_and_the_window() {
+    let mut meta = two_windows();
+    meta.windows.windows[1].average_maxrgb = 100_001;
+    let error = meta.encode(&mut [0; MAX_METADATA_LEN]);
+    let expected = EncodeError::OutsideStandard {
+        field: "average_maxrgb",
+        value: Some(100_001),
+        window: Some(1),
+    };
+    assert_eq!(error, Err(expected));
+
+    let mut meta = Hdr10PlusMetadata::default();
+    meta.windows.windows[0].color_saturation_weight = Some(8);
+    let expected = EncodeError::OutsideStandard {
+        field: "color_saturation_weight",
+        value: None,
+        window: Some(0),
+    };
+    assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), Err(expected));
+}
+
+/// An undefined version is refused with the value found.
+#[test]
+fn an_undefined_version_is_refused_with_its_value() {
+    let meta = Hdr10PlusMetadata {
+        application_version: 2,
+        ..Default::default()
+    };
+    let expected = EncodeError::OutsideStandard {
+        field: "application_version",
+        value: Some(2),
+        window: None,
+    };
+    assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), Err(expected));
+}
+
+/// The rule takes no short list, though its percentages are the recommended ones.
+#[test]
+fn the_recommended_percentages_rule_takes_no_short_list() {
+    let mut meta = Hdr10PlusMetadata::default();
+    let distribution = &mut meta.windows.windows[0].distribution_maxrgb;
+    distribution.count = 3;
+    distribution.percentages[..3].copy_from_slice(&[1, 5, 10]);
+    distribution.percentages[3..].fill(0);
+    let mut options = Hdr10PlusOptions::default();
+    options.rules.only_recommended_percentages = true;
+    let expected = EncodeError::OutsideStandard {
+        field: "distribution_maxrgb.count",
+        value: Some(3),
+        window: Some(0),
+    };
+    let mut out = [0; MAX_METADATA_LEN];
+    assert_eq!(meta.encode_with(options, &mut out), Err(expected));
 }

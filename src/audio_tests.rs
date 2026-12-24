@@ -263,3 +263,67 @@ fn audio_info_frame_round_trip() {
     let back: AudioInfoFrame = serde_json::from_str(&json).unwrap();
     assert_eq!(frame, back);
 }
+
+/// A value its field cannot say is refused, not clamped or masked.
+#[test]
+fn values_the_fields_cannot_say_are_refused() {
+    let refused = |frame: AudioInfoFrame, field| {
+        assert_eq!(
+            frame.into_packets().err(),
+            Some(crate::error::EncodeError::FieldOutOfRange { field })
+        );
+    };
+    for count in [0, 1, 9, 255] {
+        let mut frame = default_frame();
+        frame.channel_count = ChannelCount::Count(count);
+        refused(frame, "channel_count");
+    }
+    for count in [2, 8] {
+        let mut frame = default_frame();
+        frame.channel_count = ChannelCount::Count(count);
+        assert!(frame.into_packets().is_ok(), "{count}");
+    }
+    let mut frame = default_frame();
+    frame.coding_ext = 31;
+    assert!(frame.clone().into_packets().is_ok());
+    frame.coding_ext = 32;
+    refused(frame, "coding_ext");
+}
+
+/// A byte past what is read is warned of, and one that is read is not.
+#[test]
+fn a_byte_nobody_reads_is_warned_of() {
+    let warned = |byte: usize| {
+        let mut packet = [0u8; 31];
+        packet[2] = 13;
+        packet[byte] = 0xB0;
+        AudioInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .any(|w| {
+                matches!(
+                    w,
+                    crate::warn::AudioWarning::ReservedBitsSet { bits: 0xB0, .. }
+                )
+            })
+    };
+    assert!(warned(9));
+    assert!(warned(30));
+    assert!(!warned(9 - 1));
+}
+
+/// Every bit above SF is warned of.
+#[test]
+fn each_reserved_bit_of_pb2_is_warned_of() {
+    for bit in [5u8, 6, 7] {
+        let mut packet = [0u8; 31];
+        packet[5] = 1 << bit;
+        let decoded = AudioInfoFrame::decode(&packet).unwrap();
+        assert!(
+            decoded
+                .iter_warnings()
+                .any(|w| *w == AudioWarning::ReservedFieldNonZero { byte: 5, bit }),
+            "bit {bit}"
+        );
+    }
+}

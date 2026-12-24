@@ -6,6 +6,9 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::HdmiForumVsiWarning;
 
+/// `M_VRR`, 12 bits across PB5 and PB6.
+const MAX_M_VRR: u16 = 0x0FFF;
+
 /// HDMI Forum OUI transmitted in PB1–PB3 of every HDMI Forum VSIF.
 ///
 /// Byte order as it appears on the wire: PB1 = 0xD8, PB2 = 0x5D, PB3 = 0xC4.
@@ -191,6 +194,16 @@ impl HdmiForumVsi {
         }
         decoded.value.dsc_max_slices = HdmiDscMaxSlices::from_raw(slices_raw);
 
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(12) {
+            if bits != 0 {
+                decoded.push_warning(HdmiForumVsiWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
+
         Ok(decoded)
     }
 }
@@ -205,6 +218,9 @@ impl IntoPackets for HdmiForumVsi {
         crate::decoded::Decoded<SinglePacketIter, HdmiForumVsiWarning>,
         crate::error::EncodeError,
     > {
+        if self.m_vrr > MAX_M_VRR {
+            return Err(crate::error::EncodeError::FieldOutOfRange { field: "m_vrr" });
+        }
         let mut hp = [0u8; 30];
         hp[0] = 0x81; // type code (VSIF)
         hp[1] = 0x01; // version
@@ -224,10 +240,10 @@ impl IntoPackets for HdmiForumVsi {
 
         // PB5: VRR_En[7], M_CONST[6], QMS_En[5], Neg_MVRR[4], M_VRR[11:8] in [3:0]
         hp[7] = ((self.vrr_en as u8) << 7)
-            | ((self.m_const as u8) << 6)
-            | ((self.qms_en as u8) << 5)
-            | ((self.neg_mvrr as u8) << 4)
-            | (((self.m_vrr >> 8) & 0x0F) as u8);
+            + ((self.m_const as u8) << 6)
+            + ((self.qms_en as u8) << 5)
+            + ((self.neg_mvrr as u8) << 4)
+            + ((self.m_vrr >> 8) as u8);
 
         // PB6: M_VRR[7:0]
         hp[8] = (self.m_vrr & 0xFF) as u8;

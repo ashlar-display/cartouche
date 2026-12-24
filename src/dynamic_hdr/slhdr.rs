@@ -64,8 +64,14 @@ impl Default for SlHdrMetadata {
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 #[non_exhaustive]
 pub struct SlHdrBody {
-    /// `sl_hdr_persistence_flag`.
+    /// `sl_hdr_persistence_flag`. Not there with message idc 1.
     pub sl_hdr_persistence_flag: bool,
+    /// The repetition period (17 bits) that a message with
+    /// `terminal_provider_oriented_code_message_idc` 1 has in place of the persistence
+    /// flag, and no other message has. ETSI TS 103 433-1 has no message idc 1: the layout
+    /// is Amlogic's (`CoreELEC/common_drivers` 44c281f0, `amprime_sl.c:712-718`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub repetition_period: u32,
     /// Present when `original_picture_info_present_flag` is set.
     pub original_picture_info: Option<SlHdrPictureInfo>,
     /// Present when `target_picture_info_present_flag` is set.
@@ -86,10 +92,15 @@ pub struct SlHdrBody {
     /// Raw extension bytes, present when `sl_hdr_extension_present_flag` was
     /// set. Only retained in `alloc`/`std` builds.
     ///
-    /// In bare `no_std` builds this field is absent and the extension is not
-    /// retained — encoding a decoded extension-carrying stream is lossy.
+    /// In bare `no_std` builds this field is absent: see
+    /// [`extension_not_retained`](Self::extension_not_retained).
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub extension: Option<SlHdrExtension>,
+    /// The message had an extension that was not kept, as `decode` leaves it in bare
+    /// `no_std` builds. `encode` refuses the value while this is set, rather than write the
+    /// message without it; clear it to do that.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub extension_not_retained: bool,
 }
 
 impl Default for SlHdrBody {
@@ -97,6 +108,7 @@ impl Default for SlHdrBody {
     fn default() -> Self {
         Self {
             sl_hdr_persistence_flag: false,
+            repetition_period: 0,
             original_picture_info: None,
             target_picture_info: None,
             src_mdcv_info: None,
@@ -107,6 +119,7 @@ impl Default for SlHdrBody {
             gamut_mapping: None,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension: None,
+            extension_not_retained: false,
         }
     }
 }
@@ -194,6 +207,14 @@ const MIN_MASTERING_MAXIMUM: u16 = 125;
 
 // Rules of the Amlogic receiver; see `SlHdrRules`.
 const AMLOGIC_MESSAGE_IDC: u8 = 1;
+/// The width of the repetition period in a message with that idc.
+const AMLOGIC_REPETITION_PERIOD_BITS: u8 = 17;
+
+/// Whether the original picture info comes straight after its flag: see
+/// [`SlHdrOptions::original_picture_info_follows_its_flag`].
+fn original_picture_info_follows_its_flag(message_idc: u8, options: SlHdrOptions) -> bool {
+    message_idc == AMLOGIC_MESSAGE_IDC || options.original_picture_info_follows_its_flag
+}
 const AMLOGIC_MAX_MODE_VALUE_MINUS1: u8 = 1;
 const AMLOGIC_CURVE_POINTS: u8 = 65;
 /// In cd/m²; the minimum is 0.
@@ -385,9 +406,11 @@ pub struct SlHdrMode1 {
 pub struct SlHdrTable15 {
     /// Number of valid entries (up to 15).
     pub count: u8,
-    /// X values; only `x[..count]` is valid.
+    /// X values; `encode` refuses anything
+    /// but the default past `x[..count]`.
     pub x: [u8; 15],
-    /// Y values; only `y[..count]` is valid.
+    /// Y values; `encode` refuses anything
+    /// but the default past `y[..count]`.
     pub y: [u8; 15],
 }
 
@@ -400,9 +423,11 @@ pub struct SlHdrTable15 {
 pub struct SlHdrTable127 {
     /// Number of valid entries (up to 127).
     pub count: u8,
-    /// X values; only `x[..count]` is valid. `None` for uniform sampling.
+    /// X values; `encode` refuses anything
+    /// but the default past `x[..count]`. `None` for uniform sampling.
     pub x: Option<[u16; 127]>,
-    /// Y values; only `y[..count]` is valid.
+    /// Y values; `encode` refuses anything
+    /// but the default past `y[..count]`.
     pub y: [u16; 127],
 }
 
@@ -484,7 +509,8 @@ impl SlHdrMetadata {
         let body = if r.read_bool()? {
             None
         } else {
-            Some(Self::decode_body(&mut r, options, push_warning)?)
+            let idc = terminal_provider_oriented_code_message_idc;
+            Some(Self::decode_body(&mut r, idc, options, push_warning)?)
         };
         // After an unknown payload nothing is read, which has its own warning.
         if !matches!(
@@ -584,34 +610,49 @@ impl SlHdrMetadata {
         }
     }
 
+    fn decode_picture_info(r: &mut BitReader<'_>) -> Result<SlHdrPictureInfo, DecodeError> {
+        Ok(SlHdrPictureInfo {
+            primaries: r.read_u8(8)?,
+            max_luminance: r.read_u16(16)?,
+            min_luminance: r.read_u16(16)?,
+        })
+    }
+
+    fn encode_picture_info(w: &mut BitWriter, info: &SlHdrPictureInfo) {
+        w.write_u8(info.primaries, 8);
+        w.write_u16(info.max_luminance, 16);
+        w.write_u16(info.min_luminance, 16);
+    }
+
     fn decode_body(
         r: &mut BitReader<'_>,
+        message_idc: u8,
         options: SlHdrOptions,
         push_warning: &mut dyn FnMut(DynamicHdrWarning),
     ) -> Result<SlHdrBody, DecodeError> {
-        let sl_hdr_persistence_flag = r.read_bool()?;
+        // The layout follows the message idc, whatever the rules say of it.
+        let (sl_hdr_persistence_flag, repetition_period) = if message_idc == AMLOGIC_MESSAGE_IDC {
+            (false, r.read_u32(AMLOGIC_REPETITION_PERIOD_BITS)?)
+        } else {
+            (r.read_bool()?, 0)
+        };
         let original_picture_info_present_flag = r.read_bool()?;
+        let inline = original_picture_info_follows_its_flag(message_idc, options);
+        let mut original_picture_info = None;
+        if inline && original_picture_info_present_flag {
+            original_picture_info = Some(Self::decode_picture_info(r)?);
+        }
         let target_picture_info_present_flag = r.read_bool()?;
         let src_mdcv_info_present_flag = r.read_bool()?;
         let sl_hdr_extension_present_flag = r.read_bool()?;
         let sl_hdr_payload_mode = r.read_u8(3)?;
 
-        let original_picture_info = if original_picture_info_present_flag {
-            Some(SlHdrPictureInfo {
-                primaries: r.read_u8(8)?,
-                max_luminance: r.read_u16(16)?,
-                min_luminance: r.read_u16(16)?,
-            })
-        } else {
-            None
-        };
+        if !inline && original_picture_info_present_flag {
+            original_picture_info = Some(Self::decode_picture_info(r)?);
+        }
 
         let target_picture_info = if target_picture_info_present_flag {
-            Some(SlHdrPictureInfo {
-                primaries: r.read_u8(8)?,
-                max_luminance: r.read_u16(16)?,
-                min_luminance: r.read_u16(16)?,
-            })
+            Some(Self::decode_picture_info(r)?)
         } else {
             None
         };
@@ -696,8 +737,8 @@ impl SlHdrMetadata {
         } else {
             None
         };
-        // In bare no_std builds extension data is consumed and discarded; it is
-        // optional and cannot be retained without heap allocation.
+        // In bare no_std builds extension data is consumed and discarded: it cannot be
+        // retained without heap allocation. The value says so.
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         if known && sl_hdr_extension_present_flag {
             let _ext_6bits = r.read_u8(6)?;
@@ -710,6 +751,7 @@ impl SlHdrMetadata {
 
         Ok(SlHdrBody {
             sl_hdr_persistence_flag,
+            repetition_period,
             original_picture_info,
             target_picture_info,
             src_mdcv_info,
@@ -720,6 +762,9 @@ impl SlHdrMetadata {
             gamut_mapping,
             #[cfg(any(feature = "alloc", feature = "std"))]
             extension,
+            extension_not_retained: cfg!(not(any(feature = "alloc", feature = "std")))
+                && known
+                && sl_hdr_extension_present_flag,
         })
     }
 
@@ -795,8 +840,9 @@ impl SlHdrMetadata {
     /// # Errors
     ///
     /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
-    /// value that cannot be written and, unless the options allow it, for whatever `decode`
-    /// would warn about as not SL-HDR's or outside ETSI TS 103 433-1; and
+    /// value that cannot be written;
+    /// [`EncodeError::OutsideStandard`], unless the options allow it, for one that the
+    /// standard or a rule of the options does not allow, which `decode` warns about; and
     /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
     /// written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
@@ -843,12 +889,14 @@ impl SlHdrMetadata {
         w.write_bool(self.body.is_none()); // sl_hdr_cancel_flag
 
         if let Some(ref body) = self.body {
-            Self::encode_body(&mut w, body, options);
+            let idc = self.terminal_provider_oriented_code_message_idc;
+            Self::encode_body(&mut w, body, idc, options);
         }
 
-        // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            let mut reject = |warning: DynamicHdrWarning| {
+                w.refuse_outside(warning.field(), warning.value(), None);
+            };
             Self::check_header(
                 self.itu_t_t35_country_code,
                 self.terminal_provider_code,
@@ -859,36 +907,53 @@ impl SlHdrMetadata {
             self.check_limits(options.rules, &mut reject);
         }
 
-        match w.error {
+        match w.refusal() {
             Some(error) => Err(error),
             None => Ok(w.finish()),
         }
     }
 
-    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, options: SlHdrOptions) {
-        w.write_bool(body.sl_hdr_persistence_flag);
+    fn encode_body(w: &mut BitWriter, body: &SlHdrBody, message_idc: u8, options: SlHdrOptions) {
+        if message_idc == AMLOGIC_MESSAGE_IDC {
+            if body.sl_hdr_persistence_flag {
+                w.reject("sl_hdr_persistence_flag");
+            }
+            w.write_field(
+                "sl_hdr_repetition_period",
+                body.repetition_period,
+                AMLOGIC_REPETITION_PERIOD_BITS,
+            );
+        } else {
+            if body.repetition_period != 0 {
+                w.reject("sl_hdr_repetition_period");
+            }
+            w.write_bool(body.sl_hdr_persistence_flag);
+        }
         w.write_bool(body.original_picture_info.is_some());
+        let inline = original_picture_info_follows_its_flag(message_idc, options);
+        if let (true, Some(info)) = (inline, &body.original_picture_info) {
+            Self::encode_picture_info(w, info);
+        }
         w.write_bool(body.target_picture_info.is_some());
         w.write_bool(body.src_mdcv_info.is_some());
         #[cfg(any(feature = "alloc", feature = "std"))]
         w.write_bool(body.extension.is_some());
         #[cfg(not(any(feature = "alloc", feature = "std")))]
         w.write_bool(false); // no extension storage in bare no_std
+        if body.extension_not_retained {
+            w.reject("extension");
+        }
         // An unknown payload was not read, so there is nothing to write for it.
         if let SlHdrPayload::Unknown(_) = body.payload {
             w.reject("sl_hdr_payload_mode");
         }
         w.write_field("sl_hdr_payload_mode", body.payload.mode().into(), 3);
 
-        if let Some(ref info) = body.original_picture_info {
-            w.write_u8(info.primaries, 8);
-            w.write_u16(info.max_luminance, 16);
-            w.write_u16(info.min_luminance, 16);
+        if let (false, Some(info)) = (inline, &body.original_picture_info) {
+            Self::encode_picture_info(w, info);
         }
         if let Some(ref info) = body.target_picture_info {
-            w.write_u8(info.primaries, 8);
-            w.write_u16(info.max_luminance, 16);
-            w.write_u16(info.min_luminance, 16);
+            Self::encode_picture_info(w, info);
         }
         if let Some(ref mdcv) = body.src_mdcv_info {
             for component in mdcv.primaries.iter() {

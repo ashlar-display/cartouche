@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
+  hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
+  `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
+  `descriptor_id`, also 0 in `Unknown`, which read back as Type 1; HDMI Forum VSI `m_vrr`.
+- `EncodeError::OutsideStandard`, for HDR10+ and SL-HDR metadata that could be written and
+  that the standard or a rule does not allow, with the value and the HDR10+ window.
+  `FieldOutOfRange` is what cannot be written at all.
+- `DecodeError::MalformedPayload` says why, in `fault` (`PayloadFault`).
+- `Decoded::warnings` and `Decoded::num_warnings` are private: read warnings with
+  `iter_warnings()`. Without `alloc`, `warnings_dropped()` counts those past the eighth,
+  which 0.4.0 dropped with no sign.
+- `SlHdrBody` has `repetition_period`, which a message with message idc 1 carries in 17 bits
+  where another has its persistence flag. Such a message was read and written with the
+  flag, so everything after it was 16 bits out. Its original picture info follows its flag.
+- `SlHdrOptions` has `original_picture_info_follows_its_flag`, for the receiver that reads it
+  there in every message.
+- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read whole (with a warning in an earlier
+  version).
+  0.4.0 cut it to 7 bits, sending or reading another mode.
+- `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
+  back without its extension and reported success; `encode` now refuses it until the field
+  is cleared.
 - The type-0x20 Dynamic HDR InfoFrame is removed: no surveyed source sends it. Gone are
   `DynamicHdrInfoFrame`, `DynamicHdrFragment`, `DynamicHdrIter`, the `DynamicHdr` variants
   of `InfoFrame`, `Warning` and `InfoFramePacket::DynamicHdrFragment`, the
@@ -64,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The HDR10+ Vendor-Specific InfoFrame: `hdr10plus_vsif::Hdr10PlusVsif`, with a variant in
   `InfoFrame`, `InfoFramePacket` and `Warning`. It is `#[non_exhaustive]`: build one from its
   `Default` and assign. Its packets decoded as `Unknown` before.
+- `Display` and `core::error::Error` for `EncodeError` and `DecodeError`.
+- `ReservedBitsSet` on the AVI, Audio, HDR Static and HDMI Forum VSI warnings, for a
+  non-zero byte that decoding does not read and so drops.
 - `SlHdrRules`, and `DynamicHdrWarning::Required`.
 - `Hdr10PlusRules`: the looser and stricter rules of single implementations, each a setting.
 - `ValueLimits`, and `DynamicHdrWarning::NotAllowedInVersion`.

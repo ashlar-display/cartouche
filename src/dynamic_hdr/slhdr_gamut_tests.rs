@@ -3,7 +3,7 @@ use super::{
     MAX_METADATA_LEN, MasteringGamut, SlHdrGamutMapping, SlHdrGamutParams, SlHdrMetadata,
     SlHdrOptions, SlHdrRules, SlHdrSaturationMapping, SlHdrSaturationRatios,
 };
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 // Packed by hand from the standard's syntax tables, not by the code under test. Each is a
@@ -47,16 +47,19 @@ const WIDE: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::Standard,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 const ANY: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Wide),
     limits: ValueLimits::FieldWidths,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 const NARROW: SlHdrOptions = SlHdrOptions {
     mastering_gamut: Some(MasteringGamut::Bt709),
     limits: ValueLimits::Standard,
     rules: NO_RULES,
+    original_picture_info_follows_its_flag: false,
 };
 
 fn decode(bytes: &[u8], options: SlHdrOptions) -> SlHdrMetadata {
@@ -86,7 +89,27 @@ fn with_block(block: SlHdrGamutMapping) -> SlHdrMetadata {
 }
 
 fn encode(metadata: &SlHdrMetadata, options: SlHdrOptions) -> Result<usize, EncodeError> {
-    metadata.encode_with(options, &mut [0; MAX_METADATA_LEN])
+    bare(metadata.encode_with(options, &mut [0; MAX_METADATA_LEN]))
+}
+
+/// The refusal without its value and window, which their own test checks.
+fn bare(result: Result<usize, EncodeError>) -> Result<usize, EncodeError> {
+    result.map_err(|error| match error {
+        EncodeError::OutsideStandard { field, .. } => outside_error(field),
+        other => other,
+    })
+}
+
+fn outside_error(field: &'static str) -> EncodeError {
+    EncodeError::OutsideStandard {
+        field,
+        value: None,
+        window: None,
+    }
+}
+
+fn not_allowed(field: &'static str) -> Result<usize, EncodeError> {
+    Err(outside_error(field))
 }
 
 fn refused(field: &'static str) -> Result<usize, EncodeError> {
@@ -292,7 +315,7 @@ fn the_undefined_saturation_mode_is_warned_and_not_written() {
     };
     assert_eq!(
         encode(&with_block(SlHdrGamutMapping::Parameters(params)), WIDE),
-        refused("sat_mapping_mode")
+        not_allowed("sat_mapping_mode")
     );
 }
 
@@ -371,7 +394,9 @@ fn a_message_cut_short_is_malformed() {
     for len in 0..PER_COLOUR.len() {
         assert_eq!(
             SlHdrMetadata::decode_with(&PER_COLOUR[..len], WIDE, &mut |_| {}),
-            Err(DecodeError::MalformedPayload),
+            Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TooShort
+            }),
             "{len} bytes"
         );
     }
@@ -450,7 +475,7 @@ fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
         cm_cropped_lm_enabled_flag: Some(true),
         ..Default::default()
     }));
-    assert_eq!(encode(&metadata, WIDE), refused("sat_mapping_mode"));
+    assert_eq!(encode(&metadata, WIDE), not_allowed("sat_mapping_mode"));
     metadata.terminal_provider_code = 1;
     let (reserved, reserved_len) = metadata.encode_buffer(ANY).unwrap();
     let mut unknown = PLAIN;
@@ -482,5 +507,23 @@ fn one_reader_reports_each_thing_it_cannot_take_at_its_word() {
             "gamut_mapping",
             "data",
         ]
+    );
+}
+
+/// What cannot be written is reported first, though the mode is written before it.
+#[test]
+#[cfg(any(feature = "alloc", feature = "std"))]
+fn a_field_too_wide_is_reported_before_an_undefined_mode() {
+    let mut metadata = with_block(SlHdrGamutMapping::Mode(10));
+    let body = metadata.body.as_mut().unwrap();
+    body.extension = Some(crate::dynamic_hdr::SlHdrExtension {
+        extension_6bits: 0xFF,
+        data: Default::default(),
+    });
+    assert_eq!(
+        metadata.encode(&mut [0; MAX_METADATA_LEN]),
+        Err(EncodeError::FieldOutOfRange {
+            field: "extension_6bits"
+        })
     );
 }

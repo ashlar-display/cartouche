@@ -310,25 +310,27 @@ fn unknown_picture_aspect_ratio_warns() {
     );
 }
 
+/// A value too wide for its field is refused, not cut to fit.
 #[test]
-fn vic_out_of_range_warns_on_encode() {
-    // VIC is a 7-bit field; values > 127 are truncated on the wire and
-    // should produce an UnknownEnumValue warning.
-    let frame = AviInfoFrame {
-        vic: 200,
-        ..full_frame()
-    };
-    let mut encoded = frame.into_packets().unwrap();
-    assert!(encoded.iter_warnings().any(|w| matches!(
-        w,
-        AviWarning::UnknownEnumValue {
-            field: "vic",
-            raw: 200
-        }
-    )));
-    // Wire value is 200 & 0x7F = 72.
-    let packet = encoded.value.next().unwrap();
-    assert_eq!(packet[7] & 0x7F, 72);
+fn over_wide_values_are_refused() {
+    type Change = fn(&mut AviInfoFrame, u8);
+    // (field, the widest value, its setter)
+    let cases: [(&str, u8, Change); 2] = [
+        ("active_format_aspect_ratio", 15, |f, v| {
+            f.active_format_aspect_ratio = v
+        }),
+        ("pixel_repetition", 15, |f, v| f.pixel_repetition = v),
+    ];
+    for (field, widest, set) in cases {
+        let mut frame = full_frame();
+        set(&mut frame, widest);
+        assert!(frame.clone().into_packets().is_ok(), "{field}");
+        set(&mut frame, widest + 1);
+        assert_eq!(
+            frame.into_packets().err(),
+            Some(crate::error::EncodeError::FieldOutOfRange { field })
+        );
+    }
 }
 
 #[test]
@@ -377,4 +379,106 @@ fn avi_info_frame_round_trip() {
     let json = serde_json::to_string(&frame).unwrap();
     let back: AviInfoFrame = serde_json::from_str(&json).unwrap();
     assert_eq!(frame, back);
+}
+
+/// PB5's three fields side by side.
+#[test]
+fn the_fields_of_pb5_keep_their_bits() {
+    let frame = AviInfoFrame {
+        ycc_quantization: YccQuantization::FullRange,
+        it_content_type: ItContentType::Game,
+        pixel_repetition: 5,
+        ..full_frame()
+    };
+    let packet = frame.into_packets().unwrap().value.next().unwrap();
+    assert_eq!(packet[8], 0b0111_0101);
+}
+
+/// A byte past what is read is warned of, and one that is read is not.
+#[test]
+fn a_byte_nobody_reads_is_warned_of() {
+    let warned = |byte: usize| {
+        let mut packet = [0u8; 31];
+        packet[2] = 13;
+        packet[byte] = 0xB0;
+        AviInfoFrame::decode(&packet)
+            .unwrap()
+            .iter_warnings()
+            .any(|w| {
+                matches!(
+                    w,
+                    crate::warn::AviWarning::ReservedBitsSet { bits: 0xB0, .. }
+                )
+            })
+    };
+    assert!(warned(17));
+    assert!(warned(30));
+    assert!(!warned(17 - 1));
+}
+
+/// A VIC over 127 takes all of PB4 and version 3, and reads back.
+#[test]
+fn a_vic_over_127_takes_version_3() {
+    for (vic, version) in [(127, 2), (128, 3), (193, 3), (255, 3)] {
+        let frame = AviInfoFrame {
+            vic,
+            ..full_frame()
+        };
+        let packet = frame.into_packets().unwrap().value.next().unwrap();
+        assert_eq!((packet[1], packet[7]), (version, vic));
+        let decoded = AviInfoFrame::decode(&packet).unwrap();
+        assert_eq!(decoded.value.vic, vic);
+        assert_eq!(decoded.iter_warnings().count(), 0);
+    }
+}
+
+/// Version 2 has 7 bits of VIC: the eighth is read, and warned of.
+#[test]
+fn the_eighth_bit_of_a_version_2_vic_is_reserved() {
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
+    packet[3] = packet[3].wrapping_sub(0xC1_u8.wrapping_sub(packet[7]));
+    packet[7] = 0xC1;
+    let decoded = AviInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.value.vic, 193);
+    assert!(
+        decoded
+            .iter_warnings()
+            .eq([&AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 }])
+    );
+}
+
+/// A length that covers one bar leaves the next one unread.
+#[test]
+fn a_bar_past_the_length_is_warned_of() {
+    let mut packet = [0u8; 31];
+    packet[2] = 7;
+    packet[11] = 0xB0;
+    let decoded = AviInfoFrame::decode(&packet).unwrap();
+    assert!(decoded.iter_warnings().any(|w| matches!(
+        w,
+        AviWarning::ReservedBitsSet {
+            byte: 11,
+            bits: 0xB0
+        }
+    )));
+}
+
+/// A length of 6 covers half a bar, which is not read; a length past the four bars reads no
+/// further.
+#[test]
+fn the_unread_bytes_start_where_the_whole_bars_end() {
+    for (length, byte) in [(6, 9), (15, 17), (27, 18)] {
+        let mut packet = [0u8; 31];
+        packet[2] = length;
+        packet[byte] = 0xB0;
+        let decoded = AviInfoFrame::decode(&packet).unwrap();
+        assert!(
+            decoded.iter_warnings().any(|w| *w
+                == AviWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits: 0xB0
+                }),
+            "length {length}"
+        );
+    }
 }

@@ -5,6 +5,20 @@ use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::DecodeError;
 use crate::warn::AviWarning;
 
+// The widest value each field holds.
+// A VIC over 127 takes all of PB4, in a version-3 InfoFrame (`CoreELEC/common_drivers`
+// 44c281f0, `hdmi_tx_infoframe.c:417`; NVIDIA `open-gpu-kernel-modules` a4b95f6a,
+// `nvt_edidext_861.c:2586`; HiSilicon `drv_hdmi_infoframe.c:90`). The Linux DRM core writes
+// 7 bits and stays at version 2; a caller gets that by masking `vic`.
+/// The widest VIC a version-2 InfoFrame holds.
+const MAX_VERSION_2_VIC: u8 = 0x7F;
+/// The version cartouche sends unless the VIC needs the next.
+const VERSION_2: u8 = 2;
+/// The first version in which PB4 is all VIC.
+const VERSION_3: u8 = 3;
+/// R3..R0 of PB2 and PR3..PR0 of PB5.
+const MAX_NIBBLE: u8 = 0x0F;
+
 /// Bar data presence flags (B field, PB1 bits 3–2).
 ///
 /// Indicates which bar data fields in PB6–PB13 carry valid measurements.
@@ -174,7 +188,7 @@ pub enum ItContentType {
 /// - PB2: `colorimetry`\[7:6\], `picture_aspect_ratio`\[5:4\], `active_format_aspect_ratio`\[3:0\]
 /// - PB3: `it_content`\[7\], `extended_colorimetry`\[6:4\], `rgb_quantization`\[3:2\],
 ///   `non_uniform_scaling`\[1:0\]
-/// - PB4: reserved\[7\], `vic`\[6:0\]
+/// - PB4: `vic`\[7:0\], its top bit only in version 3 and later
 /// - PB5: `ycc_quantization`\[7:6\], `it_content_type`\[5:4\], `pixel_repetition`\[3:0\]
 /// - PB6–PB7: `top_bar` (little-endian)
 /// - PB8–PB9: `bottom_bar` (little-endian)
@@ -214,7 +228,7 @@ pub struct AviInfoFrame {
     pub non_uniform_scaling: NonUniformScaling,
 
     // ---- PB4 ----
-    /// Video Identification Code (VIC), 0–127.
+    /// Video Identification Code (VIC). Over 127 it is sent in a version-3 InfoFrame.
     pub vic: u8,
 
     // ---- PB5 ----
@@ -249,6 +263,7 @@ impl AviInfoFrame {
     /// - [`AviWarning::ChecksumMismatch`]
     /// - [`AviWarning::ReservedFieldNonZero`]
     /// - [`AviWarning::UnknownEnumValue`]
+    /// - [`AviWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(packet: &[u8; 31]) -> Result<Decoded<AviInfoFrame, AviWarning>, DecodeError> {
         let length = packet[2];
         if length > 27 {
@@ -345,7 +360,7 @@ impl AviInfoFrame {
                 PictureAspectRatio::NoData
             }
         };
-        decoded.value.active_format_aspect_ratio = pb2 & 0x0F;
+        decoded.value.active_format_aspect_ratio = pb2 & MAX_NIBBLE;
 
         // PB3 (byte 6): IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
         let pb3 = packet[6];
@@ -380,12 +395,15 @@ impl AviInfoFrame {
             _ => NonUniformScaling::Both,
         };
 
-        // PB4 (byte 7): rsvd[7]|VIC[6:0]
+        // PB4 (byte 7): VIC[7:0]
         let pb4 = packet[7];
-        if pb4 & 0x80 != 0 {
+        // Read whole whatever the version, as `CoreELEC/common_drivers` 44c281f0
+        // (`hdmi_tx_infoframe.c:393`) and Xilinx `embeddedsw` 5aebf0de (`xv_hdmic.c:753`)
+        // do. The Linux DRM core reads 7 bits; a caller gets that by masking `vic`.
+        if packet[1] < VERSION_3 && pb4 > MAX_VERSION_2_VIC {
             decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
         }
-        decoded.value.vic = pb4 & 0x7F;
+        decoded.value.vic = pb4;
 
         // PB5 (byte 8): YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let pb5 = packet[8];
@@ -407,7 +425,7 @@ impl AviInfoFrame {
             2 => ItContentType::Cinema,
             _ => ItContentType::Game,
         };
-        decoded.value.pixel_repetition = pb5 & 0x0F;
+        decoded.value.pixel_repetition = pb5 & MAX_NIBBLE;
 
         // PB6–PB13 (bytes 9–16): bar data.
         // Only present when length is sufficient; left at the zero default otherwise.
@@ -423,6 +441,18 @@ impl AviInfoFrame {
         if length >= 13 {
             decoded.value.right_bar = u16::from_le_bytes([packet[15], packet[16]]);
         }
+        // What follows PB5 and the bars the length covers.
+        let bars_read = usize::from(length.saturating_sub(5) / 2).min(4);
+
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(9 + 2 * bars_read) {
+            if bits != 0 {
+                decoded.push_warning(AviWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
 
         Ok(decoded)
     }
@@ -436,10 +466,25 @@ impl IntoPackets for AviInfoFrame {
         self,
     ) -> Result<crate::decoded::Decoded<SinglePacketIter, AviWarning>, crate::error::EncodeError>
     {
-        let vic = self.vic;
+        for (value, max, field) in [
+            (
+                self.active_format_aspect_ratio,
+                MAX_NIBBLE,
+                "active_format_aspect_ratio",
+            ),
+            (self.pixel_repetition, MAX_NIBBLE, "pixel_repetition"),
+        ] {
+            if value > max {
+                return Err(crate::error::EncodeError::FieldOutOfRange { field });
+            }
+        }
         let mut hp = [0u8; 30];
         hp[0] = 0x82; // type code (AVI)
-        hp[1] = 0x02; // version
+        hp[1] = if self.vic > MAX_VERSION_2_VIC {
+            VERSION_3
+        } else {
+            VERSION_2
+        };
         hp[2] = 13; // length: PB1–PB13
 
         // PB1: Y2[7]|Y1[6]|Y0[5]|A0[4]|B1[3]|B0[2]|S1[1]|S0[0]
@@ -477,7 +522,8 @@ impl IntoPackets for AviInfoFrame {
             PictureAspectRatio::FourByThree => 1,
             PictureAspectRatio::SixteenByNine => 2,
         };
-        hp[4] = (c_raw << 6) | (m_raw << 4) | (self.active_format_aspect_ratio & 0x0F);
+        // The fields of a byte do not overlap, so they are added.
+        hp[4] = (c_raw << 6) + (m_raw << 4) + self.active_format_aspect_ratio;
 
         // PB3: IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
         let ec_raw: u8 = match self.extended_colorimetry {
@@ -503,8 +549,8 @@ impl IntoPackets for AviInfoFrame {
         };
         hp[5] = ((self.it_content as u8) << 7) | (ec_raw << 4) | (q_raw << 2) | sc_raw;
 
-        // PB4: rsvd[7]|VIC[6:0]
-        hp[6] = self.vic & 0x7F;
+        // PB4: VIC[7:0]
+        hp[6] = self.vic;
 
         // PB5: YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let yq_raw: u8 = match self.ycc_quantization {
@@ -517,7 +563,7 @@ impl IntoPackets for AviInfoFrame {
             ItContentType::Cinema => 2,
             ItContentType::Game => 3,
         };
-        hp[7] = (yq_raw << 6) | (cn_raw << 4) | (self.pixel_repetition & 0x0F);
+        hp[7] = (yq_raw << 6) + (cn_raw << 4) + self.pixel_repetition;
 
         // PB6–PB13: bar data (little-endian u16 pairs).
         let [lo, hi] = self.top_bar.to_le_bytes();
@@ -540,14 +586,7 @@ impl IntoPackets for AviInfoFrame {
         packet[3] = checksum;
         packet[4..].copy_from_slice(&hp[3..]);
 
-        let mut result = crate::decoded::Decoded::new(SinglePacketIter::new(packet));
-        if vic > 127 {
-            result.push_warning(AviWarning::UnknownEnumValue {
-                field: "vic",
-                raw: vic,
-            });
-        }
-        Ok(result)
+        Ok(crate::decoded::Decoded::new(SinglePacketIter::new(packet)))
     }
 }
 

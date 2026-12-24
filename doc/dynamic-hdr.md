@@ -15,10 +15,11 @@ fn rewrite(bytes: &[u8], out: &mut [u8; MAX_METADATA_LEN]) -> Option<usize> {
 ```
 
 `decode` calls its second argument for each warning, and returns
-`DecodeError::MalformedPayload` for bytes too short or inconsistent to parse. `encode`
+`DecodeError::MalformedPayload` for bytes that cannot be parsed, with the `PayloadFault`. `encode`
 writes to the start of the buffer given and returns the length; `MAX_METADATA_LEN` bytes
 always suffice. It returns `EncodeError::FieldOutOfRange` or `DataBeyondCount` for a value
-that cannot be written, and `BufferTooSmall` for a buffer that cannot hold it.
+that cannot be written, `OutsideStandard` for one that the standard or a rule of the options
+does not allow, and `BufferTooSmall` for a buffer that cannot hold it.
 
 ## Stack size
 
@@ -75,6 +76,9 @@ Single implementations are looser or stricter than this. Each difference is a fi
 | `zero_bright_fraction_in_version_1` | fraction of bright pixels 0 | GStreamer |
 | `tables_of_at_least_two` | no table of one row or column | FFmpeg |
 | `zero_luminance_exactly_without_tone_mapping` | targeted luminance 0 exactly without tone mapping | `hdr10plus_tool` |
+
+A refusal under these limits or rules is `EncodeError::OutsideStandard`, with the value and,
+in HDR10+, the window. `FieldOutOfRange` means the value cannot be written at all.
 
 Some senders write content outside all of these. To pass it on, set
 `options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
@@ -162,7 +166,7 @@ default, as for [HDR10+](#value-limits):
 
 | Rule | Effect |
 |------|--------|
-| `message_idc_1` | also allows message idc 1 |
+| `message_idc_1` | also allows message idc 1, whose layout (a 17-bit repetition period for the persistence flag) is read and written with or without the rule |
 | `mode_value_of_0_or_1` | refuses `sl_hdr_mode_value_minus1` 2 |
 | `picture_and_display_info_required` | the target picture and source mastering display must be described |
 | `target_of_100_and_0` | the target picture is 100 cd/m² at most and 0 at least |
@@ -182,8 +186,9 @@ default, as for [HDR10+](#value-limits):
 | `payload`                    | —    | See `SlHdrPayload`                                        |
 | `extension`                  | —    | `alloc`/`std` builds only; see note below                 |
 
-`extension` is `None` in bare `no_std` builds — the extension bytes are not retained,
-so encoding a decoded extension-carrying stream is lossy in that configuration.
+Bare `no_std` builds have no `extension` field. `decode` there warns, and sets
+`extension_not_retained`; `encode` refuses a value with that set, in every build, so that
+the extension is not dropped unnoticed. Clear it to write the message without one.
 
 ### `SlHdrPictureInfo`
 

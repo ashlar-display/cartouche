@@ -264,7 +264,9 @@ mod serde_tests {
         let s = serde_json::to_string(&e).unwrap();
         assert!(s.contains("Truncated"));
 
-        let e = DecodeError::MalformedPayload;
+        let e = DecodeError::MalformedPayload {
+            fault: crate::error::PayloadFault::TooShort,
+        };
         let s = serde_json::to_string(&e).unwrap();
         assert!(s.contains("MalformedPayload"));
     }

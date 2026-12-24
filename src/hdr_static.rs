@@ -1,5 +1,8 @@
 /// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
 ///
+/// The static metadata descriptor ID, 3 bits of PB1.
+const MAX_DESCRIPTOR_ID: u8 = 0x07;
+
 /// Identifies the transfer function applied to the content. This governs how
 /// the sink maps signal values to display luminance.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -98,6 +101,7 @@ impl HdrStaticInfoFrame {
     /// - [`HdrStaticWarning::ChecksumMismatch`]
     /// - [`HdrStaticWarning::ReservedFieldNonZero`]
     /// - [`HdrStaticWarning::UnknownEnumValue`]
+    /// - [`HdrStaticWarning::ReservedBitsSet`]: a byte that is not read was not zero.
     pub fn decode(
         packet: &[u8; 31],
     ) -> Result<Decoded<HdrStaticInfoFrame, HdrStaticWarning>, DecodeError> {
@@ -132,7 +136,7 @@ impl HdrStaticInfoFrame {
             }
         }
         let eotf_raw = pb1 & 0x07;
-        let descriptor_id = (pb1 >> 3) & 0x07;
+        let descriptor_id = (pb1 >> 3) & MAX_DESCRIPTOR_ID;
 
         decoded.value.eotf = match eotf_raw {
             0 => Eotf::TraditionalGammaSdr,
@@ -147,6 +151,9 @@ impl HdrStaticInfoFrame {
                 Eotf::TraditionalGammaSdr
             }
         };
+
+        // Where the bytes nobody reads start: an unknown descriptor keeps them all.
+        let unread = if descriptor_id == 0 { 29 } else { packet.len() };
 
         decoded.value.metadata = match descriptor_id {
             0 => {
@@ -187,6 +194,16 @@ impl HdrStaticInfoFrame {
                 }
             }
         };
+
+        // Last, so that they are the first to go where there is room for only a few.
+        for (byte, &bits) in packet.iter().enumerate().skip(unread) {
+            if bits != 0 {
+                decoded.push_warning(HdrStaticWarning::ReservedBitsSet {
+                    byte: byte as u8,
+                    bits,
+                });
+            }
+        }
 
         Ok(decoded)
     }
@@ -244,7 +261,13 @@ impl IntoPackets for HdrStaticInfoFrame {
                 descriptor_id,
                 data,
             } => {
-                hp[3] = ((descriptor_id & 0x07) << 3) | (eotf_raw & 0x07);
+                // 0 is Type 1, which has a variant of its own.
+                if descriptor_id == 0 || descriptor_id > MAX_DESCRIPTOR_ID {
+                    return Err(crate::error::EncodeError::FieldOutOfRange {
+                        field: "descriptor_id",
+                    });
+                }
+                hp[3] = (descriptor_id << 3) + eotf_raw;
                 hp[4..30].copy_from_slice(&data);
             }
         }

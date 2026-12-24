@@ -1,5 +1,5 @@
 use super::{BitReader, BitWriter, MAX_DYNAMIC_HDR_PAYLOAD, ValueLimits, copy_metadata};
-use crate::error::{DecodeError, EncodeError};
+use crate::error::{DecodeError, EncodeError, PayloadFault};
 use crate::warn::DynamicHdrWarning;
 
 /// `itu_t_t35_country_code` of HDR10+ metadata.
@@ -111,7 +111,8 @@ pub struct Hdr10PlusRules {
     /// Stricter: only version 1 (`hdr10plus_tool`).
     pub only_version_1: bool,
     /// Stricter: the percentages must be the standard's recommended nine, or with ten
-    /// percentiles the same with 98 before 99 (`hdr10plus_tool`, `GStreamer`).
+    /// percentiles the same with 98 before 99 (`hdr10plus_tool`, `GStreamer`), and no
+    /// other number of them is taken.
     pub only_recommended_percentages: bool,
     /// Stricter: version 1's counts of percentiles and anchors in every version
     /// (`GStreamer`).
@@ -165,7 +166,7 @@ impl Hdr10PlusOptions {
 /// HDR10+ dynamic metadata (SMPTE ST 2094-40), from its ITU-T T.35 header on.
 ///
 /// The default is a version 1 message with one window, the recommended percentages and
-/// nothing measured.
+/// nothing measured. To send fewer percentiles, zero the entries past the new count.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Data naming a field this type no longer has is refused, not read with that field dropped.
@@ -221,14 +222,16 @@ impl Default for Hdr10PlusMetadata {
 /// Up to three windows.
 ///
 /// Stored as a fixed array with a count rather than a `Vec` to allow `no_std`
-/// without alloc. Only `windows[..count as usize]` is valid.
+/// without alloc. `encode` refuses anything
+/// but the default past `windows[..count as usize]`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct Hdr10PlusWindows {
     /// Number of valid windows (1–3).
     pub count: u8,
-    /// Window data; only `windows[..count as usize]` is populated.
+    /// Window data; `encode` refuses anything
+    /// but the default past `windows[..count as usize]`.
     pub windows: [Hdr10PlusWindow; 3],
 }
 
@@ -304,9 +307,11 @@ pub struct ToneMapping {
 pub struct DistributionMaxrgb {
     /// Number of valid distribution entries (up to 15).
     pub count: u8,
-    /// Percentage values (7 bits each); only `[..count as usize]` is valid.
+    /// Percentage values (7 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub percentages: [u8; 15],
-    /// Percentile values (17 bits each); only `[..count as usize]` is valid.
+    /// Percentile values (17 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub percentiles: [u32; 15],
 }
 
@@ -328,7 +333,8 @@ pub struct KneePoint {
 pub struct BezierAnchors {
     /// Number of valid anchors: up to 15 in version 0, up to 9 in version 1.
     pub count: u8,
-    /// Anchor values (10 bits each); only `[..count as usize]` is valid.
+    /// Anchor values (10 bits each); `encode` refuses anything
+    /// but the default past `[..count as usize]`.
     pub anchors: [u16; 15],
 }
 
@@ -343,7 +349,8 @@ pub struct ActualPeakLuminance {
     /// Number of columns (5 bits, up to 25).
     pub num_cols: u8,
     /// Row-major luminance entries (4 bits each, representing 0–1 in steps of
-    /// 1/15). Only `entries[..num_rows][..num_cols]` is valid.
+    /// 1/15). `encode` refuses anything
+    /// but the default past `entries[..num_rows][..num_cols]`.
     pub entries: [[u8; 25]; 25],
 }
 
@@ -409,7 +416,9 @@ impl Hdr10PlusMetadata {
         // The count itself, so two bits cannot say more windows than there is room for.
         let count = r.read_u8(WINDOW_COUNT_BITS)?;
         if count == 0 {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::NoWindows,
+            });
         }
         let mut windows = Hdr10PlusWindows {
             count,
@@ -464,7 +473,7 @@ impl Hdr10PlusMetadata {
             windows,
             mastering_display_actual_peak_luminance,
         };
-        metadata.check_limits(options.rules, push_warning);
+        metadata.check_limits(options.rules, &mut |warning, _| push_warning(warning));
         Ok(metadata)
     }
 
@@ -515,20 +524,28 @@ impl Hdr10PlusMetadata {
 
     /// Report each value that the standard, as `rules` change it, does not allow. With
     /// `check_header`, what a decoder warns about and an encoder refuses.
-    fn check_limits(&self, rules: Hdr10PlusRules, report: &mut dyn FnMut(DynamicHdrWarning)) {
-        let mut limit = |field, value: u32, ok: bool| {
+    fn check_limits(
+        &self,
+        rules: Hdr10PlusRules,
+        report: &mut dyn FnMut(DynamicHdrWarning, Option<u8>),
+    ) {
+        // `at` is the index of the window the value is in.
+        let mut limit = |at: Option<u8>, field, value: u32, ok: bool| {
             if !ok {
-                report(DynamicHdrWarning::ValueOutOfRange { field, value });
+                report(DynamicHdrWarning::ValueOutOfRange { field, value }, at);
             }
         };
+        let at = None;
         let luminance = self.targeted_system_display_maximum_luminance;
         limit(
+            at,
             "targeted_system_display_maximum_luminance",
             luminance,
             luminance <= MAX_TARGETED_LUMINANCE,
         );
         let version_1 = self.application_version == VERSION_1;
         limit(
+            at,
             "application_version",
             self.application_version.into(),
             !rules.only_version_1 || version_1,
@@ -554,6 +571,7 @@ impl Hdr10PlusMetadata {
             if let Some(table) = table {
                 for (field, side) in fields.into_iter().zip([table.num_rows, table.num_cols]) {
                     limit(
+                        at,
                         field,
                         side.into(),
                         !rules.tables_of_at_least_two || side >= MIN_TABLE_SIDE,
@@ -562,32 +580,46 @@ impl Hdr10PlusMetadata {
             }
         }
         let windows = self.windows.windows.iter().take(self.windows.count.into());
-        for window in windows.clone() {
+        for (index, window) in (0u8..).zip(windows.clone()) {
+            let at = Some(index);
             if let Some(g) = window.geometry {
                 let angle = g.rotation_angle;
-                limit("rotation_angle", angle.into(), angle <= MAX_ROTATION_ANGLE);
+                limit(
+                    at,
+                    "rotation_angle",
+                    angle.into(),
+                    angle <= MAX_ROTATION_ANGLE,
+                );
                 let internal = g.semimajor_axis_internal_ellipse;
                 let external = g.semimajor_axis_external_ellipse;
                 limit(
+                    at,
                     "semimajor_axis_internal_ellipse",
                     internal.into(),
                     internal != 0,
                 );
                 limit(
+                    at,
                     "semimajor_axis_external_ellipse",
                     external.into(),
                     external != 0 && external >= internal,
                 );
                 let minor = g.semiminor_axis_external_ellipse;
-                limit("semiminor_axis_external_ellipse", minor.into(), minor != 0);
+                limit(
+                    at,
+                    "semiminor_axis_external_ellipse",
+                    minor.into(),
+                    minor != 0,
+                );
             }
             for value in window.maxscl {
-                limit("maxscl", value, value <= MAX_LINEAR_VALUE);
+                limit(at, "maxscl", value, value <= MAX_LINEAR_VALUE);
             }
             let average = window.average_maxrgb;
-            limit("average_maxrgb", average, average <= MAX_LINEAR_VALUE);
+            limit(at, "average_maxrgb", average, average <= MAX_LINEAR_VALUE);
             let distribution = &window.distribution_maxrgb;
             limit(
+                at,
                 "distribution_maxrgb.count",
                 distribution.count.into(),
                 !counts_apply
@@ -597,6 +629,13 @@ impl Hdr10PlusMetadata {
             );
             let used = usize::from(distribution.count);
             if rules.only_recommended_percentages {
+                // Neither implementation takes another number of them.
+                limit(
+                    at,
+                    "distribution_maxrgb.count",
+                    distribution.count.into(),
+                    used == RECOMMENDED_PERCENTAGES.len() || used == TEN_PERCENTAGES.len(),
+                );
                 let recommended: &[u8] = if used == TEN_PERCENTAGES.len() {
                     &TEN_PERCENTAGES
                 } else {
@@ -606,6 +645,7 @@ impl Hdr10PlusMetadata {
                     distribution.percentages.iter().take(used).zip(recommended)
                 {
                     limit(
+                        at,
                         "distribution_maxrgb.percentages",
                         percentage.into(),
                         percentage == expected,
@@ -615,6 +655,7 @@ impl Hdr10PlusMetadata {
             let mut previous = None;
             for &percentage in distribution.percentages.iter().take(used) {
                 limit(
+                    at,
                     "distribution_maxrgb.percentages",
                     percentage.into(),
                     percentage <= MAX_PERCENTAGE && previous.is_none_or(|p| p < percentage),
@@ -623,6 +664,7 @@ impl Hdr10PlusMetadata {
             }
             for &value in distribution.percentiles.iter().take(used) {
                 limit(
+                    at,
                     "distribution_maxrgb.percentiles",
                     value,
                     value <= MAX_LINEAR_VALUE,
@@ -630,6 +672,7 @@ impl Hdr10PlusMetadata {
             }
             let bright = window.fraction_bright_pixels;
             limit(
+                at,
                 "fraction_bright_pixels",
                 bright.into(),
                 bright <= MAX_BRIGHT_FRACTION
@@ -638,6 +681,7 @@ impl Hdr10PlusMetadata {
             if let Some(ref tone_mapping) = window.tone_mapping {
                 let count = tone_mapping.bezier_curve_anchors.count;
                 limit(
+                    at,
                     "bezier_curve_anchors.count",
                     count.into(),
                     !counts_apply || count <= ANCHORS_IN_VERSION_1,
@@ -646,6 +690,7 @@ impl Hdr10PlusMetadata {
             }
         }
         limit(
+            at,
             "targeted_system_display_maximum_luminance",
             luminance,
             !rules.zero_luminance_exactly_without_tone_mapping || (luminance != 0) == tone_mapped,
@@ -663,13 +708,19 @@ impl Hdr10PlusMetadata {
                     "mastering_display_actual_peak_luminance",
                     self.mastering_display_actual_peak_luminance.is_some(),
                 ),
-                (
-                    "color_saturation_weight",
-                    windows.clone().any(|w| w.color_saturation_weight.is_some()),
-                ),
             ] {
                 if present {
-                    report(DynamicHdrWarning::NotAllowedInVersion { field });
+                    report(DynamicHdrWarning::NotAllowedInVersion { field }, None);
+                }
+            }
+            for (index, window) in (0u8..).zip(windows) {
+                if window.color_saturation_weight.is_some() {
+                    let field = "color_saturation_weight";
+                    report(
+                        DynamicHdrWarning::NotAllowedInVersion { field },
+                        Some(index),
+                    );
+                    break;
                 }
             }
         }
@@ -745,7 +796,9 @@ impl Hdr10PlusMetadata {
         // The 5-bit fields reach 31; reading fewer entries than declared would misalign
         // everything after the table.
         if usize::from(num_rows) > entries.len() || usize::from(num_cols) > entries.len() {
-            return Err(DecodeError::MalformedPayload);
+            return Err(DecodeError::MalformedPayload {
+                fault: PayloadFault::TableTooLarge,
+            });
         }
         for row in entries.iter_mut().take(usize::from(num_rows)) {
             for entry in row.iter_mut().take(usize::from(num_cols)) {
@@ -771,8 +824,9 @@ impl Hdr10PlusMetadata {
     ///
     /// Returns [`EncodeError::FieldOutOfRange`] or [`EncodeError::DataBeyondCount`] for a
     /// value that cannot be written, among them window geometry or a saturation weight
-    /// where the layout has no place for it and, unless the options allow it, whatever
-    /// `decode` would warn about as outside the standard; and
+    /// where the layout has no place for it;
+    /// [`EncodeError::OutsideStandard`], unless the options allow it, for one that the
+    /// standard or a rule of the options does not allow, which `decode` warns about; and
     /// [`EncodeError::BufferTooSmall`] when `out` cannot hold the metadata. Nothing is
     /// written then.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
@@ -866,19 +920,21 @@ impl Hdr10PlusMetadata {
 
         // Last, so that what cannot be written at all is reported first.
         if options.limits == ValueLimits::Standard {
-            let mut reject = |warning: DynamicHdrWarning| w.reject(warning.field());
+            let mut reject = |warning: DynamicHdrWarning, window| {
+                w.refuse_outside(warning.field(), warning.value(), window);
+            };
             Self::check_header(
                 self.itu_t_t35_country_code,
                 self.terminal_provider_code,
                 self.terminal_provider_oriented_code,
                 self.application_identifier,
                 self.application_version,
-                &mut reject,
+                &mut |warning| reject(warning, None),
             );
             self.check_limits(options.rules, &mut reject);
         }
 
-        match w.error {
+        match w.refusal() {
             Some(error) => Err(error),
             None => Ok(w.finish()),
         }
