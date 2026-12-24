@@ -218,10 +218,11 @@ fn reserved_pb5_bits_warning() {
         .value
         .next()
         .unwrap();
-    packet[8] |= 0x04; // set reserved bit 2 of PB5
+    packet[8] = (packet[8] & !0x03) | 0x04 | 0x02; // reserved bit 2, over an LFE level
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let decoded = AudioInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.value.lfe_playback_level, LfePlaybackLevel::Plus10Db);
     assert!(
         decoded
             .iter_warnings()
