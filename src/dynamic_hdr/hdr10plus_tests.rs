@@ -663,3 +663,52 @@ fn an_unknown_header_or_version_is_not_written_by_default() {
         assert!(encode(&meta, ANY_VALUE).is_ok());
     }
 }
+
+/// Whether decoding `meta`'s bytes gives this warning among others.
+fn hears(meta: &Hdr10PlusMetadata, expected: DynamicHdrWarning) -> bool {
+    let (bytes, len) = meta.encode_buffer(ANY_VALUE).unwrap();
+    let mut heard = false;
+    Hdr10PlusMetadata::decode(&bytes[..len], &mut |w| heard |= w == expected).unwrap();
+    heard
+}
+
+/// The checks reach past the first entry and the first window.
+#[test]
+fn later_entries_and_windows_are_checked() {
+    let refused_as = |meta: &Hdr10PlusMetadata, field| {
+        assert_eq!(encode(meta, Hdr10PlusOptions::default()), refused(field));
+    };
+    let mut meta = Hdr10PlusMetadata::default();
+    let distribution = &mut meta.windows.windows[0].distribution_maxrgb;
+    distribution.percentages[8] = 101;
+    refused_as(&meta, "distribution_maxrgb.percentages");
+
+    let mut meta = Hdr10PlusMetadata::default();
+    meta.windows.windows[0].distribution_maxrgb.percentiles[8] = 100_001;
+    refused_as(&meta, "distribution_maxrgb.percentiles");
+
+    let mut meta = two_windows();
+    meta.application_version = 1;
+    meta.windows.windows[1].color_saturation_weight = Some(8);
+    // The second window draws its own warning too.
+    let field = "color_saturation_weight";
+    assert!(hears(
+        &meta,
+        DynamicHdrWarning::NotAllowedInVersion { field }
+    ));
+
+    // Both semi-major axes 0: each is warned.
+    let mut meta = two_windows();
+    let geometry = meta.windows.windows[1].geometry.as_mut().unwrap();
+    geometry.semimajor_axis_internal_ellipse = 0;
+    geometry.semimajor_axis_external_ellipse = 0;
+    for field in [
+        "semimajor_axis_internal_ellipse",
+        "semimajor_axis_external_ellipse",
+    ] {
+        assert!(hears(
+            &meta,
+            DynamicHdrWarning::ValueOutOfRange { field, value: 0 }
+        ));
+    }
+}

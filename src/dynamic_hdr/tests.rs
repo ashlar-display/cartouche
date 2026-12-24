@@ -1175,7 +1175,7 @@ fn slhdr_values_outside_the_standard_are_warned_and_refused() {
     /// The colour correction or luminance mapping table of a mode-1 message.
     fn table(m: &mut SlHdrMetadata, colour: bool) -> &mut SlHdrTable127 {
         let point = SlHdrTable127 {
-            count: 1,
+            count: 2,
             x: Some([0; 127]),
             y: [0; 127],
         };
@@ -1228,16 +1228,16 @@ fn slhdr_values_outside_the_standard_are_warned_and_refused() {
             body(m).k_coefficient_values[2] = v as u8
         }),
         ("luminance_mapping.x", 8192, 8193, |m, v| {
-            table(m, false).x.as_mut().unwrap()[0] = v as u16
+            table(m, false).x.as_mut().unwrap()[1] = v as u16
         }),
         ("luminance_mapping.y", 8191, 8192, |m, v| {
-            table(m, false).y[0] = v as u16
+            table(m, false).y[1] = v as u16
         }),
         ("colour_correction.x", 2048, 2049, |m, v| {
-            table(m, true).x.as_mut().unwrap()[0] = v as u16
+            table(m, true).x.as_mut().unwrap()[1] = v as u16
         }),
         ("colour_correction.y", 2047, 2048, |m, v| {
-            table(m, true).y[0] = v as u16
+            table(m, true).y[1] = v as u16
         }),
     ];
     let any = SlHdrOptions {

@@ -164,7 +164,8 @@ impl Default for Hdr10PlusMetadata {
                 };
                 let distribution = &mut windows.windows[0].distribution_maxrgb;
                 distribution.count = PERCENTILES_IN_VERSION_1;
-                distribution.percentages[..9].copy_from_slice(&RECOMMENDED_PERCENTAGES);
+                distribution.percentages[..RECOMMENDED_PERCENTAGES.len()]
+                    .copy_from_slice(&RECOMMENDED_PERCENTAGES);
                 windows
             },
             mastering_display_actual_peak_luminance: None,

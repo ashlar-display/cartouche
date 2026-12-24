@@ -1,4 +1,5 @@
 //! A caller outside the crate can name and build every HDR10+ type.
+use cartouche::dynamic_hdr::ValueLimits;
 use cartouche::dynamic_hdr::{
     ActualPeakLuminance, BezierAnchors, Hdr10PlusMetadata, Hdr10PlusOptions, Hdr10PlusWindow,
     KneePoint, MAX_METADATA_LEN, SaturationWeightLayout, ToneMapping, WindowGeometry,
@@ -104,4 +105,3 @@ fn an_hdr10plus_vsif_can_be_built() {
     let decoded = cartouche::hdr10plus_vsif::Hdr10PlusVsif::decode(&packet).unwrap();
     assert_eq!(decoded.value, frame);
 }
-use cartouche::dynamic_hdr::ValueLimits;
