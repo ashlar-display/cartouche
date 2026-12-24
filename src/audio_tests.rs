@@ -311,3 +311,19 @@ fn a_byte_nobody_reads_is_warned_of() {
     assert!(warned(30));
     assert!(!warned(9 - 1));
 }
+
+/// Every bit above SF is warned of.
+#[test]
+fn each_reserved_bit_of_pb2_is_warned_of() {
+    for bit in [5u8, 6, 7] {
+        let mut packet = [0u8; 31];
+        packet[5] = 1 << bit;
+        let decoded = AudioInfoFrame::decode(&packet).unwrap();
+        assert!(
+            decoded
+                .iter_warnings()
+                .any(|w| *w == AudioWarning::ReservedFieldNonZero { byte: 5, bit }),
+            "bit {bit}"
+        );
+    }
+}

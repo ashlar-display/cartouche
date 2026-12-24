@@ -228,9 +228,9 @@ impl AudioInfoFrame {
             n => ChannelCount::Count(n + 1), // wire CC = channels - 1
         };
 
-        // PB2 (byte 5): bits[6:5] reserved, bits[4:2] = SF, bits[1:0] = SS
+        // PB2 (byte 5): bits[7:5] reserved, bits[4:2] = SF, bits[1:0] = SS
         let pb2 = packet[5];
-        for bit in [6u8, 7] {
+        for bit in [5u8, 6, 7] {
             if pb2 & (1 << bit) != 0 {
                 decoded.push_warning(AudioWarning::ReservedFieldNonZero { byte: 5, bit });
             }
