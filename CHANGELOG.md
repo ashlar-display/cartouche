@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DynamicHdrInfoFrame::decode_sequence` dropped a chunk that did not fit its 2200-byte
+  buffer and went on appending later ones. It now returns the new
+  `DecodeError::PayloadTooLong`.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it
   announces disagreed (the knee point, either actual peak luminance table, the colour
   saturation weight). Those states can no longer be expressed.

@@ -60,4 +60,7 @@ pub enum DecodeError {
     /// fires when all packets are individually well-formed but the concatenated
     /// payload bytes run out before all mandatory fields have been read.
     MalformedPayload,
+    /// The chunks of a Dynamic HDR sequence add up to more than the 2200 bytes a
+    /// sequence decodes into.
+    PayloadTooLong,
 }

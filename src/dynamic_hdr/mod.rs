@@ -280,7 +280,8 @@ impl DynamicHdrInfoFrame {
     /// # Errors
     ///
     /// Returns [`DecodeError::Truncated`] if any packet in `packets` has
-    /// `packet[2] > 27`.
+    /// `packet[2] > 27`, and [`DecodeError::PayloadTooLong`] if the chunks add up to more
+    /// than 2200 bytes.
     ///
     /// # Warnings
     ///
@@ -343,13 +344,12 @@ impl DynamicHdrInfoFrame {
             // Chunk accumulation.
             let chunk = &frag.value.chunk[..frag.value.chunk_len as usize];
             let new_len = payload_len.saturating_add(chunk.len());
-            if new_len <= MAX_DYNAMIC_HDR_PAYLOAD {
-                payload_buf[payload_len..new_len].copy_from_slice(chunk);
-                payload_len = new_len;
+            // Dropping the chunk would leave a gap that later chunks close over.
+            if new_len > MAX_DYNAMIC_HDR_PAYLOAD {
+                return Err(DecodeError::PayloadTooLong);
             }
-            // If the payload overflows MAX_DYNAMIC_HDR_PAYLOAD the buffer is
-            // silently capped; a MalformedPayload error from the format parser
-            // will surface the truncation.
+            payload_buf[payload_len..new_len].copy_from_slice(chunk);
+            payload_len = new_len;
         }
 
         let payload = &payload_buf[..payload_len];
