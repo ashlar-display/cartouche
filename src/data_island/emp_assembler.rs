@@ -73,6 +73,10 @@ enum State {
 /// sets need one assembler each, fed by a caller that has sorted the packets. Call
 /// [`finish`](Self::finish) when there are no more packets.
 ///
+/// A packet names no set, only its place in one. When one set's last packets and the next
+/// one's first are lost together, the two are reported as one out of order, or, if the
+/// index happens to follow on, are joined into one set with no sign.
+///
 /// ```rust
 /// use cartouche::data_island::{EmpAssembler, EmpAssemblerOptions, EmpSet, EmpSetHeader};
 /// use cartouche::encode::IntoPackets;

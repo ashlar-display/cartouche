@@ -120,7 +120,11 @@ After an error the set's other packets are passed over, as long as their sequenc
 advances. One that does not is taken to be of another set whose first packet was lost, so a
 late or repeated packet gives a second error. A first packet while
 a set is open drops that set: the next set returned warns of it, or `finish` gives an error. Reserved bits of PB0 and PB1 and
-non-zero bytes after the data are warned. No organization ID or data set tag makes a set
+non-zero bytes after the data are warned.
+
+A packet names no set, only its place in one. When one set's last packets and the next one's
+first are lost together, the two are reported as one set out of order, or, if the index
+happens to follow on, joined into one with no sign. No organization ID or data set tag makes a set
 an error.
 
 ### Video timing set (organization ID 1, data set tag 1)
