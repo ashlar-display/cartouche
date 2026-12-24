@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `InfoFrame::Unknown` and `InfoFramePacket::Unknown` hold the whole 31-byte `packet` in
+  place of `type_code`, `version` and `payload`, which dropped the length and checksum
+  bytes. Encoding sends it unchanged and no longer computes a length or checksum.
 - `Hdr10PlusWindow`'s `tone_mapping_flag`, `knee_point` and `bezier_curve_anchors` are
   replaced by one field, `tone_mapping: Option<ToneMapping>`.
 - `Hdr10PlusMetadata`'s `targeted_system_display_actual_peak_luminance_flag`,

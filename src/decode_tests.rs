@@ -153,10 +153,7 @@ fn decode_vsif_unknown_oui_is_unknown() {
     let result = decode(&packet).unwrap();
     assert!(matches!(
         result.value,
-        InfoFramePacket::Unknown {
-            type_code: 0x81,
-            ..
-        }
+        InfoFramePacket::Unknown { packet: kept } if kept == packet
     ));
 }
 
@@ -199,10 +196,7 @@ fn decode_unknown_type_code() {
     let result = decode(&packet).unwrap();
     assert!(matches!(
         result.value,
-        InfoFramePacket::Unknown {
-            type_code: 0x55,
-            ..
-        }
+        InfoFramePacket::Unknown { packet: kept } if kept == packet
     ));
 }
 
@@ -229,15 +223,15 @@ fn decode_unknown_payload_round_trips() {
     let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
     packet[3] = packet[3].wrapping_sub(sum);
     let result = decode(&packet).unwrap();
-    if let InfoFramePacket::Unknown {
-        type_code,
-        version,
-        payload,
-    } = result.value
-    {
-        assert_eq!(type_code, 0xAB);
-        assert_eq!(version, 0x03);
-        assert_eq!(&payload[..], &packet[4..31]);
+    if let InfoFramePacket::Unknown { packet: kept } = result.value {
+        assert_eq!(kept, packet);
+        // Sending it again gives the same bytes, length and checksum included.
+        let sent = crate::frame::InfoFrame::Unknown { packet: kept }
+            .into_packets()
+            .unwrap()
+            .value
+            .next();
+        assert_eq!(sent, Some(packet));
     } else {
         panic!("expected Unknown variant");
     }
@@ -407,11 +401,7 @@ mod serde_tests {
         use crate::dynamic_hdr::DynamicHdrFragment;
         use crate::frame::InfoFramePacket;
 
-        let p = InfoFramePacket::Unknown {
-            type_code: 0xAB,
-            version: 0x01,
-            payload: [0xCC; 27],
-        };
+        let p = InfoFramePacket::Unknown { packet: [0xCC; 31] };
         let json = serde_json::to_string(&p).unwrap();
         let back: InfoFramePacket = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);

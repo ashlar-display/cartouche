@@ -98,7 +98,7 @@ match decode(&packet)?.value {
     InfoFramePacket::HdrStatic(f)    => { /* f: HdrStaticInfoFrame */ }
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
     InfoFramePacket::DynamicHdrFragment(frag) => { /* accumulate sequence */ }
-    InfoFramePacket::Unknown { type_code, .. } => { /* unrecognised type */ }
+    InfoFramePacket::Unknown { packet }  => { /* unrecognised: packet[0] is its type */ }
     _ => { /* InfoFramePacket is #[non_exhaustive]: types added in later releases */ }
 }
 # assert!(matches!(decode(&packet)?.value, InfoFramePacket::Avi(_)));

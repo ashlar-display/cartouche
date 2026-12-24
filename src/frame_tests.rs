@@ -143,33 +143,10 @@ fn info_frame_dynamic_hdr_round_trip() {
 }
 
 #[test]
-fn unknown_variant_produces_one_packet() {
-    let mut payload = [0u8; 27];
-    payload[0] = 0xDE;
-    payload[1] = 0xAD;
-    let frame = InfoFrame::Unknown {
-        type_code: 0xFE,
-        version: 0x02,
-        payload,
-    };
-    let mut iter = frame.into_packets().unwrap().value;
-    let packet = iter.next().expect("expected one packet");
-    assert_eq!(packet[0], 0xFE); // type code
-    assert_eq!(packet[1], 0x02); // version
-    assert_eq!(packet[2], 27); // length
-    assert_eq!(packet[4], 0xDE); // first payload byte
-    assert_eq!(packet[5], 0xAD); // second payload byte
+fn unknown_variant_sends_its_packet_as_it_is() {
+    // A length and a checksum no InfoFrame would have: nothing is recomputed.
+    let packet: [u8; 31] = core::array::from_fn(|i| 0xF0 - i as u8);
+    let mut iter = InfoFrame::Unknown { packet }.into_packets().unwrap().value;
+    assert_eq!(iter.next(), Some(packet));
     assert!(iter.next().is_none());
-}
-
-#[test]
-fn unknown_variant_checksum_is_valid() {
-    let frame = InfoFrame::Unknown {
-        type_code: 0xCC,
-        version: 0x01,
-        payload: [0u8; 27],
-    };
-    let packet = frame.into_packets().unwrap().value.next().unwrap();
-    let sum: u8 = packet.iter().fold(0u8, |a, &b| a.wrapping_add(b));
-    assert_eq!(sum, 0, "checksum must make all-bytes sum equal 0");
 }

@@ -192,15 +192,15 @@ pub enum InfoFrame {
     HdrStatic(HdrStaticInfoFrame),
     HdmiForumVsi(HdmiForumVsi),
     DynamicHdr(DynamicHdrInfoFrame),
-    Unknown { type_code: u8, version: u8, payload: [u8; 27] },
+    Unknown { packet: [u8; 31] },
 }
 ```
 
 `InfoFrame` implements `IntoPackets`. Dispatching over the enum gives a uniform encoding
 path regardless of frame type.
 
-`Unknown` carries the raw bytes of the payload unmodified. Nothing is discarded. The
-`payload` field is 27 bytes (maximum traditional InfoFrame payload).
+`Unknown` carries the whole 31-byte packet and sends it unmodified. Nothing is discarded or
+recomputed.
 
 ---
 
@@ -217,7 +217,7 @@ pub enum InfoFramePacket {
     HdrStatic(HdrStaticInfoFrame),
     HdmiForumVsi(HdmiForumVsi),
     DynamicHdrFragment(DynamicHdrFragment),
-    Unknown { type_code: u8, version: u8, payload: [u8; 27] },
+    Unknown { packet: [u8; 31] },
 }
 ```
 

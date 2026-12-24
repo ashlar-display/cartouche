@@ -41,8 +41,7 @@ pub(crate) mod type_code {
 /// # Unknown type codes
 ///
 /// Packets whose type code does not match any known InfoFrame type decode to
-/// [`InfoFramePacket::Unknown`], with the type code, version, and raw payload
-/// bytes preserved.
+/// [`InfoFramePacket::Unknown`], which holds the whole packet.
 ///
 /// # VSIF dispatch
 ///
@@ -61,9 +60,6 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
     }
 
     let type_code = packet[0];
-    let version = packet[1];
-    let mut payload = [0u8; 27];
-    payload.copy_from_slice(&packet[4..31]);
 
     match type_code {
         type_code::AVI => {
@@ -79,20 +75,12 @@ pub fn decode(packet: &[u8; 31]) -> Result<Decoded<InfoFramePacket, Warning>, De
                 Ok(HdmiForumVsi::decode(packet)?
                     .wrap(InfoFramePacket::HdmiForumVsi, Warning::HdmiForumVsi))
             } else {
-                Ok(Decoded::new(InfoFramePacket::Unknown {
-                    type_code,
-                    version,
-                    payload,
-                }))
+                Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet }))
             }
         }
         type_code::DYNAMIC_HDR => Ok(DynamicHdrFragment::decode(packet)?
             .wrap(InfoFramePacket::DynamicHdrFragment, Warning::DynamicHdr)),
-        _ => Ok(Decoded::new(InfoFramePacket::Unknown {
-            type_code,
-            version,
-            payload,
-        })),
+        _ => Ok(Decoded::new(InfoFramePacket::Unknown { packet: *packet })),
     }
 }
 

@@ -19,9 +19,8 @@ use crate::warn::Warning;
 /// payload may span multiple packets. For all other types a single 31-byte
 /// packet is produced.
 ///
-/// The `Unknown` variant preserves every byte of the payload unmodified,
-/// allowing round-trip handling of type codes not recognised by this version
-/// of `cartouche`.
+/// The `Unknown` variant holds a whole packet and sends it unmodified, allowing round-trip
+/// handling of packets not recognised by this version of `cartouche`.
 ///
 /// # Stack size
 ///
@@ -44,18 +43,12 @@ pub enum InfoFrame {
     HdmiForumVsi(HdmiForumVsi),
     /// A Dynamic HDR InfoFrame (multi-packet).
     DynamicHdr(DynamicHdrInfoFrame),
-    /// A packet with an unrecognised type code.
+    /// A packet that is not recognised.
     ///
-    /// The `payload` field carries all 27 potential payload bytes verbatim.
-    /// The checksum is recomputed on encode; the stored bytes are not assumed
-    /// to be valid.
+    /// It is sent as it is: nothing is recomputed, so a checksum in it is the caller's.
     Unknown {
-        /// The type code byte from the packet header.
-        type_code: u8,
-        /// The version byte from the packet header.
-        version: u8,
-        /// The raw payload bytes (up to 27).
-        payload: [u8; 27],
+        /// The whole packet; byte 0 is the type code.
+        packet: [u8; 31],
     },
 }
 
@@ -85,16 +78,11 @@ pub enum InfoFramePacket {
     HdmiForumVsi(HdmiForumVsi),
     /// One packet from a Dynamic HDR sequence.
     DynamicHdrFragment(DynamicHdrFragment),
-    /// A packet with an unrecognised type code.
-    ///
-    /// The `payload` field carries all 27 potential payload bytes verbatim.
+    /// A packet that is not recognised: an unknown type code, or a Vendor-Specific
+    /// InfoFrame with an unknown OUI.
     Unknown {
-        /// The type code byte from the packet header.
-        type_code: u8,
-        /// The version byte from the packet header.
-        version: u8,
-        /// The raw payload bytes (up to 27).
-        payload: [u8; 27],
+        /// The whole packet; byte 0 is the type code.
+        packet: [u8; 31],
     },
 }
 
@@ -151,25 +139,9 @@ impl IntoPackets for InfoFrame {
                 |iter| InfoFrameIter(InfoFrameIterInner::Dynamic(iter)),
                 Warning::DynamicHdr,
             ),
-            InfoFrame::Unknown {
-                type_code,
-                version,
-                payload,
-            } => {
-                let mut hp = [0u8; 30];
-                hp[0] = type_code;
-                hp[1] = version;
-                hp[2] = 27;
-                hp[3..30].copy_from_slice(&payload);
-                let checksum = crate::checksum::compute_checksum(&hp);
-                let mut packet = [0u8; 31];
-                packet[..3].copy_from_slice(&hp[..3]);
-                packet[3] = checksum;
-                packet[4..].copy_from_slice(&hp[3..]);
-                Decoded::new(InfoFrameIter(InfoFrameIterInner::Single(Some(
-                    SinglePacketIter::new(packet),
-                ))))
-            }
+            InfoFrame::Unknown { packet } => Decoded::new(InfoFrameIter(
+                InfoFrameIterInner::Single(Some(SinglePacketIter::new(packet))),
+            )),
         })
     }
 }
