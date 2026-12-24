@@ -111,7 +111,8 @@ pub struct Hdr10PlusRules {
     /// Stricter: only version 1 (`hdr10plus_tool`).
     pub only_version_1: bool,
     /// Stricter: the percentages must be the standard's recommended nine, or with ten
-    /// percentiles the same with 98 before 99 (`hdr10plus_tool`, `GStreamer`).
+    /// percentiles the same with 98 before 99 (`hdr10plus_tool`, `GStreamer`), and no
+    /// other number of them is taken.
     pub only_recommended_percentages: bool,
     /// Stricter: version 1's counts of percentiles and anchors in every version
     /// (`GStreamer`).
@@ -628,6 +629,13 @@ impl Hdr10PlusMetadata {
             );
             let used = usize::from(distribution.count);
             if rules.only_recommended_percentages {
+                // Neither implementation takes another number of them.
+                limit(
+                    at,
+                    "distribution_maxrgb.count",
+                    distribution.count.into(),
+                    used == RECOMMENDED_PERCENTAGES.len() || used == TEN_PERCENTAGES.len(),
+                );
                 let recommended: &[u8] = if used == TEN_PERCENTAGES.len() {
                     &TEN_PERCENTAGES
                 } else {

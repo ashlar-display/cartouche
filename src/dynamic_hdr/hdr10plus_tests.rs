@@ -918,3 +918,22 @@ fn an_undefined_version_is_refused_with_its_value() {
     };
     assert_eq!(meta.encode(&mut [0; MAX_METADATA_LEN]), Err(expected));
 }
+
+/// The rule takes no short list, though its percentages are the recommended ones.
+#[test]
+fn the_recommended_percentages_rule_takes_no_short_list() {
+    let mut meta = Hdr10PlusMetadata::default();
+    let distribution = &mut meta.windows.windows[0].distribution_maxrgb;
+    distribution.count = 3;
+    distribution.percentages[..3].copy_from_slice(&[1, 5, 10]);
+    distribution.percentages[3..].fill(0);
+    let mut options = Hdr10PlusOptions::default();
+    options.rules.only_recommended_percentages = true;
+    let expected = EncodeError::OutsideStandard {
+        field: "distribution_maxrgb.count",
+        value: Some(3),
+        window: Some(0),
+    };
+    let mut out = [0; MAX_METADATA_LEN];
+    assert_eq!(meta.encode_with(options, &mut out), Err(expected));
+}
