@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `StaticMetadataType1::rgb_primaries`: the HDR static primaries by colour, told from their
+  coordinates.
 - `Hdr10PlusMetadata::encode` and `SlHdrMetadata::encode` write metadata into a caller's
   buffer.
 - The SL-HDR gamut mapping block: `SlHdrBody::gamut_mapping`, which 0.4.0 neither read nor

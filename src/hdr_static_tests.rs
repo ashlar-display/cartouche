@@ -397,3 +397,42 @@ fn an_unknown_descriptor_refuses_what_it_would_not_send() {
     assert_eq!(refused(6, 1), None);
     assert_eq!(refused(27, 1), None);
 }
+
+/// BT.2020's points in each order they can arrive in.
+#[test]
+fn the_primaries_are_told_from_their_coordinates() {
+    let (red, green, blue) = ([35400, 14600], [8500, 39850], [6550, 2300]);
+    for display_primaries in [
+        [red, green, blue],
+        [red, blue, green],
+        [green, red, blue],
+        [green, blue, red],
+        [blue, red, green],
+        [blue, green, red],
+    ] {
+        let md = with_primaries(display_primaries);
+        assert_eq!(md.rgb_primaries(), Some(RgbPrimaries { red, green, blue }));
+    }
+}
+
+#[test]
+fn primaries_that_do_not_tell_are_not_guessed() {
+    for points in [
+        [[0, 0]; 3],
+        [[9, 1], [9, 5], [1, 1]], // two share the largest x
+        [[9, 5], [1, 9], [1, 9]], // two share the largest y
+        [[9, 9], [1, 1], [2, 2]], // one has both
+    ] {
+        assert_eq!(with_primaries(points).rgb_primaries(), None, "{points:?}");
+    }
+}
+
+fn with_primaries(display_primaries: [[u16; 2]; 3]) -> StaticMetadataType1 {
+    let StaticMetadata::Type1(md) = type1_frame().metadata else {
+        panic!("not type 1");
+    };
+    StaticMetadataType1 {
+        display_primaries,
+        ..md
+    }
+}

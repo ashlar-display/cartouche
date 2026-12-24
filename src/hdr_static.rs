@@ -33,7 +33,7 @@ pub enum Eotf {
 /// senders disagree on it: Linux compositors (gamescope, `KWin`, Mutter) write red, green,
 /// blue, and `Amlogic`'s driver green, blue, red
 /// (`stack/reviews/infoframe-layout-refsurvey-2026-12`). Which colour a point is shows in
-/// its coordinates.
+/// its coordinates: [`rgb_primaries`](Self::rgb_primaries).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticMetadataType1 {
@@ -49,6 +49,41 @@ pub struct StaticMetadataType1 {
     pub max_cll: u16,
     /// Maximum Frame-Average Light Level (MaxFALL) in cd/m².
     pub max_fall: u16,
+}
+
+/// The three primaries by colour, (x, y) × 50 000 each.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgbPrimaries {
+    /// The red primary.
+    pub red: [u16; 2],
+    /// The green primary.
+    pub green: [u16; 2],
+    /// The blue primary.
+    pub blue: [u16; 2],
+}
+
+impl StaticMetadataType1 {
+    /// Which of [`display_primaries`](Self::display_primaries) is which colour, told from
+    /// their coordinates and not from their order: red has the largest x, green the largest
+    /// y and blue is the third, as `Amlogic`'s driver reads them.
+    ///
+    /// `None` when the coordinates do not say: two points share the largest x or the
+    /// largest y, or one point has both, as with metadata left at zero.
+    #[must_use]
+    pub fn rgb_primaries(&self) -> Option<RgbPrimaries> {
+        let points = self.display_primaries;
+        // The one point whose coordinate `axis` is above both others.
+        let largest = |axis: usize| {
+            (0..3).find(|&i| (0..3).all(|j| i == j || points[i][axis] > points[j][axis]))
+        };
+        let (red, green) = (largest(0)?, largest(1)?);
+        (red != green).then(|| RgbPrimaries {
+            red: points[red],
+            green: points[green],
+            blue: points[3 - red - green],
+        })
+    }
 }
 
 /// Static metadata payload, selected by the descriptor ID field (PB2 bits 2–0).
