@@ -11,8 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The AVI, Audio, HDR Static and HDMI Forum VSI encoders refuse a value its field cannot
   hold (`EncodeError::FieldOutOfRange`). 0.4.0 cut or clamped it and reported success: AVI
-  `vic` (over 127, which warned and sent another code), `active_format_aspect_ratio` and
-  `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
+  `active_format_aspect_ratio` and `pixel_repetition`; Audio `channel_count` outside 2 to 8 and `coding_ext`; HDR Static
   `descriptor_id`; HDMI Forum VSI `m_vrr`.
 - `EncodeError::OutsideStandard`, for HDR10+ and SL-HDR metadata that could be written and
   that the standard or a rule does not allow, with the value and the HDR10+ window.
@@ -24,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SlHdrBody` has `repetition_period`, which a message with message idc 1 carries in 17 bits
   where another has its persistence flag. Such a message was read and written with the
   flag, so everything after it was 16 bits out.
+- An AVI `vic` over 127 is sent whole, in a version-3 InfoFrame, and read back from one.
+  0.4.0 cut it to 7 bits, sending or reading another mode.
 - `SlHdrBody` has `extension_not_retained`. Without `alloc`, 0.4.0 wrote a decoded message
   back without its extension and reported success; `encode` now refuses it until the field
   is cleared.

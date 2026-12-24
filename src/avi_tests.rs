@@ -315,8 +315,7 @@ fn unknown_picture_aspect_ratio_warns() {
 fn over_wide_values_are_refused() {
     type Change = fn(&mut AviInfoFrame, u8);
     // (field, the widest value, its setter)
-    let cases: [(&str, u8, Change); 3] = [
-        ("vic", 127, |f, v| f.vic = v),
+    let cases: [(&str, u8, Change); 2] = [
         ("active_format_aspect_ratio", 15, |f, v| {
             f.active_format_aspect_ratio = v
         }),
@@ -415,4 +414,35 @@ fn a_byte_nobody_reads_is_warned_of() {
     assert!(warned(17));
     assert!(warned(30));
     assert!(!warned(17 - 1));
+}
+
+/// A VIC over 127 takes all of PB4 and version 3, and reads back.
+#[test]
+fn a_vic_over_127_takes_version_3() {
+    for (vic, version) in [(127, 2), (128, 3), (193, 3), (255, 3)] {
+        let frame = AviInfoFrame {
+            vic,
+            ..full_frame()
+        };
+        let packet = frame.into_packets().unwrap().value.next().unwrap();
+        assert_eq!((packet[1], packet[7]), (version, vic));
+        let decoded = AviInfoFrame::decode(&packet).unwrap();
+        assert_eq!(decoded.value.vic, vic);
+        assert_eq!(decoded.iter_warnings().count(), 0);
+    }
+}
+
+/// Version 2 has 7 bits of VIC.
+#[test]
+fn the_eighth_bit_of_a_version_2_vic_is_reserved() {
+    let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
+    packet[3] = packet[3].wrapping_sub(0xC1_u8.wrapping_sub(packet[7]));
+    packet[7] = 0xC1;
+    let decoded = AviInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.value.vic, 65);
+    assert!(
+        decoded
+            .iter_warnings()
+            .eq([&AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 }])
+    );
 }

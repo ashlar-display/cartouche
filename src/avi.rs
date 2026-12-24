@@ -6,8 +6,16 @@ use crate::error::DecodeError;
 use crate::warn::AviWarning;
 
 // The widest value each field holds.
-/// VIC, 7 bits of PB4.
-const MAX_VIC: u8 = 0x7F;
+// A VIC over 127 takes all of PB4, in a version-3 InfoFrame (`CoreELEC/common_drivers`
+// 44c281f0, `hdmi_tx_infoframe.c:417`; NVIDIA `open-gpu-kernel-modules` a4b95f6a,
+// `nvt_edidext_861.c:2586`; HiSilicon `drv_hdmi_infoframe.c:90`). The Linux DRM core writes
+// 7 bits and stays at version 2; a caller gets that by masking `vic`.
+/// The widest VIC a version-2 InfoFrame holds.
+const MAX_VERSION_2_VIC: u8 = 0x7F;
+/// The version cartouche sends unless the VIC needs the next.
+const VERSION_2: u8 = 2;
+/// The first version in which PB4 is all VIC.
+const VERSION_3: u8 = 3;
 /// R3..R0 of PB2 and PR3..PR0 of PB5.
 const MAX_NIBBLE: u8 = 0x0F;
 
@@ -388,10 +396,14 @@ impl AviInfoFrame {
 
         // PB4 (byte 7): rsvd[7]|VIC[6:0]
         let pb4 = packet[7];
-        if pb4 & 0x80 != 0 {
-            decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
-        }
-        decoded.value.vic = pb4 & MAX_VIC;
+        decoded.value.vic = if packet[1] >= VERSION_3 {
+            pb4
+        } else {
+            if pb4 & !MAX_VERSION_2_VIC != 0 {
+                decoded.push_warning(AviWarning::ReservedFieldNonZero { byte: 7, bit: 7 });
+            }
+            pb4 & MAX_VERSION_2_VIC
+        };
 
         // PB5 (byte 8): YQ1[7]|YQ0[6]|CN1[5]|CN0[4]|PR3[3]|PR2[2]|PR1[1]|PR0[0]
         let pb5 = packet[8];
@@ -455,7 +467,6 @@ impl IntoPackets for AviInfoFrame {
     ) -> Result<crate::decoded::Decoded<SinglePacketIter, AviWarning>, crate::error::EncodeError>
     {
         for (value, max, field) in [
-            (self.vic, MAX_VIC, "vic"),
             (
                 self.active_format_aspect_ratio,
                 MAX_NIBBLE,
@@ -469,7 +480,11 @@ impl IntoPackets for AviInfoFrame {
         }
         let mut hp = [0u8; 30];
         hp[0] = 0x82; // type code (AVI)
-        hp[1] = 0x02; // version
+        hp[1] = if self.vic > MAX_VERSION_2_VIC {
+            VERSION_3
+        } else {
+            VERSION_2
+        };
         hp[2] = 13; // length: PB1–PB13
 
         // PB1: Y2[7]|Y1[6]|Y0[5]|A0[4]|B1[3]|B0[2]|S1[1]|S0[0]
