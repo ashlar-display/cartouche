@@ -45,4 +45,5 @@ fn a_gamut_mapping_block_can_be_built() {
     let _block = SlHdrGamutMapping::Parameters(params);
     let mut options = SlHdrOptions::default();
     options.mastering_gamut = Some(MasteringGamut::Wide);
+    assert_eq!(options.mastering_gamut, Some(MasteringGamut::Wide));
 }
