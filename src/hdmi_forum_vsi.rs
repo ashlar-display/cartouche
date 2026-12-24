@@ -1,3 +1,4 @@
+use crate::decode::type_code;
 use crate::decoded::Decoded;
 use crate::encode::{IntoPackets, SinglePacketIter};
 use crate::error::{DecodeError, EncodeError};
@@ -51,6 +52,8 @@ const MAX_BITS: u8 = 16;
 const STRUCTURE_SHIFT: u8 = 4;
 /// A 4-bit field: the 3D structure and the flags beside it.
 const NIBBLE: u8 = 0x0F;
+/// Where the OUI, PB1 to PB3, is in the packet.
+const OUI: core::ops::Range<usize> = 4..7;
 /// Where PB4, PB5, PB6 and PB7 are in the packet.
 const PB4: usize = 7;
 const PB5: usize = 8;
@@ -96,7 +99,7 @@ pub struct ThreeD {
     /// bit 3 to announce additional information, bit 2 disparity data and bit 1 metadata.
     pub flags: u8,
     /// PB7 on, as they are.
-    pub data: [u8; 21],
+    pub data: [u8; MAX_3D_DATA],
     /// How many bytes of `data` are sent.
     pub data_len: u8,
 }
@@ -231,10 +234,10 @@ impl IntoPackets for HdmiForumVsi {
         }
 
         let mut packet = [0u8; 31];
-        packet[0] = 0x81; // type code (VSIF)
+        packet[0] = type_code::VSIF;
         packet[1] = HEADER_VERSION;
         packet[2] = LENGTH + self.padding;
-        packet[4..7].copy_from_slice(&HDMI_FORUM_OUI);
+        packet[OUI].copy_from_slice(&HDMI_FORUM_OUI);
         packet[PB4] = DATA_VERSION;
         // The fields of PB5 do not overlap.
         packet[PB5] = code << DEEP_COLOR_SHIFT;
