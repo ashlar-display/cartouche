@@ -304,3 +304,123 @@ fn audio_clock_values_over_20_bits_are_refused() {
         );
     }
 }
+
+/// A packet with a header and nothing but `body` at the start of its body.
+fn plain(header: [u8; 3], body: &[u8]) -> [u8; 31] {
+    let mut packet = [0u8; 31];
+    packet[..3].copy_from_slice(&header);
+    packet[3..3 + body.len()].copy_from_slice(body);
+    packet
+}
+
+/// Sixteen different code bytes.
+const CODE: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+
+#[test]
+fn acp_is_its_type_and_28_bytes() {
+    let data: [u8; 28] = core::array::from_fn(|i| 0x40 + i as u8);
+    let packet = plain([0x04, 0x07, 0], &data);
+    let decoded = decode_packet(&packet).unwrap();
+    let expected = Acp { acp_type: 7, data };
+    assert_eq!(decoded.value, DataIslandPacket::Acp(expected));
+    assert!(decoded.iter_warnings().next().is_none());
+    assert_eq!(send(expected), packet);
+
+    let decoded = decode_packet(&plain([0x04, 0, 0x20], &[])).unwrap();
+    assert!(decoded.iter_warnings().all(|w| *w
+        == Warning::Acp(crate::warn::AcpWarning::ReservedBitsSet {
+            byte: 2,
+            bits: 0x20
+        })));
+    assert_eq!(decoded.iter_warnings().count(), 1);
+}
+
+#[test]
+fn isrc1_flags_follow_the_order_chosen() {
+    for (hb1, order, valid, continued) in [
+        (0x42, IsrcFlagOrder::ValidBit6, true, false),
+        (0x82, IsrcFlagOrder::ValidBit6, false, true),
+        (0x42, IsrcFlagOrder::ValidBit7, false, true),
+        (0x82, IsrcFlagOrder::ValidBit7, true, false),
+    ] {
+        let packet = plain([0x05, hb1, 0], &CODE);
+        let options = PacketOptions {
+            isrc_flag_order: order,
+        };
+        let decoded = decode_packet_with(&packet, options).unwrap();
+        let expected = Isrc1 {
+            status: 2,
+            valid,
+            continued,
+            code: CODE,
+            flag_order: order,
+        };
+        assert_eq!(decoded.value, DataIslandPacket::Isrc1(expected));
+        assert!(decoded.iter_warnings().next().is_none());
+        assert_eq!(send(expected), packet);
+    }
+    // Without options, valid is bit 6.
+    let decoded = decode_packet(&plain([0x05, 0x40, 0], &CODE)).unwrap();
+    assert!(matches!(
+        decoded.value,
+        DataIslandPacket::Isrc1(Isrc1 {
+            valid: true,
+            continued: false,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn isrc2_is_the_rest_of_the_code() {
+    let packet = plain([0x06, 0, 0], &CODE);
+    let decoded = decode_packet(&packet).unwrap();
+    let expected = Isrc2 { code: CODE };
+    assert_eq!(decoded.value, DataIslandPacket::Isrc2(expected));
+    assert!(decoded.iter_warnings().next().is_none());
+    assert_eq!(send(expected), packet);
+}
+
+#[test]
+fn isrc_reserved_bytes_are_warned() {
+    use crate::warn::IsrcWarning;
+
+    // (type, byte, bits): HB1's unused bits, HB2, and the body after the code.
+    for (type_code, byte, bits) in [
+        (0x05u8, 1usize, 0x38u8),
+        (0x05, 2, 0x01),
+        (0x05, 19, 0x01),
+        (0x05, 30, 0x80),
+        (0x06, 1, 0x01),
+        (0x06, 2, 0x02),
+        (0x06, 19, 0x03),
+        (0x06, 30, 0x04),
+    ] {
+        let mut packet = plain([type_code, 0, 0], &CODE);
+        packet[byte] = bits;
+        let decoded = decode_packet(&packet).unwrap();
+        let expected = Warning::Isrc(IsrcWarning::ReservedBitsSet {
+            byte: byte as u8,
+            bits,
+        });
+        assert_eq!(decoded.iter_warnings().count(), 1, "{type_code} {byte}");
+        assert!(decoded.iter_warnings().all(|w| *w == expected));
+    }
+}
+
+#[test]
+fn isrc1_status_over_3_bits_is_refused() {
+    let largest = Isrc1 {
+        status: 7,
+        ..Isrc1::default()
+    };
+    assert!(largest.into_packets().is_ok());
+    let value = Isrc1 {
+        status: 8,
+        ..largest
+    };
+    assert_eq!(
+        value.into_packets().map(|_| ()),
+        Err(EncodeError::FieldOutOfRange { field: "status" })
+    );
+}

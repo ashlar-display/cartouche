@@ -32,3 +32,23 @@ flags; a packet with both is warned, when read and when written, and not refused
 
 The subpacket is sent four times, as for the General Control Packet. The values to send are
 the caller's.
+
+## ACP (0x04)
+
+`acp_type` is HB1 and `data` is the 28 body bytes. What the type values mean and what each
+body holds are not known from public sources, so neither is interpreted.
+
+## ISRC1 (0x05) and ISRC2 (0x06)
+
+A UPC, EAN or ISRC code of up to 32 bytes: the first 16 in ISRC1, the rest in ISRC2, which
+follows when ISRC1's `continued` is set. Each is at the start of the body.
+
+| ISRC1 field | Where | Notes |
+|-------------|-------|-------|
+| `status`    | HB1 bits 0–2 | Its values are not known from two public sources. |
+| `valid`     | HB1 bit 6 | See below. |
+| `continued` | HB1 bit 7 | See below. |
+
+Two public implementations have the flags so; one register map has them the other way round.
+`decode_packet_with` takes `PacketOptions::isrc_flag_order`, and the value carries the order,
+so it is written as it was read.

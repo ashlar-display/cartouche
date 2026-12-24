@@ -60,7 +60,7 @@ pub use decode::decode;
 
 /// [`decode_packet`] and the data island packets that are not InfoFrames.
 pub mod data_island;
-pub use data_island::decode_packet;
+pub use data_island::{decode_packet, decode_packet_with};
 
 // Compiles and runs the README's examples as doctests.
 #[cfg(doctest)]

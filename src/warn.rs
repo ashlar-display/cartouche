@@ -271,6 +271,34 @@ pub enum AudioClockRegenerationWarning {
     },
 }
 
+/// Warnings produced while decoding an ACP packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AcpWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
+/// Warnings produced while decoding an ISRC1 or ISRC2 packet.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IsrcWarning {
+    /// Reserved bits were set.
+    ReservedBitsSet {
+        /// Zero-indexed byte position within the packet.
+        byte: u8,
+        /// The reserved bits that were set.
+        bits: u8,
+    },
+}
+
 /// A warning produced by the top-level [`decode`](crate::decode) function.
 ///
 /// When decoding a single packet without knowing its type in advance, the
@@ -299,4 +327,8 @@ pub enum Warning {
     GeneralControl(GeneralControlWarning),
     /// A warning from decoding an Audio Clock Regeneration packet.
     AudioClockRegeneration(AudioClockRegenerationWarning),
+    /// A warning from decoding an ACP packet.
+    Acp(AcpWarning),
+    /// A warning from decoding an ISRC1 or ISRC2 packet.
+    Isrc(IsrcWarning),
 }

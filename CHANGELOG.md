@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `decode_packet`, for data island packets of any type, and the General Control Packet
   (`data_island::GeneralControl`, type 0x03). `Warning` gains `GeneralControl`.
 - The Audio Clock Regeneration packet (`data_island::AudioClockRegeneration`, type 0x01).
+- The ACP, ISRC1 and ISRC2 packets (types 0x04 to 0x06), and `decode_packet_with` to choose
+  the order of ISRC1's flags.
 - `dynamic_hdr` exports the HDR10+ metadata types and the SL-HDR ones, so a caller can
   name and build them. `SlHdrBody` and `SlHdrExtension` are not among them: `SlHdrBody` has a
   field only with `alloc`, so code building it would stop compiling when another crate turns

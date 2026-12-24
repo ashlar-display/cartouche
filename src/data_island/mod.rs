@@ -13,6 +13,9 @@ use crate::warn::Warning;
 mod audio_clock;
 pub use audio_clock::AudioClockRegeneration;
 
+mod content;
+pub use content::{Acp, Isrc1, Isrc2, IsrcFlagOrder};
+
 mod general_control;
 pub use general_control::{GcpColorDepth, GeneralControl};
 
@@ -35,12 +38,27 @@ pub enum DataIslandPacket {
     GeneralControl(GeneralControl),
     /// An Audio Clock Regeneration packet.
     AudioClockRegeneration(AudioClockRegeneration),
+    /// An ACP packet.
+    Acp(Acp),
+    /// An ISRC1 packet.
+    Isrc1(Isrc1),
+    /// An ISRC2 packet.
+    Isrc2(Isrc2),
     /// A packet of a type below 0x80 that is not recognised. Sending it with
     /// [`InfoFrame::Unknown`](crate::frame::InfoFrame::Unknown) gives the same bytes.
     Unknown {
         /// The whole packet; byte 0 is the type code.
         packet: [u8; 31],
     },
+}
+
+/// How [`decode_packet_with`] reads what implementations disagree on.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct PacketOptions {
+    /// Where ISRC1's valid and continued flags are.
+    pub isrc_flag_order: IsrcFlagOrder,
 }
 
 /// Decode a single 31-byte packet of any type.
@@ -52,7 +70,25 @@ pub enum DataIslandPacket {
 ///
 /// Returns [`DecodeError::Truncated`] for an InfoFrame whose `packet[2]` is over 27.
 pub fn decode_packet(packet: &[u8; 31]) -> Result<Decoded<DataIslandPacket, Warning>, DecodeError> {
+    decode_packet_with(packet, PacketOptions::default())
+}
+
+/// [`decode_packet`], with `options` for what implementations disagree on.
+///
+/// # Errors
+///
+/// As [`decode_packet`].
+pub fn decode_packet_with(
+    packet: &[u8; 31],
+    options: PacketOptions,
+) -> Result<Decoded<DataIslandPacket, Warning>, DecodeError> {
     match packet[0] {
+        content::ACP_TYPE_CODE => Ok(Acp::decode(packet).wrap(DataIslandPacket::Acp, Warning::Acp)),
+        content::ISRC1_TYPE_CODE => Ok(Isrc1::decode(packet, options.isrc_flag_order)
+            .wrap(DataIslandPacket::Isrc1, Warning::Isrc)),
+        content::ISRC2_TYPE_CODE => {
+            Ok(Isrc2::decode(packet).wrap(DataIslandPacket::Isrc2, Warning::Isrc))
+        }
         audio_clock::TYPE_CODE => Ok(AudioClockRegeneration::decode(packet).wrap(
             DataIslandPacket::AudioClockRegeneration,
             Warning::AudioClockRegeneration,
