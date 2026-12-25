@@ -48,6 +48,7 @@ const MAX_DATA_LEN: usize = FIRST_DATA_LEN + (MAX_PACKETS - 1) * BODY_LEN;
 /// How often a data set is sent, and whether it changes.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum DataSetType {
     /// Code 0: periodic pseudo-static.
     #[default]
