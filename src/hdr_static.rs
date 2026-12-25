@@ -26,8 +26,8 @@ pub enum Eotf {
 /// level metadata (MaxCLL / MaxFALL).
 ///
 /// All chromaticity values are in units of 0.00002 (i.e. divide by 50 000 to
-/// get CIE 1931 xy). Mastering luminance values are in cd/m²; MaxCLL and
-/// MaxFALL are in cd/m².
+/// get CIE 1931 xy). The maximum mastering luminance, MaxCLL and MaxFALL
+/// are in cd/m²; the minimum mastering luminance is in units of 0.0001 cd/m².
 ///
 /// The three primaries are in the order of the wire and carry no colour names, because
 /// senders disagree on it. Red, green, blue: gamescope 7b1e43e0
@@ -36,8 +36,12 @@ pub enum Eotf {
 /// `src/backends/meta-output.c:563-565`. Green, blue, red: `CoreELEC/common_drivers`
 /// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
 /// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
+///
+/// Build one from [`new`](Self::new) or `Default` and assign. Values left at zero are sent
+/// as zero, with no warning.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StaticMetadataType1 {
     /// The mastering display's three primaries, (x, y) × 50 000 each, in wire order.
     pub display_primaries: [[u16; 2]; 3],
@@ -45,12 +49,36 @@ pub struct StaticMetadataType1 {
     pub white_point: [u16; 2],
     /// Maximum mastering display luminance in cd/m².
     pub max_mastering_luminance: u16,
-    /// Minimum mastering display luminance in cd/m².
+    /// Minimum mastering display luminance in units of 0.0001 cd/m²: 50 is 0.005 cd/m².
+    /// torvalds/linux 4dce97c6 `include/uapi/drm/drm_mode.h:1057-1063`, `KWin` f9b25151
+    /// `src/backends/drm/drm_pipeline.cpp:769-770`.
     pub min_mastering_luminance: u16,
     /// Maximum Content Light Level (MaxCLL) in cd/m².
     pub max_cll: u16,
     /// Maximum Frame-Average Light Level (MaxFALL) in cd/m².
     pub max_fall: u16,
+}
+
+impl StaticMetadataType1 {
+    /// Every value zero.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            display_primaries: [[0; 2]; 3],
+            white_point: [0; 2],
+            max_mastering_luminance: 0,
+            min_mastering_luminance: 0,
+            max_cll: 0,
+            max_fall: 0,
+        }
+    }
+}
+
+impl Default for StaticMetadataType1 {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The three primaries by colour, (x, y) × 50 000 each.
@@ -114,8 +142,11 @@ pub enum StaticMetadata {
 ///
 /// Carries the EOTF and the static HDR metadata for the content being
 /// transmitted. Required for HDR10 and HLG content.
+///
+/// Build one with [`new`](Self::new).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct HdrStaticInfoFrame {
     /// Electro-optical transfer function (EOTF, PB1 bits 2–0).
     pub eotf: Eotf,
@@ -155,6 +186,13 @@ const VERSION: u8 = 1;
 const TYPE_1_LENGTH: u8 = 26;
 
 impl HdrStaticInfoFrame {
+    /// A frame for `eotf` with `metadata`. There is no `Default`: which transfer function
+    /// the video has is the caller's to say.
+    #[must_use]
+    pub const fn new(eotf: Eotf, metadata: StaticMetadata) -> Self {
+        Self { eotf, metadata }
+    }
+
     /// Decode an HDR Static Metadata InfoFrame from a 31-byte wire packet.
     ///
     /// # Errors

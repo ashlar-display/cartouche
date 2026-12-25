@@ -204,8 +204,11 @@ pub enum ItContentType {
 /// - PB8–PB9: `bottom_bar` (little-endian)
 /// - PB10–PB11: `left_bar` (little-endian)
 /// - PB12–PB13: `right_bar` (little-endian)
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AviInfoFrame {
     // ---- PB1 ----
     /// Video color format (Y\[2:0\]).
@@ -261,6 +264,47 @@ pub struct AviInfoFrame {
 }
 
 impl AviInfoFrame {
+    /// Every code zero, so that every data byte is: RGB, no VIC, no colorimetry or aspect
+    /// ratio given.
+    ///
+    /// Zero is a statement in two fields, sent with no warning if they are forgotten:
+    /// [`ycc_quantization`](Self::ycc_quantization) says limited range, so set it for
+    /// full-range YCbCr, and [`pixel_repetition`](Self::pixel_repetition) says that each
+    /// pixel is sent once.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            color_format: ColorFormat::Rgb444,
+            active_format_present: false,
+            bar_info: BarInfo::NotPresent,
+            scan_info: ScanInfo::NoData,
+            colorimetry: Colorimetry::NoData,
+            extended_colorimetry: ExtendedColorimetry::XvYCC601,
+            picture_aspect_ratio: PictureAspectRatio::NoData,
+            active_format_aspect_ratio: 0,
+            it_content: false,
+            rgb_quantization: RgbQuantization::Default,
+            non_uniform_scaling: NonUniformScaling::None,
+            vic: 0,
+            ycc_quantization: YccQuantization::LimitedRange,
+            it_content_type: ItContentType::Graphics,
+            pixel_repetition: 0,
+            top_bar: 0,
+            bottom_bar: 0,
+            left_bar: 0,
+            right_bar: 0,
+        }
+    }
+}
+
+impl Default for AviInfoFrame {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AviInfoFrame {
     /// Decode an AVI InfoFrame from a 31-byte wire packet.
     ///
     /// # Errors
@@ -281,27 +325,7 @@ impl AviInfoFrame {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
-        let mut decoded = Decoded::new(AviInfoFrame {
-            color_format: ColorFormat::Rgb444,
-            active_format_present: false,
-            bar_info: BarInfo::NotPresent,
-            scan_info: ScanInfo::NoData,
-            colorimetry: Colorimetry::NoData,
-            extended_colorimetry: ExtendedColorimetry::XvYCC601,
-            picture_aspect_ratio: PictureAspectRatio::NoData,
-            active_format_aspect_ratio: 0,
-            it_content: false,
-            rgb_quantization: RgbQuantization::Default,
-            non_uniform_scaling: NonUniformScaling::None,
-            vic: 0,
-            ycc_quantization: YccQuantization::LimitedRange,
-            it_content_type: ItContentType::Graphics,
-            pixel_repetition: 0,
-            top_bar: 0,
-            bottom_bar: 0,
-            left_bar: 0,
-            right_bar: 0,
-        });
+        let mut decoded = Decoded::new(AviInfoFrame::default());
 
         // Checksum.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));

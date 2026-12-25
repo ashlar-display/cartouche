@@ -320,17 +320,15 @@ the color space, colorimetry, quantization range, aspect ratio, active format, V
 pixel repetition count. A correctly configured AVI InfoFrame is required for the sink to
 display the signal correctly.
 
-The AVI InfoFrame is defined in CEA-861. HDMI 2.1 extends it with the Additional
-Colorimetry Extension (ACE) field for wide-color-gamut formats (DCI-P3, BT.2100, and
-others) that the original colorimetry field cannot express.
+`ExtendedColorimetry` can say that the colorimetry is named in a further field, the
+additional colorimetry. The crate does not read or write that field: such a frame goes out
+without saying which colorimetry it is.
 
 Notable complexity:
 
 - The extended colorimetry field is only valid when the primary colorimetry field is
   set to `Extended`; decode must reconstruct the intended colorimetry from both fields
   together.
-- The ACE field is only valid when the extended colorimetry field indicates it; the
-  full colorimetry path spans three fields.
 - The bar data fields (top/bottom/left/right bar pixel counts) are present only when
   their respective "bar data present" flags are set; unused fields contain undefined bytes
   that must not be interpreted.
@@ -414,9 +412,15 @@ encoding or decoding behaviour.
 - **No allocation.** All encoding and decoding is done without a heap. The integration
   layer may choose to collect packets into a `Vec`; cartouche does not need to.
 - **No unsafe code.** `#![forbid(unsafe_code)]`.
-- **Stable enums.** All public enums are `#[non_exhaustive]` so that new variants can be
-  added without breaking existing `match` arms. Encode-path frame structs are not
-  `#[non_exhaustive]`; callers must be able to construct them by field.
+- **Types that can grow.** All public enums, and all public structs with public fields but
+  two, are `#[non_exhaustive]`, so that variants and fields can be added without breaking
+  callers. A caller builds a frame from its `Default` or `new` and assigns the fields. The
+  two are `RgbPrimaries`, three colours and no more, and `Decoded`, which has private
+  fields.
+- **Closed variants.** Enum variants with fields, such as `HdmiVideoFormat::Stereo` and
+  `StaticMetadata::Unknown`, are not `#[non_exhaustive]`, because callers build them. Each
+  holds all that its code gives a meaning to or carries the rest as bytes; a code that
+  gains a meaning gets a variant of its own.
 - **Full test coverage.** Every InfoFrame type has round-trip tests covering every field
   variant, every warning condition, and checksum behaviour. The coverage ratchet in CI
   enforces that coverage does not regress.

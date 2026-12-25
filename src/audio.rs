@@ -155,8 +155,11 @@ pub enum LfePlaybackLevel {
 ///
 /// The `coding_ext` field is only meaningful when `coding_type` is
 /// [`AudioCodingType::Extension`]; in all other cases it should be `0`.
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AudioInfoFrame {
     /// Audio coding type (CT, PB1 bits 7–4).
     pub coding_type: AudioCodingType,
@@ -184,6 +187,36 @@ pub struct AudioInfoFrame {
     /// When `true`, the sink must not produce a downmixed stereo output from
     /// the multi-channel audio stream.
     pub downmix_inhibit: bool,
+}
+
+impl AudioInfoFrame {
+    /// Every code zero, so that every data byte is: the sink takes the coding type, channel
+    /// count, sample frequency and size from the audio stream.
+    ///
+    /// [`channel_allocation`](Self::channel_allocation) 0 says stereo. Set it with the
+    /// channel count for more than two channels: a count that does not match it is sent
+    /// with no warning.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            coding_type: AudioCodingType::ReferToStream,
+            channel_count: ChannelCount::ReferToStream,
+            sample_freq: SampleFrequency::ReferToStream,
+            sample_size: SampleSize::ReferToStream,
+            coding_ext: 0,
+            channel_allocation: 0,
+            level_shift: 0,
+            lfe_playback_level: LfePlaybackLevel::NoInfo,
+            downmix_inhibit: false,
+        }
+    }
+}
+
+impl Default for AudioInfoFrame {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 use crate::decode::MAX_LENGTH;
@@ -220,17 +253,7 @@ impl AudioInfoFrame {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
-        let mut decoded = Decoded::new(AudioInfoFrame {
-            coding_type: AudioCodingType::ReferToStream,
-            channel_count: ChannelCount::ReferToStream,
-            sample_freq: SampleFrequency::ReferToStream,
-            sample_size: SampleSize::ReferToStream,
-            coding_ext: 0,
-            channel_allocation: 0,
-            level_shift: 0,
-            lfe_playback_level: LfePlaybackLevel::NoInfo,
-            downmix_inhibit: false,
-        });
+        let mut decoded = Decoded::new(AudioInfoFrame::new());
 
         // Checksum: sum of all 31 bytes must be 0x00 mod 256.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));

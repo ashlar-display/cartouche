@@ -26,8 +26,12 @@ const ACTIVE_BYTES: usize = PPS_LEN + 6;
 ///
 /// The PPS and the number of active bytes are the caller's: resolving compression is not
 /// this crate's.
+///
+/// Build one from its `Default` and assign. The default's PPS is all zeros, and is
+/// sent as it is, with no warning.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Cvtem {
     /// The picture parameter set.
     #[cfg_attr(feature = "serde", serde(with = "pps_bytes"))]

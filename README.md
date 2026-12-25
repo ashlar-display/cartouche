@@ -33,35 +33,15 @@ ALLM, the deep colour indication and the 3D format.
 # fn main() -> Result<(), cartouche::error::DecodeError> {
 # fn transmit(_packet: &[u8; 31]) {}
 # let mut last = [0u8; 31];
-use cartouche::avi::{
-    AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType,
-    NonUniformScaling, PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
-};
+use cartouche::avi::{AviInfoFrame, PictureAspectRatio};
 use cartouche::encode::IntoPackets;
-use display_types::ColorFormat;
 
 // Encode
-let frame = AviInfoFrame {
-    color_format: ColorFormat::Rgb444,
-    colorimetry: Colorimetry::NoData,
-    extended_colorimetry: ExtendedColorimetry::XvYCC601,
-    picture_aspect_ratio: PictureAspectRatio::SixteenByNine,
-    active_format_present: false,
-    active_format_aspect_ratio: 0,
-    bar_info: BarInfo::NotPresent,
-    scan_info: ScanInfo::NoData,
-    it_content: false,
-    it_content_type: ItContentType::Graphics,
-    rgb_quantization: RgbQuantization::Default,
-    ycc_quantization: YccQuantization::LimitedRange,
-    non_uniform_scaling: NonUniformScaling::None,
-    vic: 16,
-    pixel_repetition: 0,
-    top_bar: 0,
-    bottom_bar: 0,
-    left_bar: 0,
-    right_bar: 0,
-};
+// Start from the default, every code zero (RGB, no VIC), and set what the video has. The
+// frame types can gain fields, so they are not built as struct literals.
+let mut frame = AviInfoFrame::default();
+frame.picture_aspect_ratio = PictureAspectRatio::SixteenByNine;
+frame.vic = 16;
 let encoded = frame.into_packets().expect("every field fits");
 for warning in encoded.iter_warnings() {
     eprintln!("encode warning: {:?}", warning);

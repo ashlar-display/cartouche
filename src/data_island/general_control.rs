@@ -88,8 +88,11 @@ impl GcpColorDepth {
 /// A General Control Packet (type 0x03): AVMUTE and the deep colour state.
 ///
 /// The one subpacket is sent four times; decoding reads the first.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct GeneralControl {
     /// `Set_AVMUTE`.
     pub set_avmute: bool,

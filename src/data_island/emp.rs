@@ -22,8 +22,12 @@ const HB1_RESERVED: u8 = 0x3F;
 /// An extended metadata set runs over one or more of these, from the packet marked
 /// [`first`](Self::first) to the one marked [`last`](Self::last). This is a single packet:
 /// its body is carried as it is. It has no length or checksum.
+///
+/// Build one from its `Default` and assign. The default is marked neither first nor
+/// last.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct EmpPacket {
     /// The first packet of its set.
     pub first: bool,

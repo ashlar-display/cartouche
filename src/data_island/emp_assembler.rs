@@ -82,7 +82,7 @@ enum State {
 /// use cartouche::encode::IntoPackets;
 /// use cartouche::{data_island::DataIslandPacket, decode_packet};
 ///
-/// let sent = EmpSet { header: EmpSetHeader::default(), data: &[7; 40] };
+/// let sent = EmpSet::new(EmpSetHeader::default(), &[7; 40]);
 /// let mut buffer = [0; 64];
 /// let mut assembler = EmpAssembler::new(&mut buffer, EmpAssemblerOptions::default());
 /// let mut read = 0;

@@ -71,8 +71,11 @@ const MAX_3D_DATA: usize = 21;
 /// - PB5: deep colour indication \[7:4\], ALLM \[1\], 3D valid \[0\]
 /// - PB6, with 3D: 3D structure \[7:4\], flags \[3:0\]
 /// - PB7 on, with 3D: what the structure and the flags announce
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct HdmiForumVsi {
     /// Auto Low Latency Mode: asks the sink for its lowest latency processing.
     pub allm: bool,
@@ -87,9 +90,32 @@ pub struct HdmiForumVsi {
     pub padding: u8,
 }
 
+impl HdmiForumVsi {
+    /// A frame that asks for and announces nothing.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            allm: false,
+            deep_color: None,
+            three_d: None,
+            padding: 0,
+        }
+    }
+}
+
+impl Default for HdmiForumVsi {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The 3D part of an [`HdmiForumVsi`], from PB6 on.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct ThreeD {
     /// The 3D structure code, 4 bits: senders write 0 for frame packing, 6 for top and
     /// bottom and 8 for side by side (half).
@@ -122,12 +148,7 @@ impl HdmiForumVsi {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
-        let mut decoded = Decoded::new(HdmiForumVsi {
-            allm: false,
-            deep_color: None,
-            three_d: None,
-            padding: 0,
-        });
+        let mut decoded = Decoded::new(HdmiForumVsi::new());
 
         // Checksum.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));

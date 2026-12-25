@@ -48,6 +48,7 @@ const MAX_DATA_LEN: usize = FIRST_DATA_LEN + (MAX_PACKETS - 1) * BODY_LEN;
 /// How often a data set is sent, and whether it changes.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum DataSetType {
     /// Code 0: periodic pseudo-static.
     #[default]
@@ -85,8 +86,11 @@ impl DataSetType {
 }
 
 /// The header of an extended metadata set, in the first packet's body.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct EmpSetHeader {
     /// `New`.
     pub new: bool,
@@ -175,8 +179,11 @@ pub struct EmpEncodeOptions {
 ///
 /// The first packet carries the header and 21 data bytes, each later one 28. A set holds up
 /// to 7161 bytes; how larger metadata is split is not known from public sources.
+///
+/// Build one with [`new`](Self::new).
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EmpSet<'a> {
     /// The header.
     pub header: EmpSetHeader,
@@ -185,6 +192,12 @@ pub struct EmpSet<'a> {
 }
 
 impl<'a> EmpSet<'a> {
+    /// A set of `data` under `header`.
+    #[must_use]
+    pub const fn new(header: EmpSetHeader, data: &'a [u8]) -> Self {
+        Self { header, data }
+    }
+
     /// [`into_packets`](IntoPackets::into_packets), with `options` for what senders disagree
     /// on.
     ///
