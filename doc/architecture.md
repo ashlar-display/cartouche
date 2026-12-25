@@ -414,9 +414,11 @@ encoding or decoding behaviour.
 - **No allocation.** All encoding and decoding is done without a heap. The integration
   layer may choose to collect packets into a `Vec`; cartouche does not need to.
 - **No unsafe code.** `#![forbid(unsafe_code)]`.
-- **Stable enums.** All public enums are `#[non_exhaustive]` so that new variants can be
-  added without breaking existing `match` arms. Encode-path frame structs are not
-  `#[non_exhaustive]`; callers must be able to construct them by field.
+- **Types that can grow.** All public enums, and all public structs with public fields but
+  two, are `#[non_exhaustive]`, so that variants and fields can be added without breaking
+  callers. A caller builds a frame from its `Default` or `new` and assigns the fields. The
+  two are `RgbPrimaries`, three colours and no more, and `Decoded`, which has private
+  fields.
 - **Full test coverage.** Every InfoFrame type has round-trip tests covering every field
   variant, every warning condition, and checksum behaviour. The coverage ratchet in CI
   enforces that coverage does not regress.
