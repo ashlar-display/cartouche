@@ -76,6 +76,8 @@ pub struct VtemEncodeOptions {
 /// the base timing of the current mode, filled whatever the mode, is what most send.
 ///
 /// The base timing is written into the packet even when the set's length is 0.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

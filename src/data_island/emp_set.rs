@@ -86,6 +86,8 @@ impl DataSetType {
 }
 
 /// The header of an extended metadata set, in the first packet's body.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -177,6 +179,8 @@ pub struct EmpEncodeOptions {
 ///
 /// The first packet carries the header and 21 data bytes, each later one 28. A set holds up
 /// to 7161 bytes; how larger metadata is split is not known from public sources.
+///
+/// Build one with [`new`](Self::new).
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

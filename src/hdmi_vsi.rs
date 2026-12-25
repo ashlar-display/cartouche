@@ -125,6 +125,8 @@ impl Structure3d {
 
 /// The 3D metadata of a frame, carried as it is: public sources disagree on its header
 /// byte.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -161,6 +163,8 @@ pub enum HdmiVideoFormat {
 
 /// The HDMI 1.4 Vendor-Specific InfoFrame (type code 0x81, HDMI OUI): extended resolution
 /// modes and 3D.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]

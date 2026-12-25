@@ -108,6 +108,8 @@ impl SpdSource {
 ///
 /// The two names are bytes, not text: a short one is filled with zeros, one that fills its
 /// field has no terminator, and whether bytes are limited to 7 bits is not settled.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]

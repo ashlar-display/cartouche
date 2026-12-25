@@ -27,6 +27,8 @@ const NO_CURRENT_GBD: u8 = 0x80;
 /// The header's fields are typed. The body is carried as it is: which profiles give it a
 /// length and checksum, and how the boundary data is laid out, are not known from two
 /// public sources.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]

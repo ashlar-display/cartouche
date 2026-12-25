@@ -155,6 +155,8 @@ pub enum LfePlaybackLevel {
 ///
 /// The `coding_ext` field is only meaningful when `coding_type` is
 /// [`AudioCodingType::Extension`]; in all other cases it should be `0`.
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

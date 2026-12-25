@@ -15,6 +15,9 @@ const TOP_NIBBLE_MASK: u8 = 0x0F;
 /// An Audio Clock Regeneration packet (type 0x01).
 ///
 /// The one subpacket is sent four times; decoding reads the first.
+///
+/// Build one from its `Default` and assign both values: zeros are sent as
+/// they are, with no warning.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]

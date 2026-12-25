@@ -71,6 +71,8 @@ const MAX_3D_DATA: usize = 21;
 /// - PB5: deep colour indication \[7:4\], ALLM \[1\], 3D valid \[0\]
 /// - PB6, with 3D: 3D structure \[7:4\], flags \[3:0\]
 /// - PB7 on, with 3D: what the structure and the flags announce
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -109,6 +111,8 @@ impl Default for HdmiForumVsi {
 }
 
 /// The 3D part of an [`HdmiForumVsi`], from PB6 on.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]

@@ -40,6 +40,8 @@ fn warn_nonzero<T, W>(
 ///
 /// What the type values mean and what each body holds are not known from public sources,
 /// so both are carried as they are.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -105,6 +107,8 @@ impl IsrcFlagOrder {
 }
 
 /// An ISRC1 packet (type 0x05): the first half of a UPC, EAN or ISRC code.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -183,6 +187,8 @@ impl IntoPackets for Isrc1 {
 
 /// An ISRC2 packet (type 0x06): the second half of the code of an [`Isrc1`] packet whose
 /// `continued` flag is set.
+///
+/// Build one from its `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]

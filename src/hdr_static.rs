@@ -36,6 +36,9 @@ pub enum Eotf {
 /// `src/backends/meta-output.c:563-565`. Green, blue, red: `CoreELEC/common_drivers`
 /// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
 /// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
+///
+/// Build one from [`new`](Self::new) or `Default` and assign. Values left at zero are sent
+/// as zero, with no warning.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -139,6 +142,8 @@ pub enum StaticMetadata {
 ///
 /// Carries the EOTF and the static HDR metadata for the content being
 /// transmitted. Required for HDR10 and HLG content.
+///
+/// Build one with [`new`](Self::new).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

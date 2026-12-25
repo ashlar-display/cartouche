@@ -204,6 +204,8 @@ pub enum ItContentType {
 /// - PB8–PB9: `bottom_bar` (little-endian)
 /// - PB10–PB11: `left_bar` (little-endian)
 /// - PB12–PB13: `right_bar` (little-endian)
+///
+/// Build one from [`new`](Self::new) or `Default` and assign.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
