@@ -247,17 +247,7 @@ impl AudioInfoFrame {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
-        let mut decoded = Decoded::new(AudioInfoFrame {
-            coding_type: AudioCodingType::ReferToStream,
-            channel_count: ChannelCount::ReferToStream,
-            sample_freq: SampleFrequency::ReferToStream,
-            sample_size: SampleSize::ReferToStream,
-            coding_ext: 0,
-            channel_allocation: 0,
-            level_shift: 0,
-            lfe_playback_level: LfePlaybackLevel::NoInfo,
-            downmix_inhibit: false,
-        });
+        let mut decoded = Decoded::new(AudioInfoFrame::new());
 
         // Checksum: sum of all 31 bytes must be 0x00 mod 256.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));

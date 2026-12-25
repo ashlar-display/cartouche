@@ -144,12 +144,7 @@ impl HdmiForumVsi {
             return Err(DecodeError::Truncated { claimed: length });
         }
 
-        let mut decoded = Decoded::new(HdmiForumVsi {
-            allm: false,
-            deep_color: None,
-            three_d: None,
-            padding: 0,
-        });
+        let mut decoded = Decoded::new(HdmiForumVsi::new());
 
         // Checksum.
         let total: u8 = packet.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
