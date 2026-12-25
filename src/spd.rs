@@ -110,6 +110,7 @@ impl SpdSource {
 /// field has no terminator, and whether bytes are limited to 7 bits is not settled.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct SpdInfoFrame {
     /// The vendor's name.
     pub vendor_name: [u8; 8],

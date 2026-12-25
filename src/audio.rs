@@ -157,6 +157,7 @@ pub enum LfePlaybackLevel {
 /// [`AudioCodingType::Extension`]; in all other cases it should be `0`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AudioInfoFrame {
     /// Audio coding type (CT, PB1 bits 7–4).
     pub coding_type: AudioCodingType,
@@ -184,6 +185,24 @@ pub struct AudioInfoFrame {
     /// When `true`, the sink must not produce a downmixed stereo output from
     /// the multi-channel audio stream.
     pub downmix_inhibit: bool,
+}
+
+impl Default for AudioInfoFrame {
+    /// Every code zero, so that every data byte is: the sink takes the coding type, channel
+    /// count, sample frequency and size from the audio stream.
+    fn default() -> Self {
+        Self {
+            coding_type: AudioCodingType::ReferToStream,
+            channel_count: ChannelCount::ReferToStream,
+            sample_freq: SampleFrequency::ReferToStream,
+            sample_size: SampleSize::ReferToStream,
+            coding_ext: 0,
+            channel_allocation: 0,
+            level_shift: 0,
+            lfe_playback_level: LfePlaybackLevel::NoInfo,
+            downmix_inhibit: false,
+        }
+    }
 }
 
 use crate::decode::MAX_LENGTH;

@@ -72,7 +72,8 @@ const MAX_3D_DATA: usize = 21;
 /// - PB6, with 3D: 3D structure \[7:4\], flags \[3:0\]
 /// - PB7 on, with 3D: what the structure and the flags announce
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct HdmiForumVsi {
     /// Auto Low Latency Mode: asks the sink for its lowest latency processing.
     pub allm: bool,
@@ -89,7 +90,8 @@ pub struct HdmiForumVsi {
 
 /// The 3D part of an [`HdmiForumVsi`], from PB6 on.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct ThreeD {
     /// The 3D structure code, 4 bits: senders write 0 for frame packing, 6 for top and
     /// bottom and 8 for side by side (half).

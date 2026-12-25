@@ -11,8 +11,7 @@ use cartouche::audio::{
     AudioCodingType, AudioInfoFrame, ChannelCount, LfePlaybackLevel, SampleFrequency, SampleSize,
 };
 use cartouche::avi::{
-    AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType, NonUniformScaling,
-    PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
+    AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, PictureAspectRatio, ScanInfo,
 };
 use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 use cartouche::encode::IntoPackets;
@@ -31,27 +30,16 @@ fn main() {
 }
 
 fn avi_round_trip() {
-    let original = AviInfoFrame {
-        color_format: ColorFormat::YCbCr444,
-        active_format_present: true,
-        bar_info: BarInfo::BothPresent,
-        scan_info: ScanInfo::Underscanned,
-        colorimetry: Colorimetry::Extended,
-        extended_colorimetry: ExtendedColorimetry::Bt2020YCC,
-        picture_aspect_ratio: PictureAspectRatio::SixteenByNine,
-        active_format_aspect_ratio: 0x08,
-        it_content: false,
-        rgb_quantization: RgbQuantization::Default,
-        non_uniform_scaling: NonUniformScaling::None,
-        vic: 97,
-        ycc_quantization: YccQuantization::LimitedRange,
-        it_content_type: ItContentType::Graphics,
-        pixel_repetition: 0,
-        top_bar: 0,
-        bottom_bar: 0,
-        left_bar: 0,
-        right_bar: 0,
-    };
+    let mut original = AviInfoFrame::default();
+    original.color_format = ColorFormat::YCbCr444;
+    original.active_format_present = true;
+    original.bar_info = BarInfo::BothPresent;
+    original.scan_info = ScanInfo::Underscanned;
+    original.colorimetry = Colorimetry::Extended;
+    original.extended_colorimetry = ExtendedColorimetry::Bt2020YCC;
+    original.picture_aspect_ratio = PictureAspectRatio::SixteenByNine;
+    original.active_format_aspect_ratio = 0x08;
+    original.vic = 97;
 
     let packet = original
         .clone()
@@ -70,17 +58,14 @@ fn avi_round_trip() {
 }
 
 fn audio_round_trip() {
-    let original = AudioInfoFrame {
-        coding_type: AudioCodingType::Lpcm,
-        channel_count: ChannelCount::Count(8),
-        sample_freq: SampleFrequency::Hz192000,
-        sample_size: SampleSize::Bits24,
-        coding_ext: 0,
-        channel_allocation: 0x13,
-        level_shift: 0,
-        lfe_playback_level: LfePlaybackLevel::Plus10Db,
-        downmix_inhibit: true,
-    };
+    let mut original = AudioInfoFrame::default();
+    original.coding_type = AudioCodingType::Lpcm;
+    original.channel_count = ChannelCount::Count(8);
+    original.sample_freq = SampleFrequency::Hz192000;
+    original.sample_size = SampleSize::Bits24;
+    original.channel_allocation = 0x13;
+    original.lfe_playback_level = LfePlaybackLevel::Plus10Db;
+    original.downmix_inhibit = true;
 
     let packet = original
         .clone()
@@ -99,17 +84,14 @@ fn audio_round_trip() {
 }
 
 fn hdr_static_round_trip() {
-    let original = HdrStaticInfoFrame {
-        eotf: Eotf::Pq,
-        metadata: StaticMetadata::Type1(StaticMetadataType1 {
-            display_primaries: [[15000, 30000], [7500, 3000], [34000, 16000]],
-            white_point: [15635, 16450],
-            max_mastering_luminance: 1000,
-            min_mastering_luminance: 1,
-            max_cll: 1000,
-            max_fall: 400,
-        }),
-    };
+    let mut metadata = StaticMetadataType1::default();
+    metadata.display_primaries = [[15000, 30000], [7500, 3000], [34000, 16000]];
+    metadata.white_point = [15635, 16450];
+    metadata.max_mastering_luminance = 1000;
+    metadata.min_mastering_luminance = 1;
+    metadata.max_cll = 1000;
+    metadata.max_fall = 400;
+    let original = HdrStaticInfoFrame::new(Eotf::Pq, StaticMetadata::Type1(metadata));
 
     let packet = original
         .clone()
@@ -128,12 +110,8 @@ fn hdr_static_round_trip() {
 }
 
 fn hdmi_forum_vsi_round_trip() {
-    let original = HdmiForumVsi {
-        allm: true,
-        deep_color: None,
-        three_d: None,
-        padding: 0,
-    };
+    let mut original = HdmiForumVsi::default();
+    original.allm = true;
 
     let packet = original
         .clone()

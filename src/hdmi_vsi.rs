@@ -127,6 +127,7 @@ impl Structure3d {
 /// byte.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct Metadata3d {
     /// How many bytes of `bytes` are sent, at most [`MAX_3D_METADATA`].
     pub len: u8,
@@ -162,6 +163,7 @@ pub enum HdmiVideoFormat {
 /// modes and 3D.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct HdmiVsi {
     /// The video format.
     pub video_format: HdmiVideoFormat,

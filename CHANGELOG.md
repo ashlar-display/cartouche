@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `AviInfoFrame`, `AudioInfoFrame`, `HdmiForumVsi`, `ThreeD`, `HdmiVsi`, `Metadata3d`,
+  `SpdInfoFrame`, `HdrStaticInfoFrame` and `StaticMetadataType1` are `#[non_exhaustive]`, so
+  that fields can be added without breaking callers: they can no longer be built as struct
+  literals. Start from `Default` (`HdrStaticInfoFrame::new` for the HDR static frame) and
+  assign. The `Default` of `AviInfoFrame` and `AudioInfoFrame` has every code zero.
 - The HDMI Forum VSIF is the frame senders write: a version byte after the OUI, then ALLM in
   bit 1, the deep colour indication and the 3D format, with a length of 5 or more (`padding` gives the longer 2D lengths). 0.4.0 had
   no version byte and put ALLM in bit 7 of the byte after the OUI, so a sink read it as off.

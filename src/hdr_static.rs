@@ -37,7 +37,8 @@ pub enum Eotf {
 /// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
 /// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct StaticMetadataType1 {
     /// The mastering display's three primaries, (x, y) × 50 000 each, in wire order.
     pub display_primaries: [[u16; 2]; 3],
@@ -116,6 +117,7 @@ pub enum StaticMetadata {
 /// transmitted. Required for HDR10 and HLG content.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct HdrStaticInfoFrame {
     /// Electro-optical transfer function (EOTF, PB1 bits 2–0).
     pub eotf: Eotf,
@@ -155,6 +157,13 @@ const VERSION: u8 = 1;
 const TYPE_1_LENGTH: u8 = 26;
 
 impl HdrStaticInfoFrame {
+    /// A frame for `eotf` with `metadata`. There is no `Default`: which transfer function
+    /// the video has is the caller's to say.
+    #[must_use]
+    pub const fn new(eotf: Eotf, metadata: StaticMetadata) -> Self {
+        Self { eotf, metadata }
+    }
+
     /// Decode an HDR Static Metadata InfoFrame from a 31-byte wire packet.
     ///
     /// # Errors
