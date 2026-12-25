@@ -137,6 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused or returned with warnings is a setting (`BrokenSets`).
 - The video timing set (`data_island::Vtem`: VRR, QMS and FVA) and the compressed video
   transport set (`data_island::Cvtem`: the DSC picture parameter set), written and read.
+- The `data_island` packet and set types are `#[non_exhaustive]`: start from `Default` and
+  assign (`EmpSet::new` for a set).
 - The SPD InfoFrame (`spd::SpdInfoFrame`, type 0x83). AMD's FreeSync data, which shares the
   type, decodes to `InfoFramePacket::AmdFreeSync`. Both decoded to `Unknown` before.
   `DecodeError` gains `UnsupportedVersion` and `LengthTooShort`.

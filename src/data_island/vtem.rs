@@ -78,6 +78,7 @@ pub struct VtemEncodeOptions {
 /// The base timing is written into the packet even when the set's length is 0.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Vtem {
     /// Variable refresh rate is on.
     pub vrr_enable: bool,

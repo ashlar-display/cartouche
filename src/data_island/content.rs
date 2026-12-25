@@ -42,6 +42,7 @@ fn warn_nonzero<T, W>(
 /// so both are carried as they are.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct Acp {
     /// The ACP type (HB1).
     pub acp_type: u8,
@@ -106,6 +107,7 @@ impl IsrcFlagOrder {
 /// An ISRC1 packet (type 0x05): the first half of a UPC, EAN or ISRC code.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct Isrc1 {
     /// The status, 3 bits.
     pub status: u8,
@@ -183,6 +185,7 @@ impl IntoPackets for Isrc1 {
 /// `continued` flag is set.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct Isrc2 {
     /// Bytes 16 to 31 of the code.
     pub code: [u8; 16],

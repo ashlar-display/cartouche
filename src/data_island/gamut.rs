@@ -29,6 +29,7 @@ const NO_CURRENT_GBD: u8 = 0x80;
 /// public sources.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct GamutMetadata {
     /// The gamut sequence number the metadata applies to, 4 bits.
     pub affected_gamut_seq_num: u8,

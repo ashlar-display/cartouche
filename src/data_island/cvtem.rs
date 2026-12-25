@@ -28,6 +28,7 @@ const ACTIVE_BYTES: usize = PPS_LEN + 6;
 /// this crate's.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Cvtem {
     /// The picture parameter set.
     #[cfg_attr(feature = "serde", serde(with = "pps_bytes"))]

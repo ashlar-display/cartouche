@@ -24,6 +24,7 @@ const HB1_RESERVED: u8 = 0x3F;
 /// its body is carried as it is. It has no length or checksum.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct EmpPacket {
     /// The first packet of its set.
     pub first: bool,

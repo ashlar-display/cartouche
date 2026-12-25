@@ -59,13 +59,12 @@ fn assemble(data: &[u8], broken_sets: BrokenSets) {
         let n = rest.len().min(28);
         body[..n].copy_from_slice(&rest[..n]);
         let flags = chunk[0];
-        let packet = EmpPacket {
-            first: flags & 0x80 != 0,
-            last: flags & 0x40 != 0,
-            // Small, so that streams often run in order.
-            sequence_index: chunk.get(1).copied().unwrap_or(0) % 8,
-            body,
-        };
+        let mut packet = EmpPacket::default();
+        packet.first = flags & 0x80 != 0;
+        packet.last = flags & 0x40 != 0;
+        // Small, so that streams often run in order.
+        packet.sequence_index = chunk.get(1).copied().unwrap_or(0) % 8;
+        packet.body = body;
         let _ = Vtem::decode_packet(&packet);
         if let Ok(Some(set)) = assembler.push(&packet) {
             let _ = Vtem::decode(set.value.data);
