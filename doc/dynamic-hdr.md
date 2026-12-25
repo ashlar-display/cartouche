@@ -1,141 +1,116 @@
-# Dynamic HDR InfoFrame
+# HDR10+ and SL-HDR dynamic metadata
 
-Dynamic HDR (CEA-861 type code `0x20`) carries per-frame or per-scene tone-mapping
-metadata. Unlike every other InfoFrame type, the payload is variable-length and spread
-across a sequence of consecutive packets. Two format identifiers are currently decoded
-into typed structs: HDR10+ (`0x04`, ETSI TS 103 433-1) and SL-HDR (`0x02`,
-ETSI TS 103 433-1 Table A.1). Unrecognised format identifiers are preserved as
-`Unknown`.
-
-## Multi-packet assembly
-
-Each 31-byte packet carries at most 23 bytes of metadata. The top-level `decode`
-function returns a `DynamicHdrFragment` for every Dynamic HDR packet it sees; the
-caller is responsible for collecting the sequence.
-
-The fragment header provides the fields needed to drive assembly:
-
-| `DynamicHdrFragment` field | Description                                                                      |
-|----------------------------|----------------------------------------------------------------------------------|
-| `seq_num`                  | Zero-based packet index within the sequence                                      |
-| `total_bytes`              | Total metadata byte count declared in the packet header (same across all packets) |
-| `format_id`                | Metadata format identifier (same across all packets)                             |
-| `chunk`                    | Up to 23 metadata bytes carried by this packet                                   |
-| `chunk_len`                | Number of valid bytes in `chunk` (≤ 23)                                          |
-
-The sequence is complete when the sum of `chunk_len` values across all received
-fragments reaches `total_bytes`. Once complete, pass the raw `[u8; 31]` packets to
-`DynamicHdrInfoFrame::decode_sequence`.
-
-## Decoding
+`cartouche::dynamic_hdr` reads and writes dynamic tone-mapping metadata as bytes:
+`Hdr10PlusMetadata` and `SlHdrMetadata` (ETSI TS 103 433-1). Carrying the bytes to a sink is
+the job of a packet, which this module does not build.
 
 ```rust
-use cartouche::{decode, dynamic_hdr::DynamicHdrInfoFrame};
-use cartouche::frame::InfoFramePacket;
+use cartouche::dynamic_hdr::{Hdr10PlusMetadata, MAX_METADATA_LEN};
 
-// Accumulate raw packets until the sequence is complete.
-let mut raw_packets: Vec<[u8; 31]> = Vec::new();
-let mut total_bytes: Option<u16> = None;
-let mut chunk_sum: u16 = 0;
-
-for wire_packet in incoming {
-    let decoded = decode(&wire_packet)?;
-    if let InfoFramePacket::DynamicHdrFragment(frag) = decoded.value {
-        total_bytes.get_or_insert(frag.total_bytes);
-        chunk_sum += frag.chunk_len as u16;
-        raw_packets.push(wire_packet);
-        if chunk_sum >= frag.total_bytes {
-            break;
-        }
-    }
-}
-
-// Assemble the full frame.
-let frame = DynamicHdrInfoFrame::decode_sequence(&raw_packets)?;
-match frame.value {
-    DynamicHdrInfoFrame::Hdr10Plus(meta) => { /* ... */ }
-    DynamicHdrInfoFrame::SlHdr(meta)     => { /* ... */ }
-    DynamicHdrInfoFrame::Unknown { format_id, .. } => { /* ... */ }
+/// Reads metadata bytes and writes them again, or `None` if they do not decode.
+fn rewrite(bytes: &[u8], out: &mut [u8; MAX_METADATA_LEN]) -> Option<usize> {
+    let metadata = Hdr10PlusMetadata::decode(bytes, &mut |_warning| {}).ok()?;
+    metadata.encode(out).ok()
 }
 ```
 
-## Encoding
-
-```rust
-use cartouche::dynamic_hdr::DynamicHdrInfoFrame;
-use cartouche::encode::IntoPackets;
-
-let frame = DynamicHdrInfoFrame::Hdr10Plus(meta);
-let encoded = frame.into_packets();
-for packet in encoded.value {
-    transmit(&packet); // each packet is [u8; 31]
-}
-```
-
-## `DynamicHdrInfoFrame` variants
-
-| Variant              | Format ID | Standard                |
-|----------------------|-----------|-------------------------|
-| `Hdr10Plus(meta)`    | `0x04`    | ETSI TS 103 433-1 §6.1  |
-| `SlHdr(meta)`        | `0x02`    | ETSI TS 103 433-1 §A.1  |
-| `Unknown { .. }`     | any other | —                       |
-
-`Unknown` retains the raw payload bytes in `alloc`/`std` builds, making it
-re-encodable. In bare `no_std` builds the payload is not retained and
-`into_packets` yields zero packets.
+`decode` calls its second argument for each warning, and returns
+`DecodeError::MalformedPayload` for bytes that cannot be parsed, with the `PayloadFault`. `encode`
+writes to the start of the buffer given and returns the length; `MAX_METADATA_LEN` bytes
+always suffice. It returns `EncodeError::FieldOutOfRange` or `DataBeyondCount` for a value
+that cannot be written, `OutsideStandard` for one that the standard or a rule of the options
+does not allow, and `BufferTooSmall` for a buffer that cannot hold it.
 
 ## Stack size
 
-`DynamicHdrInfoFrame` is stored inline (no boxing). The `Hdr10Plus` variant is
-approximately 1,700 bytes and `SlHdr` approximately 1,100 bytes. Callers who need a
-pointer-sized handle can box the whole value at the call site; callers on
-stack-constrained targets can store it in a `static`.
+`Hdr10PlusMetadata` is approximately 1,700 bytes and `SlHdrMetadata` approximately 1,100,
+stored inline.
 
 ## `Hdr10PlusMetadata`
 
-Top-level fields:
+The fields in the order they are sent, most significant bit first. A field marked "per
+window" is sent once for each window before the next field starts.
 
-| Field                                                    | Bits | Notes                                              |
-|----------------------------------------------------------|------|----------------------------------------------------|
-| `application_identifier`                                 | 8    |                                                    |
-| `application_mode`                                       | 8    | 0 = scene-based, 1 = frame-based; others warn      |
-| `scene_frame_switching_flag`                             | 1    | Present in bitstream only when `application_mode == 1` |
-| `targeted_system_display_maximum_luminance`              | 27   | cd/m²                                              |
-| `targeted_system_display_actual_peak_luminance_flag`     | 1    |                                                    |
-| `targeted_system_display_actual_peak_luminance`          | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
-| `windows`                                                | —    | 1–3 windows; see `Hdr10PlusWindows`                |
-| `mastering_display_actual_peak_luminance_flag`           | 1    |                                                    |
-| `mastering_display_actual_peak_luminance`                | —    | `None` when flag is `false`; see `ActualPeakLuminance` |
-| `color_saturation_mapping_flag`                          | 1    |                                                    |
-| `color_saturation_weight`                                | 6    | `None` when flag is `false`                        |
+| Field | Bits | Notes |
+|-------|------|-------|
+| `itu_t_t35_country_code` | 8 | `0xB5` |
+| `terminal_provider_code` | 16 | `0x003C` |
+| `terminal_provider_oriented_code` | 16 | `0x0001` |
+| `application_identifier` | 8 | 4 |
+| `application_version` | 8 | 0 or 1 |
+| `windows.count` | 2 | The number of windows, 1 to 3 |
+| `windows.windows[n].geometry` | 153 | Per window after the first; see `WindowGeometry` |
+| `targeted_system_display_maximum_luminance` | 27 | cd/m² |
+| `targeted_system_display_actual_peak_luminance` | 1 + | A flag, then the table if set |
+| `maxscl`, `average_maxrgb`, `distribution_maxrgb`, `fraction_bright_pixels` | 3×17, 17, 4 + 24 each, 10 | Per window |
+| `mastering_display_actual_peak_luminance` | 1 + | A flag, then the table if set |
+| `tone_mapping` | 1 + | Per window: a flag, then the knee point and anchors if set |
+| `color_saturation_weight` | 1 + | Per window, after its `tone_mapping`: a flag, then 6 bits if set |
 
-### `Hdr10PlusWindows`
+### Value limits
 
-`windows.count` (1–3) is the number of valid entries in `windows.windows`. Only
-`windows.windows[..count as usize]` is populated.
+`decode` warns about the following, and `encode` refuses it. The limits are those of SMPTE
+ST 2094-40 and the format's header, except the targeted maximum luminance, which is
+`hdr10plus_tool`'s:
 
-Each `Hdr10PlusWindow`:
+- a header that is not HDR10+'s, or a version other than 0 or 1;
+- targeted maximum luminance over 10000; `maxscl`, average or percentile values over 100000;
+  percentages over 100 or not ascending; fraction of bright pixels over 1000;
+- a rotation angle over 180, a semi-axis of 0, or an external semi-major axis below the
+  internal one;
+- in version 1: other than nine percentiles, more than nine anchors, a second window, a peak
+  luminance table or a saturation weight.
 
-| Field                              | Bits | Notes                                            |
-|------------------------------------|------|--------------------------------------------------|
-| `upper_left_corner_x`              | 16   |                                                  |
-| `upper_left_corner_y`              | 16   |                                                  |
-| `lower_right_corner_x`             | 16   |                                                  |
-| `lower_right_corner_y`             | 16   |                                                  |
-| `center_of_ellipse_x`              | 16   |                                                  |
-| `center_of_ellipse_y`              | 16   |                                                  |
-| `rotation_angle`                   | 8    |                                                  |
-| `semimajor_axis_internal_ellipse`  | 16   |                                                  |
-| `semimajor_axis_external_ellipse`  | 16   |                                                  |
-| `semiminor_axis_external_ellipse`  | 16   |                                                  |
-| `overlap_process_option`           | 1    |                                                  |
-| `maxscl`                           | 3×17 | Maximum scene-referred linear values (R, G, B)   |
-| `average_maxrgb`                   | 17   |                                                  |
-| `distribution_maxrgb`              | —    | See `DistributionMaxrgb`                         |
-| `fraction_bright_pixels`           | 10   |                                                  |
-| `tone_mapping_flag`                | 1    |                                                  |
-| `knee_point`                       | —    | `None` when `tone_mapping_flag` is `false`; see `KneePoint` |
-| `bezier_curve_anchors`             | —    | Empty when `tone_mapping_flag` is `false`; see `BezierAnchors` |
+Not checked: that a Bezier curve is monotonic (section 8.7.4), the values of the second and
+third percentiles (section 8.5.4) and whether a window lies within the picture.
+
+Single implementations are looser or stricter than this. Each difference is a field of
+`options.rules`, off by default; `decode_with` warns by it and `encode_with` refuses by it:
+
+| Rule | Effect | Whose |
+|------|--------|-------|
+| `ten_percentiles_in_version_1` | allows ten percentiles, which some content has | `hdr10plus_tool` |
+| `only_version_1` | refuses version 0 | `hdr10plus_tool` |
+| `only_recommended_percentages` | the recommended percentages only | `hdr10plus_tool`, GStreamer |
+| `version_1_counts_in_every_version` | nine percentiles and at most nine anchors in version 0 too | GStreamer |
+| `zero_bright_fraction_in_version_1` | fraction of bright pixels 0 | GStreamer |
+| `tables_of_at_least_two` | no table of one row or column | FFmpeg |
+| `zero_luminance_exactly_without_tone_mapping` | targeted luminance 0 exactly without tone mapping | `hdr10plus_tool` |
+
+A refusal under these limits or rules is `EncodeError::OutsideStandard`, with the value and,
+in HDR10+, the window. `FieldOutOfRange` means the value cannot be written at all.
+
+Some senders write content outside all of these. To pass it on, set
+`options.limits = ValueLimits::FieldWidths`: `encode` then writes whatever its field holds.
+`Hdr10PlusMetadata::default()` is a version 1 message with the nine recommended percentages.
+
+### Settings
+
+Implementations differ in two places. `decode_with` and `encode_with` take a
+`Hdr10PlusOptions`; `decode` and `encode` use its default, which most implementations do.
+
+| Field | Default | Other |
+|-------|---------|-------|
+| `window_geometry` | `AfterFirstWindow` | `EveryWindowInVersion0`: the first window carries geometry too, in version 0 |
+| `saturation_weight` | `PerWindow` | `PerMessage`: one flag and weight after all the tone mapping, held by the first window |
+| `limits` | `Standard` | `FieldWidths`: see [Value limits](#value-limits) |
+
+The two differ only with several windows, or for window geometry in version 0.
+
+### `WindowGeometry`
+
+`upper_left_corner_x` and `_y`, `lower_right_corner_x` and `_y` and `center_of_ellipse_x`
+and `_y` (16 bits each), `rotation_angle` (8), `semimajor_axis_internal_ellipse`,
+`semimajor_axis_external_ellipse` and `semiminor_axis_external_ellipse` (16 each), and
+`overlap_process_option` (1). `encode` refuses geometry where the layout places none, and a
+window without it where the layout places it.
+
+### `ToneMapping`
+
+| Field                  | Notes               |
+|------------------------|---------------------|
+| `knee_point`           | See `KneePoint`     |
+| `bezier_curve_anchors` | See `BezierAnchors` |
 
 ### `DistributionMaxrgb`
 
@@ -156,7 +131,8 @@ are valid.
 
 ### `BezierAnchors`
 
-`count` (up to 9) entries; only `anchors[..count]` is valid. Each anchor is 10 bits.
+`count` entries, up to 15 in version 0 and 9 in version 1; only `anchors[..count]` is valid.
+Each anchor is 10 bits.
 
 ### `ActualPeakLuminance`
 
@@ -169,21 +145,38 @@ Top-level fields:
 
 | Field                                         | Bits | Notes                                        |
 |-----------------------------------------------|------|----------------------------------------------|
-| `itu_t_t35_country_code`                      | 8    |                                              |
-| `terminal_provider_code`                      | 16   |                                              |
-| `terminal_provider_oriented_code_message_idc` | 8    |                                              |
+| `itu_t_t35_country_code`                      | 8    | `0xB5`                                       |
+| `terminal_provider_code`                      | 16   | `0x003A`                                     |
+| `terminal_provider_oriented_code_message_idc` | 8    | 0                                            |
 | `sl_hdr_mode_value_minus1`                    | 4    | Stored as mode − 1                           |
 | `sl_hdr_spec_major_version_idc`               | 4    |                                              |
 | `sl_hdr_spec_minor_version_idc`               | 7    |                                              |
-| `sl_hdr_cancel_flag`                          | 1    | When `true`, all parameters are cancelled and `body` is `None` |
-| `body`                                        | —    | `None` when `sl_hdr_cancel_flag` is `true`; see `SlHdrBody` |
+| `body`                                        | —    | `None` when the `sl_hdr_cancel_flag` bit is set (all parameters cancelled); see `SlHdrBody` |
+
+`decode` warns about a header other than these and about values ETSI TS 103 433-1 does not
+allow, and `encode` refuses them unless `SlHdrOptions::limits` is
+`ValueLimits::FieldWidths`: `sl_hdr_mode_value_minus1` over 2; original picture primaries
+other than 1, 9 and 12, or target primaries other than 1 and 9; a mastering maximum under
+125 cd/m²; matrix coefficients over 1023, injection over 8191, k0 over 63 or k1 over 127;
+more table points than allowed, or mode-1 values over 8192 and 8191 (luminance x and y) and
+2048 and 2047 (colour x and y); and reserved gamut mapping modes.
+
+The Amlogic receiver differs from this. Each difference is a field of `options.rules`, off by
+default, as for [HDR10+](#value-limits):
+
+| Rule | Effect |
+|------|--------|
+| `message_idc_1` | also allows message idc 1, whose layout (a 17-bit repetition period for the persistence flag) is read and written with or without the rule |
+| `mode_value_of_0_or_1` | refuses `sl_hdr_mode_value_minus1` 2 |
+| `picture_and_display_info_required` | the target picture and source mastering display must be described |
+| `target_of_100_and_0` | the target picture is 100 cd/m² at most and 0 at least |
+| `curves_of_65_points` | both table-based curves have 65 points |
 
 ### `SlHdrBody`
 
 | Field                        | Bits | Notes                                                     |
 |------------------------------|------|-----------------------------------------------------------|
 | `sl_hdr_persistence_flag`    | 1    |                                                           |
-| `sl_hdr_payload_mode`        | 3    | 0 = tone-mapping, 1 = luminance/colour mapping; others warn |
 | `original_picture_info`      | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `target_picture_info`        | —    | `None` when not present; see `SlHdrPictureInfo`           |
 | `src_mdcv_info`              | —    | `None` when not present; see `SlHdrMdcvInfo`              |
@@ -193,8 +186,9 @@ Top-level fields:
 | `payload`                    | —    | See `SlHdrPayload`                                        |
 | `extension`                  | —    | `alloc`/`std` builds only; see note below                 |
 
-`extension` is `None` in bare `no_std` builds — the extension bytes are not retained,
-so encoding a decoded extension-carrying stream is lossy in that configuration.
+Bare `no_std` builds have no `extension` field. `decode` there warns, and sets
+`extension_not_retained`; `encode` refuses a value with that set, in every build, so that
+the extension is not dropped unnoticed. Clear it to write the message without one.
 
 ### `SlHdrPictureInfo`
 
@@ -220,7 +214,7 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 |-----------------|-----------------------|------------------------------------------|
 | `Mode0(..)`     | 0                     | Tone-mapping tables; see `SlHdrMode0`    |
 | `Mode1(..)`     | 1                     | Luminance/colour mapping; see `SlHdrMode1` |
-| `Unknown(u8)`   | any other             | Raw mode byte preserved; encode is lossy |
+| `Unknown(u8)`   | any other             | The mode as read. Nothing after the coefficients is read, and `encode` refuses it |
 
 ### `SlHdrMode0`
 
@@ -231,51 +225,79 @@ so encoding a decoded extension-carrying stream is lossy in that configuration.
 | `shadow_gain_control`                          | 8    |                                  |
 | `highlight_gain_control`                       | 8    |                                  |
 | `mid_tone_width_adjustment_factor`             | 8    |                                  |
-| `tone_mapping_output_fine_tuning`              | —    | Up to 15 (x, y) byte pairs; see `SlHdrTable15` |
-| `saturation_gain`                              | —    | Up to 15 (x, y) byte pairs; see `SlHdrTable15` |
+| `tone_mapping_output_fine_tuning`              | —    | Up to 10 (x, y) byte pairs; see `SlHdrTable15` |
+| `saturation_gain`                              | —    | Up to 6 (x, y) byte pairs; see `SlHdrTable15` |
 
 ### `SlHdrMode1`
 
 | Field                       | Bits | Notes                                                         |
 |-----------------------------|------|---------------------------------------------------------------|
-| `lm_uniform_sampling_flag`  | 1    | When `true`, `luminance_mapping.x` is absent from the bitstream and holds zeros |
-| `luminance_mapping`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
-| `cc_uniform_sampling_flag`  | 1    | When `true`, `colour_correction.x` is absent from the bitstream and holds zeros |
-| `colour_correction`         | —    | Up to 127 (x, y) u16 pairs; see `SlHdrTable127`              |
+| `luminance_mapping`         | —    | Up to 65 (x, y) u16 pairs; see `SlHdrTable127`              |
+| `colour_correction`         | —    | Up to 65 (x, y) u16 pairs; see `SlHdrTable127`              |
 
 ### `SlHdrTable15` / `SlHdrTable127`
 
 Both tables use a `count` field (4 bits for `SlHdrTable15`, 7 bits for `SlHdrTable127`)
-and parallel `x` / `y` arrays; only `[..count]` is valid. `SlHdrTable15` entries are
+and parallel `x` / `y` arrays; only `[..count]` is valid. ETSI TS 103 433-1 allows fewer entries
+than the fields hold: 10 for `tone_mapping_output_fine_tuning`, 6 for `saturation_gain` and
+65 for each mode-1 table (see the value limits above). `SlHdrTable15` entries are
 `u8`; `SlHdrTable127` entries are `u16`.
+
+`SlHdrTable127::x` is `None` when the table is sampled uniformly: its
+`lm_uniform_sampling_flag` or `cc_uniform_sampling_flag` bit is set and no X values are sent.
+
+### Gamut mapping
+
+`SlHdrBody::gamut_mapping` is the block that follows the payload when the target picture is
+BT.709 (`target_picture_info.primaries` 1) and the mastering display's gamut is wider. The
+source mastering display values say the gamut, by which of BT.709, BT.2020 and P3-D65 they
+are closest to. A message without them leaves it to other metadata: `decode_with` and
+`encode_with` take it in `SlHdrOptions::mastering_gamut`. `encode` refuses a block that does
+not follow this rule.
+
+Unstated, `decode` warns, and reads a block if the message has an extension or bytes left
+for one. With an extension and no block that is wrong, and nothing in the message shows it:
+state the gamut where it is known. `encode` then takes a block or none, but not an extension
+without a block.
+
+| `SlHdrGamutMapping` | `gamut_mapping_mode` |
+|---------------------|----------------------|
+| `Mode(mode)` | A mode without parameters: 0, 2, 3 or 64 to 127; others are reserved, warned about and not written |
+| `Parameters(params)` | 1, followed by `SlHdrGamutParams` |
+
+In `SlHdrGamutParams` a `None` field is one the message leaves out, which the mode before it
+decides; `encode` refuses a field that is there when its mode says it is not, or missing when
+it says it is.
+
+## The HDR10+ Vendor-Specific InfoFrame
+
+HDR10+ has a second form on the wire: a Vendor-Specific InfoFrame (type 0x81, OUI bytes
+`8B 84 90`, version 1, length 27) with a cut of the metadata.
+`cartouche::hdr10plus_vsif::Hdr10PlusVsif` reads and writes it, and `decode` returns it.
+Its fields hold the values as sent; making one from `Hdr10PlusMetadata` is the caller's.
+
+| Byte | Content |
+|------|---------|
+| PB4 | [7:6] `application_version`, [5:1] `targeted_max_luminance` (steps of 32 cd/m²) |
+| PB5 | `average_maxrgb` (steps of 16 cd/m²) |
+| PB6–PB14 | `distribution` (steps of 16 cd/m²; in version 1 the third is sent as it is) |
+| PB15 | [7:4] `anchor_count`, [3:0] `knee_point_x` bits 9–6 |
+| PB16 | [7:2] `knee_point_x` bits 5–0, [1:0] `knee_point_y` bits 9–8 |
+| PB17 | `knee_point_y` bits 7–0 |
+| PB18–PB26 | `anchors` |
+| PB27 | [7] `graphics_overlay`, [6] `no_delay` |
+
+The knee point and anchors have two bits fewer than the metadata's.
 
 ## Warnings
 
-Warnings from fragment decoding and sequence assembly are returned on the
-`Decoded<DynamicHdrInfoFrame, DynamicHdrWarning>` wrapper. Up to 4 format-level warnings
-(from HDR10+ or SL-HDR payload parsing) are forwarded; further warnings are silently
-dropped.
-
-| Variant                        | Meaning                                                                                  |
-|--------------------------------|------------------------------------------------------------------------------------------|
-| `ChecksumMismatch { expected, found }` | A packet's checksum byte does not make the 31-byte sum equal zero. Decoding continues. |
-| `ReservedFieldNonZero { byte, bit }` | A reserved bit in the payload was set. Decoding continues.                         |
+| Warning | When |
+|---------|------|
 | `UnknownEnumValue { field, raw }` | A field carried a value outside the defined set. Decoding continues with the raw value. |
-| `OutOfOrderPacket { index, found }` | A packet's `seq_num` did not match its position in the sequence slice.             |
-| `InconsistentTotalBytes { packet, expected, found }` | A packet's `total_bytes` header field differs from the first packet's value. |
-| `InconsistentFormatId { packet, expected, found }` | A packet's `format_id` header field differs from the first packet's value.   |
-
-## Fragment wire layout
-
-Each 31-byte Dynamic HDR packet has the following structure:
-
-```
-Byte  0:     type_code = 0x20
-Byte  1:     version   = 0x01
-Byte  2:     length    = 4 + chunk_len  (chunk_len ≤ 23; length > 27 is a DecodeError)
-Byte  3:     checksum  (sum of all 31 bytes must be 0x00 mod 256)
-Byte  4:     seq_num   (PB0 — zero-based packet index)
-Bytes 5–6:   total_bytes little-endian (PB1–2)
-Byte  7:     format_id (PB3)
-Bytes 8–30:  metadata chunk (PB4–26; bytes 8..8+chunk_len carry data; remainder zero)
-```
+| `UnexpectedHeader { field, found }` | An identifying header field does not hold its format's value. |
+| `ValueOutOfRange { field, value }` | A value is outside the range its standard allows. It is kept as read. |
+| `Required { field }` | Data a rule in the options requires is not there. |
+| `NotAllowedInVersion { field }` | Data is there that the HDR10+ version does not allow. |
+| `MasteringGamutAssumed` | An SL-HDR message did not say the mastering gamut, and the caller did not either. |
+| `DataNotRead { bytes }` | The data goes on after the metadata, or the last byte's padding is not zero. |
+| `DataNotRetained { field }` | Without `alloc`, an SL-HDR extension was not kept. |

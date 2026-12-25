@@ -47,13 +47,14 @@ Two invariants must hold for any 31-byte input:
 2. **Round-trip identity** — for any well-formed frame, `decode(frame.into_packets().next())
    == frame` (modulo checksum, which is always recomputed on encode).
 
-Five fuzz targets live in `fuzz/fuzz_targets/`, one per InfoFrame type:
+The fuzz targets live in `fuzz/fuzz_targets/`:
 
 - `avi` — exercises `AviInfoFrame::decode`
 - `audio` — exercises `AudioInfoFrame::decode`
 - `hdr_static` — exercises `HdrStaticInfoFrame::decode`
 - `hdmi_forum_vsi` — exercises `HdmiForumVsi::decode`
-- `dynamic_hdr` — exercises `DynamicHdrInfoFrame::decode_sequence`
+- `dynamic_hdr` — exercises `Hdr10PlusMetadata` and `SlHdrMetadata`, decode and encode
+- `data_island` — exercises `decode_packet`, every packet and InfoFrame it reaches
 
 All targets are set up using `cargo-fuzz` with libFuzzer. `cargo-fuzz` requires nightly;
 the library itself stays on stable.
@@ -89,7 +90,7 @@ The corpus is cached between runs. Crash artifacts are uploaded automatically on
 
 After each deep run, each target uploads its minimised corpus as a workflow artifact. A
 final `update-corpus` job assembles all corpora and opens a `ci/fuzz-corpus` PR if any
-corpus file changed — one PR per deep run covering all five targets.
+corpus file changed — one PR per deep run covering every target.
 
 ## Builds
 
@@ -116,9 +117,22 @@ values.
 
 The test suite reflects that balance:
 
-- `DecodeError::Truncated` is the only hard failure; everything else returns a frame with
-  warnings attached.
+- For a single packet the hard failures are `DecodeError::Truncated` and, for the SPD, HDMI
+  1.4 and HDR10+ Vendor-Specific InfoFrames, another version or a length too short for the
+  content; everything else returns a frame with warnings attached. Dynamic metadata is also
+  refused when it does not parse.
 - Round-trip tests cover every field variant to confirm that no information is lost or
   corrupted in the encode/decode cycle.
 - Warning tests confirm that anomalous inputs are surfaced to the caller rather than
   silently discarded.
+
+## Mutation testing
+
+Coverage shows which lines the tests run; mutation testing shows whether they would notice
+those lines being wrong. [`cargo-mutants`](https://mutants.rs) makes one small change at a
+time and runs the tests again: a change no test fails on is a missed mutant.
+
+On a pull request CI tests the mutants in the changed lines and fails on a miss. Weekly, and
+by hand, it tests all of them and keeps the misses in one issue labelled `mutants`. A mutant
+that no test can catch is excluded in `.cargo/mutants.toml`, with the reason, and listed in
+`.cargo/mutants-excluded.txt`.

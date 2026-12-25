@@ -1,9 +1,9 @@
 [package]
 name = "cartouche"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Encoding and decoding for HDMI InfoFrames."
+description = "Encoding and decoding for HDMI InfoFrames and other data island packets."
 readme = "README.md"
 license = "MPL-2.0"
 repository = "https://github.com/ashlar-display/cartouche"
@@ -21,11 +21,6 @@ serde = ["dep:serde", "display-types/serde"]
 [dependencies]
 display-types = { version = "0.8.1", default-features = false }
 serde = { version = "1.0", optional = true, features = ["derive"] }
-
-# The example decodes a Dynamic HDR frame, which needs `alloc`; without it Cargo skips it.
-[[example]]
-name = "roundtrip"
-required-features = ["alloc"]
 
 [dev-dependencies]
 serde_json = "1.0.149"

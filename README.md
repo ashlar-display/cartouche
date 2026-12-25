@@ -14,15 +14,18 @@
 
 Encoding and decoding for HDMI InfoFrames.
 
-cartouche encodes and decodes HDMI 2.1 InfoFrames. All five HDMI 2.1 InfoFrame types are
-fully supported: AVI, Audio, HDR Static Metadata, HDMI Forum Vendor-Specific, and Dynamic
-HDR (HDR10+ and SL-HDR). It is a pure encoding/decoding library with no I/O and no
-allocation requirement.
+cartouche encodes and decodes HDMI InfoFrames: AVI, Audio, HDR Static Metadata, Source
+Product Description, and the HDMI 1.4, HDMI Forum and HDR10+ Vendor-Specific InfoFrames. It also
+reads and writes the other data island packets that describe or control the stream: General
+Control, Audio Clock Regeneration, ACP, ISRC1 and ISRC2, gamut metadata, and single Extended
+Metadata Packets. It reads and writes extended metadata sets, among them those for variable refresh rate and
+compression, and HDR10+ and SL-HDR dynamic metadata as the bytes such a set carries. It is a pure encoding/decoding library with no
+I/O and no allocation requirement.
 
 InfoFrames are the auxiliary metadata packets transmitted in the data island periods of an
 HDMI signal. The AVI InfoFrame signals color space and colorimetry; the HDR InfoFrames
-carry mastering metadata and dynamic tone mapping parameters; the HDMI Forum VSI signals
-ALLM, VRR, and DSC state.
+carry mastering metadata; the HDMI Forum VSI signals
+ALLM, the deep colour indication and the 3D format.
 
 ## Usage
 
@@ -30,36 +33,16 @@ ALLM, VRR, and DSC state.
 # fn main() -> Result<(), cartouche::error::DecodeError> {
 # fn transmit(_packet: &[u8; 31]) {}
 # let mut last = [0u8; 31];
-use cartouche::avi::{
-    AviInfoFrame, BarInfo, Colorimetry, ExtendedColorimetry, ItContentType,
-    NonUniformScaling, PictureAspectRatio, RgbQuantization, ScanInfo, YccQuantization,
-};
+use cartouche::avi::{AviInfoFrame, PictureAspectRatio};
 use cartouche::encode::IntoPackets;
-use display_types::ColorFormat;
 
 // Encode
-let frame = AviInfoFrame {
-    color_format: ColorFormat::Rgb444,
-    colorimetry: Colorimetry::NoData,
-    extended_colorimetry: ExtendedColorimetry::XvYCC601,
-    picture_aspect_ratio: PictureAspectRatio::SixteenByNine,
-    active_format_present: false,
-    active_format_aspect_ratio: 0,
-    bar_info: BarInfo::NotPresent,
-    scan_info: ScanInfo::NoData,
-    it_content: false,
-    it_content_type: ItContentType::Graphics,
-    rgb_quantization: RgbQuantization::Default,
-    ycc_quantization: YccQuantization::LimitedRange,
-    non_uniform_scaling: NonUniformScaling::None,
-    vic: 16,
-    pixel_repetition: 0,
-    top_bar: 0,
-    bottom_bar: 0,
-    left_bar: 0,
-    right_bar: 0,
-};
-let encoded = frame.into_packets();
+// Start from the default, every code zero (RGB, no VIC), and set what the video has. The
+// frame types can gain fields, so they are not built as struct literals.
+let mut frame = AviInfoFrame::default();
+frame.picture_aspect_ratio = PictureAspectRatio::SixteenByNine;
+frame.vic = 16;
+let encoded = frame.into_packets().expect("every field fits");
 for warning in encoded.iter_warnings() {
     eprintln!("encode warning: {:?}", warning);
 }
@@ -96,9 +79,11 @@ match decode(&packet)?.value {
     InfoFramePacket::Avi(f)          => { /* f: AviInfoFrame */ }
     InfoFramePacket::Audio(f)        => { /* f: AudioInfoFrame */ }
     InfoFramePacket::HdrStatic(f)    => { /* f: HdrStaticInfoFrame */ }
+    InfoFramePacket::Spd(f)          => { /* f: SpdInfoFrame */ }
+    InfoFramePacket::HdmiVsi(f)      => { /* f: HdmiVsi */ }
     InfoFramePacket::HdmiForumVsi(f) => { /* f: HdmiForumVsi */ }
-    InfoFramePacket::DynamicHdrFragment(frag) => { /* accumulate sequence */ }
-    InfoFramePacket::Unknown { type_code, .. } => { /* unrecognised type */ }
+    InfoFramePacket::Hdr10PlusVsif(f) => { /* f: Hdr10PlusVsif */ }
+    InfoFramePacket::Unknown { packet }  => { /* unrecognised: packet[0] is its type */ }
     _ => { /* InfoFramePacket is #[non_exhaustive]: types added in later releases */ }
 }
 # assert!(matches!(decode(&packet)?.value, InfoFramePacket::Avi(_)));
@@ -119,40 +104,36 @@ flowchart LR
 
 ## Why cartouche
 
-**Complete coverage.** All five HDMI 2.1 InfoFrame type codes are fully encoded and
-decoded: AVI, Audio, HDR Static, HDMI Forum VSI, and Dynamic HDR (HDR10+ and SL-HDR
-metadata structs included).
+**Complete coverage.** Every InfoFrame and packet listed above is both encoded and decoded,
+HDR10+ and SL-HDR metadata bytes included. Where public sources do not settle what bytes mean,
+they are carried as they are.
 
-**Typed fields, not raw bytes.** Color spaces are enums, not integers. VICs are 7-bit
-wire values; out-of-range values produce an encode warning rather than being silently
-truncated. Raw bytes appear only in `Unknown` variants, where they are preserved exactly
-because the type is not understood.
+**Typed fields, not raw bytes.** Color spaces are enums, not integers. A value too wide
+for its field is refused on encode rather than cut to fit. Raw bytes appear only where public sources do not say
+what they mean, and there they are preserved exactly. A reserved HDMI video format keeps its
+code; what follows it is not kept, and non-zero bytes there are warned about.
 
 **Warnings without data loss.** Anomalous values (bad checksum, reserved field,
-out-of-range value) produce a warning, not an error. On decode the warning is attached to
+out-of-range value) produce a warning rather than an error. On decode the warning is attached to
 the returned frame; on encode it is attached to the returned `Decoded`. The caller
-receives the data and the warning; nothing is silently discarded. Truncation is the
-only hard error.
+receives the data and the warning; nothing is silently discarded. Decoding fails only
+where no value can be made of the bytes: a length or version that cannot be read, or
+dynamic metadata that does not parse.
 
-**Dynamic HDR is first-class.** The `IntoPackets` abstraction and the decode API are
-designed for both single-packet and multi-packet (Dynamic HDR) frame types from the
-start. For the four traditional types the transmission loop is already uniform:
+**One transmission loop.** Every InfoFrame is sent the same way:
 
 ```rust
 # use cartouche::encode::IntoPackets;
 # fn transmit(_packet: &[u8; 31]) {}
-# fn send(frame: cartouche::avi::AviInfoFrame) {
-let encoded = frame.into_packets();
+# fn send(frame: cartouche::avi::AviInfoFrame) -> Result<(), cartouche::error::EncodeError> {
+let encoded = frame.into_packets()?;
 // check encoded.iter_warnings()
 for packet in encoded.value {
     transmit(&packet);
 }
+# Ok(())
 # }
 ```
-
-Dynamic HDR is fully supported: fragment decode, sequence assembly into typed
-`Hdr10PlusMetadata` or `SlHdrMetadata` structs, and `IntoPackets` encoding are all
-available and work without allocation.
 
 **No allocation.** All encoding and decoding is done without a heap. The `Iter`
 associated type on `IntoPackets` is a state machine that owns the frame — no `Vec`,
@@ -168,9 +149,9 @@ no lifetime parameters.
 | `alloc` | no      | Enables `alloc` without `std`; `Decoded<T,W>` uses `Vec<W>` |
 | `serde` | no      | Derives `Serialize`/`Deserialize` on all public types        |
 
-Without `alloc` or `std`, `Decoded<T, W>` stores up to 8 warnings in a fixed
-`[Option<W>; 8]` array. Access is always through `iter_warnings()`, which is portable
-across all build configurations.
+Without `alloc` or `std`, `Decoded<T, W>` keeps up to 8 warnings in a fixed
+array: `warnings_dropped()` counts any past that. The API, `iter_warnings()` and
+`warnings_dropped()`, is the same in every build.
 
 ## `no_std` builds
 
@@ -180,10 +161,8 @@ decoding touches the heap.
 
 The `alloc` feature (implied by `std`) has two effects. First, `Decoded<T, W>`'s warning
 storage switches from a fixed `[Option<W>; 8]` array to a `Vec<W>`, removing the 8-warning
-cap. Second, `DynamicHdrInfoFrame::Unknown` retains the raw payload bytes in its `payload`
-field, making unrecognised formats re-encodable; in bare builds the payload is discarded.
-All encode and decode behaviour — including full HDR10+ and SL-HDR parsing — is otherwise
-identical across build tiers.
+cap. Second, an SL-HDR extension, whose length varies, is kept; in bare builds it is warned
+about and discarded. All other behaviour is identical across build tiers.
 
 ## Stack position
 
@@ -222,6 +201,7 @@ flowchart LR
 Extended documentation lives under [`doc/`](doc/).
 
 - [`doc/architecture.md`](doc/architecture.md) — wire format, encode/decode abstraction, InfoFrame types, and design principles
+- [`doc/data-island.md`](doc/data-island.md) — `decode_packet` and the packets that are not InfoFrames
 - [`doc/setup.md`](doc/setup.md) — build, test, and fuzzing commands
 - [`doc/testing.md`](doc/testing.md) — testing strategy and fuzz targets
 - [`doc/roadmap.md`](doc/roadmap.md) — planned features and future work

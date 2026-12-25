@@ -38,7 +38,9 @@ is fine.
   Where implementations differ, the behaviour is a setting with the majority as default.
 - Keep `no_std` compatibility. All encoding and decoding must compile without `alloc` or
   `std`. Warning storage is feature-gated; use `iter_warnings()` for portable access.
-- All public structs and enums must be `#[non_exhaustive]`.
+- All public enums, and all public structs with public fields, must be
+  `#[non_exhaustive]`, with a `Default` or a constructor. An exception is listed in
+  `doc/architecture.md`.
 
 ## Commit and PR expectations
 

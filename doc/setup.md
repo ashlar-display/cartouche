@@ -114,6 +114,17 @@ cargo +nightly fuzz run audio
 cargo +nightly fuzz run hdr_static
 cargo +nightly fuzz run hdmi_forum_vsi
 cargo +nightly fuzz run dynamic_hdr
+cargo +nightly fuzz run data_island
 ```
 
 See [`doc/testing.md`](testing.md) for long-campaign workflows and corpus management.
+
+## Mutation testing
+
+```sh
+cargo install cargo-mutants --locked
+cargo mutants --all-features
+cargo mutants --no-default-features
+```
+
+The results go to `mutants.out/`. See [testing.md](testing.md#mutation-testing).
