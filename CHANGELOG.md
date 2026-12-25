@@ -151,6 +151,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The documentation of `StaticMetadataType1::min_mastering_luminance` gave its unit as
+  cd/m². It is 0.0001 cd/m²; the value was and is sent as given.
 - The `expected` value of every `ChecksumMismatch` warning was wrong: it was computed
   from bytes that included the checksum received and left out the last one.
 - HDR10+ encoding wrote a bitstream that decoded wrongly when a flag and the data it

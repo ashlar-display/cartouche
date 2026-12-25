@@ -26,8 +26,8 @@ pub enum Eotf {
 /// level metadata (MaxCLL / MaxFALL).
 ///
 /// All chromaticity values are in units of 0.00002 (i.e. divide by 50 000 to
-/// get CIE 1931 xy). Mastering luminance values are in cd/m²; MaxCLL and
-/// MaxFALL are in cd/m².
+/// get CIE 1931 xy). The maximum mastering luminance, MaxCLL and MaxFALL
+/// are in cd/m²; the minimum mastering luminance is in units of 0.0001 cd/m².
 ///
 /// The three primaries are in the order of the wire and carry no colour names, because
 /// senders disagree on it. Red, green, blue: gamescope 7b1e43e0
@@ -46,7 +46,9 @@ pub struct StaticMetadataType1 {
     pub white_point: [u16; 2],
     /// Maximum mastering display luminance in cd/m².
     pub max_mastering_luminance: u16,
-    /// Minimum mastering display luminance in cd/m².
+    /// Minimum mastering display luminance in units of 0.0001 cd/m²: 50 is 0.005 cd/m².
+    /// torvalds/linux 4dce97c6 `include/uapi/drm/drm_mode.h:1057-1063`, `KWin` f9b25151
+    /// `src/backends/drm/drm_pipeline.cpp:769-770`.
     pub min_mastering_luminance: u16,
     /// Maximum Content Light Level (MaxCLL) in cd/m².
     pub max_cll: u16,
