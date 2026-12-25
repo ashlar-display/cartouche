@@ -320,17 +320,15 @@ the color space, colorimetry, quantization range, aspect ratio, active format, V
 pixel repetition count. A correctly configured AVI InfoFrame is required for the sink to
 display the signal correctly.
 
-The AVI InfoFrame is defined in CEA-861. HDMI 2.1 extends it with the Additional
-Colorimetry Extension (ACE) field for wide-color-gamut formats (DCI-P3, BT.2100, and
-others) that the original colorimetry field cannot express.
+`ExtendedColorimetry` can say that the colorimetry is named in a further field, the
+additional colorimetry. The crate does not read or write that field: such a frame goes out
+without saying which colorimetry it is.
 
 Notable complexity:
 
 - The extended colorimetry field is only valid when the primary colorimetry field is
   set to `Extended`; decode must reconstruct the intended colorimetry from both fields
   together.
-- The ACE field is only valid when the extended colorimetry field indicates it; the
-  full colorimetry path spans three fields.
 - The bar data fields (top/bottom/left/right bar pixel counts) are present only when
   their respective "bar data present" flags are set; unused fields contain undefined bytes
   that must not be interpreted.
