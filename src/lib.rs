@@ -1,9 +1,10 @@
-//! Encoding and decoding for HDMI InfoFrames.
+//! Encoding and decoding for HDMI InfoFrames and the other data island packets.
 //!
 //! `cartouche` encodes and decodes HDMI InfoFrames (AVI, Audio, HDR Static Metadata, Source
-//! Product Description, and the HDMI 1.4 and HDMI Forum Vendor-Specific InfoFrames), the
-//! other data island packets that describe or control the stream ([`data_island`]), and
-//! HDR10+ and SL-HDR dynamic metadata as bytes ([`dynamic_hdr`]). It is a pure encoding/decoding library with no I/O and no allocation
+//! Product Description, and the HDMI 1.4, HDMI Forum and HDR10+ Vendor-Specific InfoFrames),
+//! the other data island packets that describe or control the stream, extended metadata sets
+//! among them ([`data_island`]), and HDR10+ and SL-HDR dynamic metadata as bytes
+//! ([`dynamic_hdr`]). It is a pure encoding/decoding library with no I/O and no allocation
 //! requirement.
 //!
 //! # Features
@@ -11,7 +12,8 @@
 //! - `std` (default, implies `alloc`): enables `std` support. `Decoded<T, W>` uses
 //!   `Vec<W>` for warning storage.
 //! - `alloc`: enables `alloc` support without `std`. `Decoded<T, W>` uses `Vec<W>`.
-//! - `serde`: derives `Serialize` and `Deserialize` on all public types.
+//! - `serde`: `Serialize` on the public data types, and `Deserialize` on those that own their
+//!   data and are not warnings.
 //!
 //! Without `alloc` or `std`, warning storage falls back to a fixed `[Option<W>; 8]`
 //! array, and an SL-HDR extension, which needs a heap to keep, is warned about and not
