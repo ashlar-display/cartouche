@@ -190,6 +190,10 @@ pub struct AudioInfoFrame {
 impl AudioInfoFrame {
     /// Every code zero, so that every data byte is: the sink takes the coding type, channel
     /// count, sample frequency and size from the audio stream.
+    ///
+    /// [`channel_allocation`](Self::channel_allocation) 0 says stereo. Set it with the
+    /// channel count for more than two channels: a count that does not match it is sent
+    /// with no warning.
     #[must_use]
     pub const fn new() -> Self {
         Self {

@@ -262,8 +262,13 @@ pub struct AviInfoFrame {
 }
 
 impl AviInfoFrame {
-    /// Every code zero, so that every data byte is: RGB, no VIC, and nothing said of the
-    /// rest.
+    /// Every code zero, so that every data byte is: RGB, no VIC, no colorimetry or aspect
+    /// ratio given.
+    ///
+    /// Zero is a statement in two fields, sent with no warning if they are forgotten:
+    /// [`ycc_quantization`](Self::ycc_quantization) says limited range, so set it for
+    /// full-range YCbCr, and [`pixel_repetition`](Self::pixel_repetition) says that each
+    /// pixel is sent once.
     #[must_use]
     pub const fn new() -> Self {
         Self {
