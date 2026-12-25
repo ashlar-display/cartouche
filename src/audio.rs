@@ -187,10 +187,11 @@ pub struct AudioInfoFrame {
     pub downmix_inhibit: bool,
 }
 
-impl Default for AudioInfoFrame {
+impl AudioInfoFrame {
     /// Every code zero, so that every data byte is: the sink takes the coding type, channel
     /// count, sample frequency and size from the audio stream.
-    fn default() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             coding_type: AudioCodingType::ReferToStream,
             channel_count: ChannelCount::ReferToStream,
@@ -202,6 +203,13 @@ impl Default for AudioInfoFrame {
             lfe_playback_level: LfePlaybackLevel::NoInfo,
             downmix_inhibit: false,
         }
+    }
+}
+
+impl Default for AudioInfoFrame {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
     }
 }
 

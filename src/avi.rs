@@ -261,10 +261,11 @@ pub struct AviInfoFrame {
     pub right_bar: u16,
 }
 
-impl Default for AviInfoFrame {
+impl AviInfoFrame {
     /// Every code zero, so that every data byte is: RGB, no VIC, and nothing said of the
     /// rest.
-    fn default() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             color_format: ColorFormat::Rgb444,
             active_format_present: false,
@@ -286,6 +287,13 @@ impl Default for AviInfoFrame {
             left_bar: 0,
             right_bar: 0,
         }
+    }
+}
+
+impl Default for AviInfoFrame {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
     }
 }
 

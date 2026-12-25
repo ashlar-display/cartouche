@@ -72,7 +72,7 @@ const MAX_3D_DATA: usize = 21;
 /// - PB6, with 3D: 3D structure \[7:4\], flags \[3:0\]
 /// - PB7 on, with 3D: what the structure and the flags announce
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HdmiForumVsi {
     /// Auto Low Latency Mode: asks the sink for its lowest latency processing.
@@ -86,6 +86,26 @@ pub struct HdmiForumVsi {
     /// send a length of 5 (0 here). `Xilinx`'s sends 6 (1), and its receiver takes no
     /// fewer than 7 (2).
     pub padding: u8,
+}
+
+impl HdmiForumVsi {
+    /// A frame that asks for and announces nothing.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            allm: false,
+            deep_color: None,
+            three_d: None,
+            padding: 0,
+        }
+    }
+}
+
+impl Default for HdmiForumVsi {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The 3D part of an [`HdmiForumVsi`], from PB6 on.

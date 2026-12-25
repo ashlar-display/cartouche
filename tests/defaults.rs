@@ -39,3 +39,30 @@ fn a_new_hdr_static_frame_holds_what_it_was_given() {
     assert_eq!(packet[4], 2);
     assert_eq!(packet[5..], [0; 26]);
 }
+
+/// A frame can be built at compile time, for a table in flash.
+static HDR: HdrStaticInfoFrame = {
+    let mut metadata = StaticMetadataType1::new();
+    metadata.max_cll = 1000;
+    HdrStaticInfoFrame::new(Eotf::Hlg, StaticMetadata::Type1(metadata))
+};
+static AVI: AviInfoFrame = {
+    let mut frame = AviInfoFrame::new();
+    frame.vic = 16;
+    frame
+};
+static AUDIO: AudioInfoFrame = AudioInfoFrame::new();
+static FORUM: HdmiForumVsi = {
+    let mut frame = HdmiForumVsi::new();
+    frame.allm = true;
+    frame
+};
+
+#[test]
+fn frames_are_built_in_statics() {
+    assert_eq!(sent(HDR.clone())[4], 3);
+    assert_eq!(sent(HDR.clone())[26..28], 1000u16.to_le_bytes());
+    assert_eq!(sent(AVI.clone())[7], 16);
+    assert_eq!(AUDIO, AudioInfoFrame::default());
+    assert_eq!(sent(FORUM.clone())[8], 0x02);
+}

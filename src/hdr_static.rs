@@ -37,7 +37,7 @@ pub enum Eotf {
 /// 44c281f0 `drivers/media/enhancement/amvecm/amcsc.c:977-981`. Which colour a point is
 /// shows in its coordinates: [`rgb_primaries`](Self::rgb_primaries).
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StaticMetadataType1 {
     /// The mastering display's three primaries, (x, y) × 50 000 each, in wire order.
@@ -54,6 +54,28 @@ pub struct StaticMetadataType1 {
     pub max_cll: u16,
     /// Maximum Frame-Average Light Level (MaxFALL) in cd/m².
     pub max_fall: u16,
+}
+
+impl StaticMetadataType1 {
+    /// Every value zero.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            display_primaries: [[0; 2]; 3],
+            white_point: [0; 2],
+            max_mastering_luminance: 0,
+            min_mastering_luminance: 0,
+            max_cll: 0,
+            max_fall: 0,
+        }
+    }
+}
+
+impl Default for StaticMetadataType1 {
+    /// The same as [`new`](Self::new).
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The three primaries by colour, (x, y) × 50 000 each.
