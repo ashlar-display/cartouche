@@ -118,7 +118,8 @@ impl<'a> BitReader<'a> {
             let shift = avail - take;
             let mask = ((1u16 << take) - 1) as u8;
             let bits = (self.data[self.byte_pos] >> shift) & mask;
-            result = (result << take) | bits as u32;
+            // The shift leaves the low `take` bits empty, so the new bits are added.
+            result = (result << take) + bits as u32;
             self.bit_pos += take;
             if self.bit_pos == 8 {
                 self.byte_pos += 1;
