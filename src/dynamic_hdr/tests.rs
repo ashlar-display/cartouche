@@ -749,6 +749,27 @@ mod serde_tests {
         }
     }
 
+    /// The error says what was expected, or how long the refused table was.
+    #[test]
+    fn slhdr_table127_says_why_it_does_not_read() {
+        use alloc::{format, string::ToString};
+
+        let error = |json: &str| {
+            serde_json::from_str::<SlHdrTable127>(json)
+                .unwrap_err()
+                .to_string()
+        };
+        let table = error("5");
+        assert!(table.contains("struct SlHdrTable127"), "{table}");
+        let values = error("[1,null,5]");
+        assert!(
+            values.contains("a sequence of up to 127 u16 values"),
+            "{values}"
+        );
+        let long = error(&format!("[1,null,{:?}]", [0u16; 128]));
+        assert!(long.contains("invalid length 128"), "{long}");
+    }
+
     #[test]
     fn slhdr_table127_that_would_lose_data_does_not_serialize() {
         let full = SlHdrTable127 {

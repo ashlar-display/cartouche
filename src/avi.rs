@@ -565,7 +565,8 @@ impl IntoPackets for AviInfoFrame {
             ScanInfo::Overscanned => 1,
             ScanInfo::Underscanned => 2,
         };
-        hp[3] = (y_raw << 5) | ((self.active_format_present as u8) << 4) | (b_raw << 2) | s_raw;
+        // The fields of a byte do not overlap, so they are added.
+        hp[3] = (y_raw << 5) + ((self.active_format_present as u8) << 4) + (b_raw << 2) + s_raw;
 
         // PB2: C1[7]|C0[6]|M1[5]|M0[4]|R3[3]|R2[2]|R1[1]|R0[0]
         let c_raw: u8 = match self.colorimetry {
@@ -579,7 +580,6 @@ impl IntoPackets for AviInfoFrame {
             PictureAspectRatio::FourByThree => 1,
             PictureAspectRatio::SixteenByNine => 2,
         };
-        // The fields of a byte do not overlap, so they are added.
         hp[4] = (c_raw << 6) + (m_raw << 4) + self.active_format_aspect_ratio;
 
         // PB3: IT[7]|EC2[6]|EC1[5]|EC0[4]|Q1[3]|Q0[2]|SC1[1]|SC0[0]
@@ -604,7 +604,7 @@ impl IntoPackets for AviInfoFrame {
             NonUniformScaling::Vertical => 2,
             NonUniformScaling::Both => 3,
         };
-        hp[5] = ((self.it_content as u8) << 7) | (ec_raw << 4) | (q_raw << 2) | sc_raw;
+        hp[5] = ((self.it_content as u8) << 7) + (ec_raw << 4) + (q_raw << 2) + sc_raw;
 
         // PB4: VIC[7:0]
         hp[6] = self.vic;

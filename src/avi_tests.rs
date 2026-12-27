@@ -39,6 +39,20 @@ fn round_trip() {
     assert_eq!(decoded.value, frame);
 }
 
+/// The flags `full_frame` sets decode as clear when they are, with their bytes' other bits
+/// still set.
+#[test]
+fn clear_flags_round_trip() {
+    let frame = AviInfoFrame {
+        active_format_present: false,
+        it_content: false,
+        ..full_frame()
+    };
+    let packet = frame.clone().into_packets().unwrap().value.next().unwrap();
+    let decoded = AviInfoFrame::decode(&packet).unwrap();
+    assert_eq!(decoded.value, frame);
+}
+
 #[test]
 fn checksum_mismatch_warning() {
     let mut packet = full_frame().into_packets().unwrap().value.next().unwrap();
