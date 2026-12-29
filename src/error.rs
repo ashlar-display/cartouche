@@ -9,8 +9,8 @@
 #[non_exhaustive]
 pub enum EncodeError {
     /// The value cannot be written: it is wider than its bit field or a count that exceeds
-    /// its table, it is a code that has a variant of its own, or the message has no place
-    /// for it, or lacks it where its layout needs it.
+    /// its table, it is a code that has a variant of its own, this version has no code for it,
+    /// or the message has no place for it, or lacks it where its layout needs it.
     FieldOutOfRange {
         /// Name of the field.
         field: &'static str,

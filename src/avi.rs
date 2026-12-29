@@ -550,9 +550,13 @@ impl IntoPackets for AviInfoFrame {
             ColorFormat::YCbCr422 => 1,
             ColorFormat::YCbCr444 => 2,
             ColorFormat::YCbCr420 => 3,
-            // ColorFormat is #[non_exhaustive] from display-types; unknown future
-            // variants fall back to Rgb444 (Y=0): this crate's choice.
-            _ => 0,
+            // `ColorFormat` is `#[non_exhaustive]` in display-types. One without a code here is
+            // refused: any code sent for it would misdescribe the pixels.
+            _ => {
+                return Err(crate::error::EncodeError::FieldOutOfRange {
+                    field: "color_format",
+                });
+            }
         };
         let b_raw: u8 = match self.bar_info {
             BarInfo::NotPresent => 0,
