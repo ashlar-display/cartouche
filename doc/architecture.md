@@ -417,10 +417,14 @@ encoding or decoding behaviour.
   callers. A caller builds a frame from its `Default` or `new` and assigns the fields. The
   two are `RgbPrimaries`, three colours and no more, and `Decoded`, which has private
   fields.
-- **Closed variants.** Enum variants with fields, such as `HdmiVideoFormat::Stereo` and
-  `StaticMetadata::Unknown`, are not `#[non_exhaustive]`, because callers build them. Each
-  holds all that its code gives a meaning to or carries the rest as bytes; a code that
-  gains a meaning gets a variant of its own.
+- **Variants that can grow, and closed ones.** The struct variants of each frame's and
+  packet's own warning enum, of `DecodeError` and of `EmpAssemblyError` are
+  `#[non_exhaustive]`: only cartouche builds them, and one may gain a field. The others are
+  not. `Warning`'s each hold one such warning whole. Callers build `HdmiVideoFormat::Stereo` and
+  `StaticMetadata::Unknown`, for example, and each holds all that its code gives a meaning to
+  or carries the rest as bytes; a code that gains a meaning gets a variant of its own. The
+  variants of `InfoFramePacket` and `DataIslandPacket` hold the whole packet. `EncodeError`'s
+  are for an implementation of `IntoPackets` outside the crate to build too.
 - **Full test coverage.** Every InfoFrame type has round-trip tests covering every field
   variant, every warning condition, and checksum behaviour. The coverage ratchet in CI
   enforces that coverage does not regress.

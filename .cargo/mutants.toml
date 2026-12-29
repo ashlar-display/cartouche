@@ -1,8 +1,0 @@
-# Mutants that no test can catch, excluded from mutation testing (cargo-mutants). Each entry
-# names its function and change, with the reason no test can tell the mutant apart. What the
-# entries exclude is listed in mutants-excluded.txt.
-exclude_re = [
-    # Without the arm, `Rgb444` falls to `_`, which gives the same 0. `ColorFormat` is
-    # `#[non_exhaustive]` in display-types, so `_` must stay, and the arm says what RGB is.
-    'delete match arm ColorFormat::Rgb444 in <impl IntoPackets for AviInfoFrame>::into_packets$',
-]

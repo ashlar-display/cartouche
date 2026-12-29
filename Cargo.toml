@@ -31,3 +31,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+# The unreleased display-types, for the whole graph. At its release: drop this section and raise
+# the `version` above (and the section in `fuzz/Cargo.toml`).
+[patch.crates-io]
+display-types = { git = "https://github.com/ashlar-display/display-types", rev = "985c6b29a9f23aaa45123ec4de76ddb5ba2eaa50" }

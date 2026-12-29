@@ -1,1 +1,0 @@
-src/avi.rs: delete match arm ColorFormat::Rgb444 in <impl IntoPackets for AviInfoFrame>::into_packets

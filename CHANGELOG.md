@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The struct variants of each frame's and packet's own warning enum (`AviWarning` and the like),
+  of `DecodeError` and of `EmpAssemblyError` are `#[non_exhaustive]`, so that one can gain a field without breaking callers. A pattern that
+  takes one apart needs `..`, and code outside the crate can no longer build one, in an
+  `assert_eq!` for example: use `matches!`.
+
+### Changed
+
+- `hdr_static::Eotf` is display-types' `Eotf`, re-exported from the same path with the same
+  variants and serialized form, so that a negotiated configuration's transfer function goes into
+  the frame as it is. Its codes are display-types' too (`Eotf::code`, `Eotf::from_code`).
+- An `AviInfoFrame` with a `ColorFormat` this version has no code for is refused with
+  `EncodeError::FieldOutOfRange`, where it was sent as RGB. No format that exists today is
+  affected.
+
 ## [0.5.0] - 2026-12-25
 
 ### Breaking changes

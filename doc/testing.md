@@ -106,8 +106,8 @@ and asserts the result.
 CI measures line coverage with `cargo-llvm-cov` over the default and `serde` feature sets
 and keeps it from falling with a ratchet: the run fails when coverage drops more than 0.1
 percentage points below `.coverage-baseline`, and a push that improves it opens a
-`ci/coverage-ratchet` PR. The lines left uncovered are unreachable match arms, a fallback
-for future `ColorFormat` variants, and two paths whose behaviour is to be redesigned. The
+`ci/coverage-ratchet` PR. The lines left uncovered are unreachable match arms, the
+refusal of a future `ColorFormat` variant, and two paths whose behaviour is to be redesigned. The
 baseline is measured with the Rust version CI uses; see [setup.md](setup.md#coverage).
 
 ## Test philosophy
