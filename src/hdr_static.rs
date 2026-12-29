@@ -1,23 +1,9 @@
 /// The static metadata descriptor ID, 3 bits of PB2.
 const MAX_DESCRIPTOR_ID: u8 = 0x07;
 
-/// Electro-Optical Transfer Function (EOTF field, PB1 bits 2–0).
-///
-/// Identifies the transfer function applied to the content. This governs how
-/// the sink maps signal values to display luminance.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Eotf {
-    /// Traditional gamma, SDR luminance range (EOTF = 0).
-    TraditionalGammaSdr,
-    /// Traditional gamma, HDR luminance range (EOTF = 1).
-    TraditionalGammaHdr,
-    /// SMPTE ST 2084 (Perceptual Quantizer / PQ), used for HDR10 (EOTF = 2).
-    Pq,
-    /// Hybrid Log-Gamma (HLG), ITU-R BT.2100 (EOTF = 3).
-    Hlg,
-}
+/// The transfer function of the content, display-types' type: the field is its
+/// [`code`](Eotf::code).
+pub use display_types::Eotf;
 
 /// Type 1 static metadata (SMPTE ST 2086 mastering display metadata).
 ///
@@ -248,19 +234,14 @@ impl HdrStaticInfoFrame {
         let eotf_raw = packet[PB1] & EOTF_MASK;
         let descriptor_id = packet[PB2] & MAX_DESCRIPTOR_ID;
 
-        decoded.value.eotf = match eotf_raw {
-            0 => Eotf::TraditionalGammaSdr,
-            1 => Eotf::TraditionalGammaHdr,
-            2 => Eotf::Pq,
-            3 => Eotf::Hlg,
-            _ => {
-                decoded.push_warning(HdrStaticWarning::UnknownEnumValue {
-                    field: "eotf",
-                    raw: eotf_raw,
-                });
-                Eotf::TraditionalGammaSdr
-            }
-        };
+        // An unknown code leaves the SDR `decoded` starts with.
+        match Eotf::from_code(eotf_raw) {
+            Some(eotf) => decoded.value.eotf = eotf,
+            None => decoded.push_warning(HdrStaticWarning::UnknownEnumValue {
+                field: "eotf",
+                raw: eotf_raw,
+            }),
+        }
 
         // Where the bytes nobody reads start: an unknown descriptor keeps them all.
         let unread = if descriptor_id == 0 {
@@ -340,18 +321,11 @@ impl IntoPackets for HdrStaticInfoFrame {
         crate::decoded::Decoded<SinglePacketIter, HdrStaticWarning>,
         crate::error::EncodeError,
     > {
-        let eotf_raw: u8 = match self.eotf {
-            Eotf::TraditionalGammaSdr => 0,
-            Eotf::TraditionalGammaHdr => 1,
-            Eotf::Pq => 2,
-            Eotf::Hlg => 3,
-        };
-
         let mut packet = [0u8; 31];
         packet[0] = type_code::HDR_STATIC;
         packet[1] = VERSION;
         packet[2] = TYPE_1_LENGTH;
-        packet[PB1] = eotf_raw;
+        packet[PB1] = self.eotf.code();
 
         match self.metadata {
             StaticMetadata::Type1(md) => {
