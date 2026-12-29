@@ -55,16 +55,19 @@ pub enum DecodeError {
     ///
     /// `claimed` is the value of the `length` field. The available payload
     /// capacity of a 31-byte HDMI packet is always 27 bytes (bytes 4–30).
+    #[non_exhaustive]
     Truncated {
         /// The value declared in the packet header's `length` field.
         claimed: u8,
     },
     /// The frame's version is not one that can be read.
+    #[non_exhaustive]
     UnsupportedVersion {
         /// The version in the packet header.
         found: u8,
     },
     /// The frame's `length` is shorter than its content.
+    #[non_exhaustive]
     LengthTooShort {
         /// The value declared in the packet header's `length` field.
         length: u8,
@@ -72,6 +75,7 @@ pub enum DecodeError {
         needed: u8,
     },
     /// The metadata cannot be parsed.
+    #[non_exhaustive]
     MalformedPayload {
         /// What stopped the parse.
         fault: PayloadFault,
@@ -84,16 +88,19 @@ pub enum DecodeError {
 #[non_exhaustive]
 pub enum EmpAssemblyError {
     /// The set is longer than the buffer.
+    #[non_exhaustive]
     BufferTooSmall {
         /// The bytes the set needs.
         needed: usize,
     },
     /// A packet of a set whose first packet was not seen.
+    #[non_exhaustive]
     NoFirstPacket {
         /// The packet's sequence index.
         sequence_index: u8,
     },
     /// A packet was not the next of its set.
+    #[non_exhaustive]
     OutOfOrder {
         /// The sequence index that was due.
         expected: u16,
@@ -101,6 +108,7 @@ pub enum EmpAssemblyError {
         found: u8,
     },
     /// The last packet came before all the data.
+    #[non_exhaustive]
     Incomplete {
         /// The set's length field.
         length: u16,
@@ -108,6 +116,7 @@ pub enum EmpAssemblyError {
         received: u16,
     },
     /// The packets ended with no last packet.
+    #[non_exhaustive]
     Unfinished {
         /// The set's length field.
         length: u16,
@@ -116,6 +125,7 @@ pub enum EmpAssemblyError {
     },
     /// Sets still open when another began were dropped, and no set returned since has
     /// said so.
+    #[non_exhaustive]
     DroppedSets {
         /// How many.
         count: u16,

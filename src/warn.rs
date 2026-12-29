@@ -12,6 +12,7 @@ pub enum AviWarning {
     /// `expected` is the checksum byte value that would have made the sum of
     /// all 31 bytes equal zero; `found` is the value actually present in the
     /// packet.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -22,6 +23,7 @@ pub enum AviWarning {
     ///
     /// `byte` is the zero-indexed byte position within the 31-byte packet;
     /// `bit` is the zero-indexed bit position within that byte.
+    #[non_exhaustive]
     ReservedFieldNonZero {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -32,6 +34,7 @@ pub enum AviWarning {
     ///
     /// `field` names the field (e.g. `"colorimetry"`); `raw` is the raw byte
     /// value that was not recognised.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.
         field: &'static str,
@@ -40,6 +43,7 @@ pub enum AviWarning {
     },
     /// A byte the decoder does not read was not zero, so what it holds is not in the
     /// decoded frame.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -48,6 +52,7 @@ pub enum AviWarning {
     },
     /// The version or length is one that no surveyed sender writes. The frame is decoded
     /// all the same.
+    #[non_exhaustive]
     UnexpectedHeader {
         /// `"version"` or `"length"`.
         field: &'static str,
@@ -65,6 +70,7 @@ pub enum AviWarning {
 #[non_exhaustive]
 pub enum AudioWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -72,6 +78,7 @@ pub enum AudioWarning {
         found: u8,
     },
     /// A reserved field was set to a non-zero value.
+    #[non_exhaustive]
     ReservedFieldNonZero {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -79,6 +86,7 @@ pub enum AudioWarning {
         bit: u8,
     },
     /// A field contained a value the standard does not define.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.
         field: &'static str,
@@ -87,6 +95,7 @@ pub enum AudioWarning {
     },
     /// A byte the decoder does not read was not zero, so what it holds is not in the
     /// decoded frame.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -95,6 +104,7 @@ pub enum AudioWarning {
     },
     /// The version or length is one that no surveyed sender writes. The frame is decoded
     /// all the same.
+    #[non_exhaustive]
     UnexpectedHeader {
         /// `"version"` or `"length"`.
         field: &'static str,
@@ -112,6 +122,7 @@ pub enum AudioWarning {
 #[non_exhaustive]
 pub enum HdrStaticWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -119,6 +130,7 @@ pub enum HdrStaticWarning {
         found: u8,
     },
     /// A reserved field was set to a non-zero value.
+    #[non_exhaustive]
     ReservedFieldNonZero {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -126,6 +138,7 @@ pub enum HdrStaticWarning {
         bit: u8,
     },
     /// A field contained a value the standard does not define.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.
         field: &'static str,
@@ -134,6 +147,7 @@ pub enum HdrStaticWarning {
     },
     /// A byte the decoder does not read was not zero, so what it holds is not in the
     /// decoded frame.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -142,6 +156,7 @@ pub enum HdrStaticWarning {
     },
     /// The version or length is one that no surveyed sender writes. The frame is decoded
     /// all the same.
+    #[non_exhaustive]
     UnexpectedHeader {
         /// `"version"` or `"length"`.
         field: &'static str,
@@ -159,6 +174,7 @@ pub enum HdrStaticWarning {
 #[non_exhaustive]
 pub enum HdmiForumVsiWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -166,6 +182,7 @@ pub enum HdmiForumVsiWarning {
         found: u8,
     },
     /// A reserved field was set to a non-zero value.
+    #[non_exhaustive]
     ReservedFieldNonZero {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -173,6 +190,7 @@ pub enum HdmiForumVsiWarning {
         bit: u8,
     },
     /// A field contained a value the standard does not define.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.
         field: &'static str,
@@ -181,6 +199,7 @@ pub enum HdmiForumVsiWarning {
     },
     /// A byte the decoder does not read was not zero, so what it holds is not in the
     /// decoded frame.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -189,6 +208,7 @@ pub enum HdmiForumVsiWarning {
     },
     /// The header version, the version byte or the length is one that no surveyed sender
     /// writes. The frame is decoded all the same.
+    #[non_exhaustive]
     UnexpectedHeader {
         /// `"version"`, `"data_version"` or `"length"`.
         field: &'static str,
@@ -203,6 +223,7 @@ pub enum HdmiForumVsiWarning {
 #[non_exhaustive]
 pub enum DynamicHdrWarning {
     /// A field contained a value the standard does not define.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field that contained the unrecognised value.
         field: &'static str,
@@ -210,6 +231,7 @@ pub enum DynamicHdrWarning {
         raw: u8,
     },
     /// An identifying header field does not hold the value its format gives it.
+    #[non_exhaustive]
     UnexpectedHeader {
         /// Name of the field.
         field: &'static str,
@@ -217,6 +239,7 @@ pub enum DynamicHdrWarning {
         found: u16,
     },
     /// A value is outside the range its standard allows. It is kept as read.
+    #[non_exhaustive]
     ValueOutOfRange {
         /// Name of the field.
         field: &'static str,
@@ -224,11 +247,13 @@ pub enum DynamicHdrWarning {
         value: u32,
     },
     /// Data a rule in the options requires is not there.
+    #[non_exhaustive]
     Required {
         /// Name of the field.
         field: &'static str,
     },
     /// Data is there that the message's version does not allow.
+    #[non_exhaustive]
     NotAllowedInVersion {
         /// Name of the field.
         field: &'static str,
@@ -239,12 +264,14 @@ pub enum DynamicHdrWarning {
     MasteringGamutAssumed,
     /// The data goes on after the metadata, or the padding of its last byte is not zero.
     /// What is left over is not kept.
+    #[non_exhaustive]
     DataNotRead {
         /// The whole bytes left over; 0 when only padding bits are set.
         bytes: u16,
     },
     /// Data was not kept: this build has no `alloc` to hold it, or it follows something
     /// whose length is unknown.
+    #[non_exhaustive]
     DataNotRetained {
         /// Name of the field.
         field: &'static str,
@@ -286,11 +313,13 @@ pub enum GeneralControlWarning {
     BothAvMuteFlags,
     /// A packing phase is given while the colour depth is not indicated, with which
     /// senders give 0.
+    #[non_exhaustive]
     PhaseWithoutDepth {
         /// The packing phase.
         phase: u8,
     },
     /// A field contained a value with no meaning assigned here.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field.
         field: &'static str,
@@ -298,11 +327,13 @@ pub enum GeneralControlWarning {
         raw: u8,
     },
     /// A subpacket differs from the first, which is the one read.
+    #[non_exhaustive]
     SubpacketsDiffer {
         /// The subpacket, 1 to 3.
         subpacket: u8,
     },
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet; in the first subpacket for a
         /// body byte.
@@ -318,6 +349,7 @@ pub enum GeneralControlWarning {
 #[non_exhaustive]
 pub enum EmpWarning {
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -325,11 +357,13 @@ pub enum EmpWarning {
         bits: u8,
     },
     /// Sets still open when another began were dropped, since the last set returned.
+    #[non_exhaustive]
     DroppedSets {
         /// How many.
         count: u16,
     },
     /// Packets were not the next of their set.
+    #[non_exhaustive]
     OutOfOrder {
         /// The sequence index that was due, the first time.
         expected: u16,
@@ -339,6 +373,7 @@ pub enum EmpWarning {
         count: u16,
     },
     /// The last packet came before all the data.
+    #[non_exhaustive]
     Incomplete {
         /// The set's length field.
         length: u16,
@@ -346,6 +381,7 @@ pub enum EmpWarning {
         received: u16,
     },
     /// The packets ended with no last packet.
+    #[non_exhaustive]
     Unfinished {
         /// The set's length field.
         length: u16,
@@ -355,6 +391,7 @@ pub enum EmpWarning {
     /// Bytes after the data were not zero.
     DataAfterLength,
     /// Reserved bits of a set's data were set.
+    #[non_exhaustive]
     ReservedDataBitsSet {
         /// Zero-indexed byte position within the data.
         index: u16,
@@ -362,6 +399,7 @@ pub enum EmpWarning {
         bits: u8,
     },
     /// A set's data was longer than its layout; the rest is not read.
+    #[non_exhaustive]
     LongerThanContent {
         /// The data's length.
         length: usize,
@@ -381,11 +419,13 @@ pub enum EmpWarning {
 #[non_exhaustive]
 pub enum AudioClockRegenerationWarning {
     /// A subpacket differs from the first, which is the one read.
+    #[non_exhaustive]
     SubpacketsDiffer {
         /// The subpacket, 1 to 3.
         subpacket: u8,
     },
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet; in the first subpacket for a
         /// body byte.
@@ -401,6 +441,7 @@ pub enum AudioClockRegenerationWarning {
 #[non_exhaustive]
 pub enum AcpWarning {
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -415,6 +456,7 @@ pub enum AcpWarning {
 #[non_exhaustive]
 pub enum IsrcWarning {
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -429,6 +471,7 @@ pub enum IsrcWarning {
 #[non_exhaustive]
 pub enum GamutMetadataWarning {
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -443,6 +486,7 @@ pub enum GamutMetadataWarning {
 #[non_exhaustive]
 pub enum SpdWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -450,6 +494,7 @@ pub enum SpdWarning {
         found: u8,
     },
     /// The frame is longer than its content.
+    #[non_exhaustive]
     LongerThanContent {
         /// The value of the `length` field.
         length: u8,
@@ -457,6 +502,7 @@ pub enum SpdWarning {
         content: u8,
     },
     /// A field contained a value with no meaning assigned here.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field.
         field: &'static str,
@@ -464,11 +510,13 @@ pub enum SpdWarning {
         raw: u8,
     },
     /// A name has a byte with bit 7 set, which not every reader keeps.
+    #[non_exhaustive]
     HighBitSet {
         /// Name of the field.
         field: &'static str,
     },
     /// Bytes after the content were not zero.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -483,6 +531,7 @@ pub enum SpdWarning {
 #[non_exhaustive]
 pub enum Hdr10PlusVsifWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -490,6 +539,7 @@ pub enum Hdr10PlusVsifWarning {
         found: u8,
     },
     /// A field contained a value with no meaning assigned here.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field.
         field: &'static str,
@@ -497,6 +547,7 @@ pub enum Hdr10PlusVsifWarning {
         raw: u8,
     },
     /// A value is outside its range. It is kept as read.
+    #[non_exhaustive]
     ValueOutOfRange {
         /// Name of the field.
         field: &'static str,
@@ -504,6 +555,7 @@ pub enum Hdr10PlusVsifWarning {
         value: u8,
     },
     /// Reserved bits were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,
@@ -518,6 +570,7 @@ pub enum Hdr10PlusVsifWarning {
 #[non_exhaustive]
 pub enum HdmiVsiWarning {
     /// The packet checksum did not verify.
+    #[non_exhaustive]
     ChecksumMismatch {
         /// The checksum value that would have verified correctly.
         expected: u8,
@@ -525,6 +578,7 @@ pub enum HdmiVsiWarning {
         found: u8,
     },
     /// The frame is longer than its content.
+    #[non_exhaustive]
     LongerThanContent {
         /// The value of the `length` field.
         length: u8,
@@ -532,6 +586,7 @@ pub enum HdmiVsiWarning {
         content: u8,
     },
     /// A field contained a value with no meaning assigned here.
+    #[non_exhaustive]
     UnknownEnumValue {
         /// Name of the field.
         field: &'static str,
@@ -539,6 +594,7 @@ pub enum HdmiVsiWarning {
         raw: u8,
     },
     /// Reserved bits, or bytes after the content, were set.
+    #[non_exhaustive]
     ReservedBitsSet {
         /// Zero-indexed byte position within the packet.
         byte: u8,

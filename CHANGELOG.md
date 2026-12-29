@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The variants with fields of the warning enums, of `DecodeError` and of `EmpAssemblyError` are
+  `#[non_exhaustive]`, so that one can gain a field without breaking callers. A pattern that
+  takes one apart needs `..`, and code outside the crate can no longer build one, in an
+  `assert_eq!` for example: use `matches!`.
+
 ### Changed
 
 - `hdr_static::Eotf` is display-types' `Eotf`, re-exported from the same path with the same
