@@ -417,9 +417,10 @@ encoding or decoding behaviour.
   callers. A caller builds a frame from its `Default` or `new` and assigns the fields. The
   two are `RgbPrimaries`, three colours and no more, and `Decoded`, which has private
   fields.
-- **Variants that can grow, and closed ones.** The variants with fields of the warnings, of
-  `DecodeError` and of `EmpAssemblyError` are `#[non_exhaustive]`: only cartouche builds them,
-  and one may gain a field. The others are not. Callers build `HdmiVideoFormat::Stereo` and
+- **Variants that can grow, and closed ones.** The struct variants of each frame's and
+  packet's own warning enum, of `DecodeError` and of `EmpAssemblyError` are
+  `#[non_exhaustive]`: only cartouche builds them, and one may gain a field. The others are
+  not. `Warning`'s each hold one such warning whole. Callers build `HdmiVideoFormat::Stereo` and
   `StaticMetadata::Unknown`, for example, and each holds all that its code gives a meaning to
   or carries the rest as bytes; a code that gains a meaning gets a variant of its own. The
   variants of `InfoFramePacket` and `DataIslandPacket` hold the whole packet. `EncodeError`'s

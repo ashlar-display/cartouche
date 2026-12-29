@@ -523,6 +523,7 @@ impl IntoPackets for AviInfoFrame {
         self,
     ) -> Result<crate::decoded::Decoded<SinglePacketIter, AviWarning>, crate::error::EncodeError>
     {
+        let out_of_range = |field| Err(crate::error::EncodeError::FieldOutOfRange { field });
         for (value, max, field) in [
             (
                 self.active_format_aspect_ratio,
@@ -532,7 +533,7 @@ impl IntoPackets for AviInfoFrame {
             (self.pixel_repetition, MAX_NIBBLE, "pixel_repetition"),
         ] {
             if value > max {
-                return Err(crate::error::EncodeError::FieldOutOfRange { field });
+                return out_of_range(field);
             }
         }
         let mut hp = [0u8; 30];
@@ -552,11 +553,7 @@ impl IntoPackets for AviInfoFrame {
             ColorFormat::YCbCr420 => 3,
             // `ColorFormat` is `#[non_exhaustive]` in display-types. One without a code here is
             // refused: any code sent for it would misdescribe the pixels.
-            _ => {
-                return Err(crate::error::EncodeError::FieldOutOfRange {
-                    field: "color_format",
-                });
-            }
+            _ => return out_of_range("color_format"),
         };
         let b_raw: u8 = match self.bar_info {
             BarInfo::NotPresent => 0,

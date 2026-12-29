@@ -1,4 +1,5 @@
-//! Every public type can grow without breaking callers.
+//! Every public type, and every variant that only cartouche builds, can grow without breaking
+//! callers.
 
 use std::fs;
 use std::path::Path;
@@ -49,5 +50,49 @@ fn public_types_are_non_exhaustive() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     check(&src, &mut checked, &mut open);
     assert!(checked > 50, "only {checked} types found");
+    assert!(open.is_empty(), "not #[non_exhaustive]: {open:#?}");
+}
+
+/// Whether only cartouche builds this enum's struct variants: see `doc/architecture.md`,
+/// "Variants that can grow, and closed ones".
+fn built_here(name: &str) -> bool {
+    name.ends_with("Warning") || ["DecodeError", "EmpAssemblyError"].contains(&name)
+}
+
+/// The struct variants of such enums in `text`: how many, and those not `#[non_exhaustive]`.
+fn check_variants(text: &str) -> (usize, Vec<String>) {
+    let (mut checked, mut open) = (0, Vec::new());
+    let (mut current, mut previous) = (None, "");
+    for line in text.lines() {
+        if let Some(name) = declared(line, "pub enum ") {
+            current = Some(name).filter(|name| built_here(name));
+        } else if line == "}" {
+            current = None;
+        }
+        let variant = line
+            .strip_prefix("    ")
+            .filter(|l| l.starts_with(char::is_uppercase))
+            .and_then(|l| l.strip_suffix(" {"));
+        if let (Some(name), Some(variant)) = (current, variant) {
+            checked += 1;
+            if previous != "    #[non_exhaustive]" {
+                open.push(format!("{name}::{variant}"));
+            }
+        }
+        previous = line;
+    }
+    (checked, open)
+}
+
+#[test]
+fn variants_built_here_are_non_exhaustive() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut checked, mut open) = (0, Vec::new());
+    for file in ["warn.rs", "error.rs"] {
+        let (n, found) = check_variants(&fs::read_to_string(src.join(file)).unwrap());
+        checked += n;
+        open.extend(found);
+    }
+    assert!(checked > 60, "only {checked} variants found");
     assert!(open.is_empty(), "not #[non_exhaustive]: {open:#?}");
 }

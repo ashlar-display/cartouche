@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- The variants with fields of the warning enums, of `DecodeError` and of `EmpAssemblyError` are
-  `#[non_exhaustive]`, so that one can gain a field without breaking callers. A pattern that
+- The struct variants of each frame's and packet's own warning enum (`AviWarning` and the like),
+  of `DecodeError` and of `EmpAssemblyError` are `#[non_exhaustive]`, so that one can gain a field without breaking callers. A pattern that
   takes one apart needs `..`, and code outside the crate can no longer build one, in an
   `assert_eq!` for example: use `matches!`.
 
